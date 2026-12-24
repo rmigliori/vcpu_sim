@@ -164,7 +164,24 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
-> ### ▶ RIPRENDI DA QUI (dopo il 01/11/2026)
+> ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026)
+>
+> **Il 24/12 (§3.111): IL PRIMO COMMIT DELLA SERIE è FATTO** (`1f4e9a0`).
+> L'utente ha deciso: **la divisione per zero ferma la macchina, rc 4**. I
+> conti interi su `uint64_t` (modulo 2⁶⁴), `INT64_MIN / -1` = `INT64_MIN`
+> (niente più SIGFPE), l'assemblatore rifiuta gli shift fuori da 0..63, e un
+> difetto in più: `srai` di 63 su `INT64_MIN` dava +1. Otto test, visti
+> rossi; `ctest` **139/139**, pulito anche con UBSan. **Gli altri aperti di
+> §3.110 aspettano ancora la risposta dell'utente.** Nulla pushato: GitHub e
+> la Pi sono a `8e3a7d6`.
+>
+> **LA FORMULA PER RIPRENDERE (dopo il 24/12):**
+>
+> ```
+> Leggi docs/stato-lavori.md, §0 e poi §3.111 e §3.110. Rispondo agli altri
+> aperti di §3.110 (prima la forma degli accessi a byte), poi il commit che
+> li fa, con un test visto rosso.
+> ```
 >
 > **Il 01/11 (§3.110), breve, nessun codice:** Claude ha proposto una
 > risposta a ogni aperto di §3.109; **l'utente non ha ancora risposto**. La
@@ -4244,6 +4261,85 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.111 IL PRIMO COMMIT DELLA SERIE: l'aritmetica modulo 2⁶⁴ e la divisione per zero (24/12/2026)
+
+**Deciso dall'utente:** la divisione per zero **ferma la macchina con rc 4**
+(la (a) di §3.110: non 0 come oggi, non −1 come RV64). Con questo il
+principio di §3.110 è approvato: dove il risultato modulo 2⁶⁴ esiste, la
+macchina lo dà; dove non esiste, si ferma. Gli altri aperti di §3.110 (byte,
+salti e confronti, shift per registro, `char`/`boolean`) **non hanno ancora
+risposta**: il commit non ne dipendeva.
+
+#### Cosa è cambiato (`1f4e9a0`)
+
+```
+vcpu.c        add sub mul addi slli srli su uint64_t, e tornano int64_t
+              div/rem: quoziente() e resto(), INT64_MIN / -1 = INT64_MIN, resto 0
+              divisore zero -> machine_div_zero, rd resta com'era
+              floor_shift: v >= 0 ? v >> n : ~(~v >> n), senza divisione
+              gli shift usano i 6 bit bassi dell'immediato (difesa: l'assembler
+              li rifiuta gia')
+machine.c/h   m->guasto e' il CODICE D'USCITA: 3 bus fault, 4 divisione per
+              zero; il primo guasto vince. machine_div_zero: il messaggio una
+              volta, con l'istruzione, e si ferma tutta la scheda
+main.c        close_eco esce con m->guasto
+assembler.c   shift_imm: slli/srli/srai fuori da 0..63 -> errore
+manual.md     il principio sopra la tabella degli scalari, div/rem/slli, i due
+              messaggi nuovi
+```
+
+**Un difetto in più, trovato scrivendo il test:** `srai` di 63 su `INT64_MIN`
+dava **+1**. `floor_shift` divideva per `1 << 63`, che è `INT64_MIN`, e
+`INT64_MIN / INT64_MIN` = 1. Si vedeva leggendo il codice; provato col
+simulatore di prima.
+
+#### I test, visti rossi tutti e 8 prima della correzione
+
+```
+aritmetica              14 numeri da Python: i trabocchi, srai di 63, -7/2 e
+                        -7%2, INT64_MIN / -1 e % -1.  ROSSO: SIGFPE, rc 136
+                        (e senza la div: srai di 63 su INT64_MIN = 1)
+divzero, divzero_rem    "div|rem per zero, istruzione 3: la macchina si
+                        ferma", niente "r1 = 2".  ROSSO: nessun messaggio, r1 = 2
+divzero_rc              il codice d'uscita ESATTO: sh -c '...; echo rc=$?',
+                        "rc=4". WILL_FAIL direbbe solo "non zero".  ROSSO: rc=0
+errore_shift_sopra(_obj) slli di 64 (da una .equ), sulle due strade
+errore_shift_sotto(_obj) srai di -1.  ROSSI: assemblavano senza errori
+```
+
+**UBSan.** Un build a parte (nello scratchpad) con `-fsanitize=undefined`:
+sul codice di prima `test_aritmetica` mostra **sei** punti indefiniti
+(`vcpu.c` 220-224 add/addi/sub/mul/slli, 39 `1 << 63`, 234 la div). Sul
+codice nuovo, **la suite intera** gira pulita con
+`UBSAN_OPTIONS=halt_on_error=1`: 139/139. `add`/`sub`/`mul` erano già
+giusti, ma per caso (il gcc x86 a runtime gira); ora per costruzione.
+
+**`ctest` 139/139** (131 + 8), nessun warning.
+
+#### Trovato, non corretto
+
+- **Gli indirizzi** `cpu->r[b] + imm` di `lw`/`sw`/`ld`/`sd`/`flw`/`fsw`
+  (`vcpu.c`) sono ancora una somma con segno su `int64_t`: indefinita se
+  trabocca. Un indirizzo così è fuori memoria comunque, ma il bus fault
+  dovrebbe vederlo, non il compilatore. Della stessa famiglia; un commit
+  piccolo, quando si fanno gli accessi a byte (che toccano le stesse righe).
+- `e_shift` nell'assemblatore fa `>>` su un `int64_t` negativo:
+  implementation-defined, non indefinito (il gcc è aritmetico). Lasciato.
+
+#### Aperti, per la prossima sessione
+
+- le risposte agli altri punti di §3.110: la forma degli accessi a byte; `blt
+  bge bltu bgeu` con `bgt`/`ble` pseudo; `slt`/`sltu`; `divu`/`remu`; gli
+  shift per registro coi 6 bit bassi; il carry senza flag; `char` e `boolean`
+  distinti, `float64` rifiutato;
+- `fdiv` per zero (dà 0, il C IEEE dà ±inf/NaN): il principio dice di
+  fermarsi? Per gli float il risultato IEEE **esiste**. Da decidere con la
+  seconda fase di VC;
+- le promozioni intere del C (§3.110), la proposta di VC nuova;
+- **Pushato:** niente. `1f4e9a0` e il commit di questa sezione sono solo sul VPS.
 
 ---
 
