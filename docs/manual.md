@@ -1023,7 +1023,7 @@ leaf/non-foglia: r15 viene sempre salvato, incondizionatamente.
 — e l'epilogo ripristina — solo gli scalari **r1..r13 che il corpo scrive
 davvero**, cioè quelli che compaiono come destinazione di un'istruzione
 "semplice" (`li`, `mov`, `add`, `sub`, `mul`, `addi`, `slli`, `srli`, `srai`,
-`and`, `or`, `xor`, `div`, `rem`, `divu`, `remu`, `slt`, `sltu`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
+`sll`, `srl`, `sra`, `and`, `or`, `xor`, `div`, `rem`, `divu`, `remu`, `slt`, `sltu`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
 `lhu`, `lwu`, e `setvl`, `mfpsw`, `mfepc`, `mfepsw`, `mfvl`, `mfvmask`). `.endproc`
 scansiona l'intero corpo prima di generare il prologo — per questo il corpo
 tra `.proc` e `.endproc` non può contenere etichette né direttive, solo
@@ -1463,6 +1463,7 @@ si calcolano modulo 2⁶⁴: uno che finisce fuori dalla memoria è un bus fault
 | `slli` | `rd, rs1, imm` | `rd = rs1 << imm` (shift logico a sinistra; `imm` da 0 a 63, come per `srli` e `srai`) | 1 |
 | `srli` | `rd, rs1, imm` | `rd = rs1 >> imm` (shift logico a destra, senza segno) | 1 |
 | `srai` | `rd, rs1, imm` | `rd = rs1 >> imm` (shift **aritmetico**: il segno si replica). Su un negativo è la divisione per `2^imm` col **floor** — `srli` darebbe il pattern letto senza segno, e `div` costa 20 cicli. Non è `div`: `srai` arrotonda verso meno infinito, `div` tronca verso zero, quindi `-65 >> 3` fa `-9` e `-65 / 8` fa `-8` | 1 |
+| `sll` / `srl` / `sra` | `rd, rs1, rs2` | come `slli` / `srli` / `srai`, con la quantità nel registro `rs2`: contano i suoi **6 bit bassi**, come RV64 (`64` fa `0`, `-1` fa `63`). Dal 24/12/2026 (§3.116) | 1 |
 | `and` | `rd, rs1, rs2` | `rd = rs1 & rs2` (AND bit a bit) | 1 |
 | `or` | `rd, rs1, rs2` | `rd = rs1 \| rs2` (OR bit a bit) | 1 |
 | `xor` | `rd, rs1, rs2` | `rd = rs1 ^ rs2` (XOR bit a bit) | 1 |

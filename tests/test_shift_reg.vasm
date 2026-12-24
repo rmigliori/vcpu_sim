@@ -1,0 +1,89 @@
+; tests/test_shift_reg.vasm — GLI SHIFT PER REGISTRO (24/12/2026, §3.116).
+;
+; Il punto 10 dell'elenco di §3.112, approvato dall'utente: sll srl sra, la
+; quantita' in un registro. Contano i 6 bit bassi, come RV64: uno shift di 64
+; e' uno shift di 0, uno di -1 e' uno di 63. In C uno shift di 64 o piu' e'
+; indefinito, quindi un programma VC corretto non lo produce mai; la macchina
+; da' comunque un numero solo. Due volte: a file singolo e linkato.
+;
+; --- I NUMERI (calcolati con Python) ---
+;   -9223372036854775808   sll 1 di 63
+;   1                      sll 1 di 64: i 6 bit bassi fanno 0. Una macchina
+;                          che saturasse (come Arm) darebbe 0
+;   -9223372036854775808   sll 3 di -1, cioe' di 63: il bit 1 esce
+;   15 -1                  srl e sra di -1 di 60: lo zero, e il segno
+;   1 -1                   srl e sra di INT64_MIN di 63
+;   -9                     sra -65 di 3: il floor, come srai
+;   16                     srl 256 di 68, cioe' di 4
+;   -9223372036854775808   sra INT64_MIN di 64, cioe' di 0
+;   -1                     srl -1 di 0: niente
+;   77                     una .proc che scrive r9 con sra lo restituisce: il
+;                          prologo vede sra come scrittura di registro
+;
+; Visto rosso con l'assembler di prima: "unknown mnemonic 'sll'". E coi
+; mutanti: sra come srl, srl come sra, lo shift di 64 o piu' che satura a 0,
+; sra fuori dalla lista di .proc.
+
+  .data
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+main:
+  li r14, stack_top
+  li r5, 1
+  slli r6, r5, 63                ; INT64_MIN
+
+  li r3, 63
+  sll r2, r5, r3
+  dumps r2                       ; -9223372036854775808
+  li r3, 64
+  sll r2, r5, r3
+  dumps r2                       ; 1
+  li r4, 3
+  li r3, -1
+  sll r2, r4, r3
+  dumps r2                       ; -9223372036854775808
+
+  li r4, -1
+  li r3, 60
+  srl r2, r4, r3
+  dumps r2                       ; 15
+  sra r2, r4, r3
+  dumps r2                       ; -1
+
+  li r3, 63
+  srl r2, r6, r3
+  dumps r2                       ; 1
+  sra r2, r6, r3
+  dumps r2                       ; -1
+
+  li r4, -65
+  li r3, 3
+  sra r2, r4, r3
+  dumps r2                       ; -9
+
+  li r4, 256
+  li r3, 68
+  srl r2, r4, r3
+  dumps r2                       ; 16
+
+  li r3, 64
+  sra r2, r6, r3
+  dumps r2                       ; -9223372036854775808
+
+  li r4, -1
+  srl r2, r4, r0
+  dumps r2                       ; -1
+
+  li r9, 77
+  call sporca
+  dumps r9                       ; 77
+  halt
+
+  .proc sporca
+  li r5, -8
+  li r6, 1
+  sra r9, r5, r6
+  .endproc sporca

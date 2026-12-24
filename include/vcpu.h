@@ -342,7 +342,15 @@ typedef enum
   // RV64. Il divisore zero ferma la macchina con rc 4, come div e rem; senza
   // segno non c'e' il caso INT64_MIN / -1. In coda, al costo di div.
   OP_DIVU,   // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] / (uint64) r[rs2]  (rs2==0: si ferma, rc 4)
-  OP_REMU    // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] % (uint64) r[rs2]  (rs2==0: si ferma, rc 4)
+  OP_REMU,   // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] % (uint64) r[rs2]  (rs2==0: si ferma, rc 4)
+
+  // Gli shift per registro (24/12/2026, §3.116), approvati dall'utente: come
+  // RV64, contano i 6 bit bassi di rs2 (64 fa 0, -1 fa 63). In C uno shift di
+  // 64 o piu' e' indefinito: un programma VC corretto non lo produce, e la
+  // macchina da' comunque un numero solo. In coda, al costo di slli.
+  OP_SLL,    // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] << (r[rs2] & 63)
+  OP_SRL,    // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] >> (r[rs2] & 63)
+  OP_SRA     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] >> (r[rs2] & 63), col segno
 } OpCode;
 
 typedef struct

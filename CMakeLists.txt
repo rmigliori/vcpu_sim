@@ -638,6 +638,19 @@ vasm_program(test_divu OBJECTS t_divu)
 vasm_check(divu_obj MODE DUMPS EXPECT "${_divu}"
            PROGRAM test_divu)
 
+# test_shift_reg — GLI SHIFT PER REGISTRO (24/12/2026, §3.116). Il punto 10 di
+# §3.112: sll srl sra, coi 6 bit bassi del registro come RV64 (64 fa 0, -1 fa
+# 63). I numeri sono spiegati nel sorgente; due volte. Visto rosso ("unknown
+# mnemonic 'sll'") e coi mutanti: sra come srl, srl come sra, lo shift di 64 o
+# piu' che satura a 0, sra fuori dalla lista di .proc.
+set(_shift_reg "-9223372036854775808 1 -9223372036854775808 15 -1 1 -1 -9 16 -9223372036854775808 -1 77")
+vasm_check(shift_reg     MODE DUMPS EXPECT "${_shift_reg}"
+           SOURCE ${CMAKE_SOURCE_DIR}/tests/test_shift_reg.vasm)
+vasm_object(t_shift_reg SOURCE ${CMAKE_SOURCE_DIR}/tests/test_shift_reg.vasm)
+vasm_program(test_shift_reg OBJECTS t_shift_reg)
+vasm_check(shift_reg_obj MODE DUMPS EXPECT "${_shift_reg}"
+           PROGRAM test_shift_reg)
+
 # test_proc64 — .proc RESTITUISCE I REGISTRI INTERI (26/10/2026, §3.106): il
 # prologo salva con sd. Visto rosso col .proc di prima, che salvava con sw:
 # "-1698898192 -705032704", le parole basse col loro segno.

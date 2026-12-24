@@ -183,6 +183,7 @@ static uint64_t instr_cost(const Instr* in, int vl)
   {
     case OP_LI: case OP_MOV: case OP_ADD: case OP_SUB: case OP_MUL:
     case OP_ADDI: case OP_SLLI: case OP_SRLI: case OP_SRAI:
+    case OP_SLL: case OP_SRL: case OP_SRA:
     case OP_AND: case OP_OR: case OP_XOR: case OP_SLT: case OP_SLTU:
     case OP_SETVL: case OP_FLI:
     case OP_STI: case OP_CLI: case OP_SETHANDLER: case OP_SETTIMER: case OP_MARK:
@@ -267,6 +268,11 @@ static void execute(VCpu* cpu, const Instr* in)
       // Lo shift aritmetico: il segno si replica. In C lo shift a destra di un
       // negativo e' implementation-defined, quindi floor_shift lo scrive senza.
       case OP_SRAI: set_scalar(cpu, in->a, floor_shift(cpu->r[in->b], (int) (in->imm & 63))); break;
+      // Per registro (§3.116): la quantita' e' un dato, non la controlla
+      // l'assemblatore; i 6 bit bassi, come RV64.
+      case OP_SLL:  set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] << (cpu->r[in->c] & 63))); break;
+      case OP_SRL:  set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] >> (cpu->r[in->c] & 63))); break;
+      case OP_SRA:  set_scalar(cpu, in->a, floor_shift(cpu->r[in->b], (int) (cpu->r[in->c] & 63))); break;
       case OP_AND:  set_scalar(cpu, in->a, cpu->r[in->b] & cpu->r[in->c]); break;
       case OP_OR:   set_scalar(cpu, in->a, cpu->r[in->b] | cpu->r[in->c]); break;
       case OP_XOR:  set_scalar(cpu, in->a, cpu->r[in->b] ^ cpu->r[in->c]); break;
@@ -653,6 +659,9 @@ const char* vcpu_disasm(const Instr* in, char* buf, size_t bufsz)
     case OP_SLLI:   snprintf(buf, bufsz, "slli r%d, r%d, %lld", in->a, in->b, (long long) in->imm); break;
     case OP_SRLI:   snprintf(buf, bufsz, "srli r%d, r%d, %lld", in->a, in->b, (long long) in->imm); break;
     case OP_SRAI:   snprintf(buf, bufsz, "srai r%d, r%d, %lld", in->a, in->b, (long long) in->imm); break;
+    case OP_SLL:    snprintf(buf, bufsz, "sll r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_SRL:    snprintf(buf, bufsz, "srl r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_SRA:    snprintf(buf, bufsz, "sra r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_AND:    snprintf(buf, bufsz, "and r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_OR:     snprintf(buf, bufsz, "or r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_XOR:    snprintf(buf, bufsz, "xor r%d, r%d, r%d", in->a, in->b, in->c); break;
