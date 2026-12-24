@@ -918,7 +918,8 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
   }
   else if (strcmp(mn, "and") == 0 || strcmp(mn, "or") == 0 || strcmp(mn, "xor") == 0 ||
            strcmp(mn, "div") == 0 || strcmp(mn, "rem") == 0 ||
-           strcmp(mn, "slt") == 0 || strcmp(mn, "sltu") == 0)
+           strcmp(mn, "slt") == 0 || strcmp(mn, "sltu") == 0 ||
+           strcmp(mn, "divu") == 0 || strcmp(mn, "remu") == 0)
   {
     if (need(ARGS, 3, mn, err, errsz)) return -1;
     R('r', NUM_SCALAR); out->a = reg;
@@ -929,7 +930,9 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
               (strcmp(mn, "xor") == 0) ? OP_XOR :
               (strcmp(mn, "div") == 0) ? OP_DIV :
               (strcmp(mn, "rem") == 0) ? OP_REM :
-              (strcmp(mn, "slt") == 0) ? OP_SLT : OP_SLTU;
+              (strcmp(mn, "slt") == 0) ? OP_SLT :
+              (strcmp(mn, "sltu") == 0) ? OP_SLTU :
+              (strcmp(mn, "divu") == 0) ? OP_DIVU : OP_REMU;
   }
   else if (strcmp(mn, "fli") == 0)
   {
@@ -1562,7 +1565,7 @@ static int scalar_dest_reg(char** toks, int n)
 {
   static const char* dest1[] = {
     "li", "mov", "add", "sub", "mul", "addi", "slli", "srli", "srai",
-    "and", "or", "xor", "div", "rem", "slt", "sltu", "lw", "ld", "lb", "lbu", "lh", "lhu",
+    "and", "or", "xor", "div", "rem", "divu", "remu", "slt", "sltu", "lw", "ld", "lb", "lbu", "lh", "lhu",
     "lwu", "setvl", "mfpsw", "mfepc",
     "mfepsw", "mfvl", "mfvmask", NULL
   };

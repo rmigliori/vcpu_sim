@@ -336,7 +336,13 @@ typedef enum
   OP_BLTU,   // b=rs1, c=rs2, target          -> if (uint64) r[rs1] <  (uint64) r[rs2] pc=target
   OP_BGEU,   // b=rs1, c=rs2, target          -> if (uint64) r[rs1] >= (uint64) r[rs2] pc=target
   OP_SLT,    // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] < r[rs2]
-  OP_SLTU    // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] < (uint64) r[rs2]
+  OP_SLTU,   // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] < (uint64) r[rs2]
+
+  // La divisione senza segno (24/12/2026, §3.115), approvata dall'utente: come
+  // RV64. Il divisore zero ferma la macchina con rc 4, come div e rem; senza
+  // segno non c'e' il caso INT64_MIN / -1. In coda, al costo di div.
+  OP_DIVU,   // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] / (uint64) r[rs2]  (rs2==0: si ferma, rc 4)
+  OP_REMU    // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] % (uint64) r[rs2]  (rs2==0: si ferma, rc 4)
 } OpCode;
 
 typedef struct

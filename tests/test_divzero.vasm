@@ -6,7 +6,8 @@
 ; codice d'uscita 4. Fino a oggi div e rem davano 0 in silenzio (vcpu.h), e un
 ; conto sbagliato proseguiva con un numero che sembrava buono.
 ;
-; Due varianti dello stesso sorgente: div, e rem con -D REM.
+; Quattro varianti dello stesso sorgente: div, rem con -D REM, e dal 24/12
+; (§3.115) divu con -D DIVU e remu con -D REMU.
 ;
 ; --- COSA SI GUARDA (CMakeLists di primo livello) ---
 ;   "r1 = 1"                       prima si gira
@@ -16,6 +17,7 @@
 ;   il codice d'uscita e' 4        divzero_rc
 ;
 ; Visto rosso col simulatore di prima: nessun messaggio, "r1 = 2", codice 0.
+; divu e remu: "unknown mnemonic", e col mutante che li fa dare 0.
 
   .text
   .global main
@@ -26,7 +28,15 @@ main:
 .ifdef REM
   rem r3, r2, r0                 ; l'istruzione 3
 .else
+.ifdef DIVU
+  divu r3, r2, r0                ; l'istruzione 3
+.else
+.ifdef REMU
+  remu r3, r2, r0                ; l'istruzione 3
+.else
   div r3, r2, r0                 ; l'istruzione 3
+.endif
+.endif
 .endif
   li r1, 2
   dumps r1                       ; non deve uscire

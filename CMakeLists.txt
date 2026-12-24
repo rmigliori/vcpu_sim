@@ -542,6 +542,18 @@ set_tests_properties(divzero_rem PROPERTIES
   PASS_REGULAR_EXPRESSION "rem per zero, istruzione 3: la macchina si ferma"
   FAIL_REGULAR_EXPRESSION "r1 = 2")
 set_tests_properties(divzero_rc PROPERTIES PASS_REGULAR_EXPRESSION "rc=4\n")
+# divu e remu (24/12/2026, §3.115): la stessa regola. Visti rossi ("unknown
+# mnemonic 'divu'"), e col mutante che sul divisore zero da' 0 senza fermarsi.
+foreach(v DIVU REMU)
+  string(TOLOWER ${v} _mn)
+  add_test(NAME divzero_${_mn}
+           COMMAND sh -c "\"$0\" -D $1 \"$2\"; echo rc=$?"
+                   $<TARGET_FILE:vcpu_sim> ${v}
+                   ${CMAKE_SOURCE_DIR}/tests/test_divzero.vasm)
+  set_tests_properties(divzero_${_mn} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${_mn} per zero, istruzione 3: la macchina si ferma.*rc=4\n"
+    FAIL_REGULAR_EXPRESSION "r1 = 2")
+endforeach()
 
 # test_ld_sd — GLI ACCESSI A 64 BIT (26/10/2026, §3.106). I registri scalari
 # sono a 64 bit e lw/sw ne portano 32: il contesto e .proc salvavano con sw, e
@@ -612,6 +624,19 @@ vasm_object(t_confronti SOURCE ${CMAKE_SOURCE_DIR}/tests/test_confronti.vasm)
 vasm_program(test_confronti OBJECTS t_confronti)
 vasm_check(confronti_obj MODE DUMPS EXPECT "${_confronti}"
            PROGRAM test_confronti)
+
+# test_divu — LA DIVISIONE SENZA SEGNO (24/12/2026, §3.115). Il punto 9 di
+# §3.112: divu e remu, come RV64; il divisore zero ferma la macchina come per
+# div (test_divzero, le varianti DIVU e REMU). I numeri sono spiegati nel
+# sorgente; due volte. Visto rosso ("unknown mnemonic 'divu'") e coi mutanti:
+# divu e remu col segno, divu fuori dalla lista di .proc.
+set(_divu "9223372036854775807 1 9223372036854775804 1 0 -9223372036854775808 3 1 0 100 1 0 6148914691236517205 0 77")
+vasm_check(divu     MODE DUMPS EXPECT "${_divu}"
+           SOURCE ${CMAKE_SOURCE_DIR}/tests/test_divu.vasm)
+vasm_object(t_divu SOURCE ${CMAKE_SOURCE_DIR}/tests/test_divu.vasm)
+vasm_program(test_divu OBJECTS t_divu)
+vasm_check(divu_obj MODE DUMPS EXPECT "${_divu}"
+           PROGRAM test_divu)
 
 # test_proc64 — .proc RESTITUISCE I REGISTRI INTERI (26/10/2026, §3.106): il
 # prologo salva con sd. Visto rosso col .proc di prima, che salvava con sw:

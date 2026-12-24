@@ -192,7 +192,7 @@ static uint64_t instr_cost(const Instr* in, int vl)
     case OP_MFVL: case OP_MTVL: case OP_MFVMASK: case OP_MTVMASK:
       return CYC_SCALAR_ALU;
 
-    case OP_DIV: case OP_REM:
+    case OP_DIV: case OP_REM: case OP_DIVU: case OP_REMU:
       return CYC_SCALAR_DIV;
 
     case OP_BEQ: case OP_BNE: case OP_BLT: case OP_BGE: case OP_BLTU: case OP_BGEU:
@@ -281,6 +281,14 @@ static void execute(VCpu* cpu, const Instr* in)
       case OP_REM:
         if (cpu->r[in->c] == 0) machine_div_zero(cpu->m, cpu, "rem");
         else set_scalar(cpu, in->a, resto(cpu->r[in->b], cpu->r[in->c]));
+        break;
+      case OP_DIVU:
+        if (cpu->r[in->c] == 0) machine_div_zero(cpu->m, cpu, "divu");
+        else set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] / (uint64_t) cpu->r[in->c]));
+        break;
+      case OP_REMU:
+        if (cpu->r[in->c] == 0) machine_div_zero(cpu->m, cpu, "remu");
+        else set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] % (uint64_t) cpu->r[in->c]));
         break;
 
       // f0..f15 sono float a 32 bit (vcpu.h): ogni operazione arrotonda al suo
@@ -652,6 +660,8 @@ const char* vcpu_disasm(const Instr* in, char* buf, size_t bufsz)
     case OP_SLTU:   snprintf(buf, bufsz, "sltu r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_DIV:    snprintf(buf, bufsz, "div r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_REM:    snprintf(buf, bufsz, "rem r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_DIVU:   snprintf(buf, bufsz, "divu r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_REMU:   snprintf(buf, bufsz, "remu r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_FLI:    snprintf(buf, bufsz, "fli f%d, %g", in->a, in->fimm); break;
     case OP_FLW:
       if (in->imm) snprintf(buf, bufsz, "flw f%d, %lld(r%d)", in->a, (long long) in->imm, in->b);

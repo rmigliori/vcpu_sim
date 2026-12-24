@@ -322,7 +322,7 @@ Errori a runtime (su `stderr`):
 | Messaggio | Causa |
 |---|---|
 | `word/float load/store out of bounds at 0x…, istruzione N: la macchina si ferma` | un accesso a un indirizzo che non è niente: né la RAM locale (1 MiB da 0), né l'MMIO, né la RAM condivisa, né (in lettura) la finestra dell'ADC. È un **bus fault**: la macchina si ferma **tutta**, su ogni CPU, e `vcpu_sim` esce con **3**. `N` è l'indice dell'istruzione che ha fatto l'accesso; di un `vload` si dice solo la prima corsia. Fino al 26/10/2026 si stampava e si proseguiva (un load dava 0), e un puntatore sbagliato in un ciclo stampava per sempre |
-| `div per zero, istruzione N: la macchina si ferma` (o `rem`) | un `div` o un `rem` col divisore zero: il quoziente non esiste, nemmeno modulo 2⁶⁴. Come il bus fault, la macchina si ferma **tutta**, `rd` resta com'era, e `vcpu_sim` esce con **4**. Fino al 24/12/2026 dava `0` e si proseguiva |
+| `div per zero, istruzione N: la macchina si ferma` (o `rem`, `divu`, `remu`) | un `div`, `rem`, `divu` o `remu` col divisore zero: il quoziente non esiste, nemmeno modulo 2⁶⁴. Come il bus fault, la macchina si ferma **tutta**, `rd` resta com'era, e `vcpu_sim` esce con **4**. Fino al 24/12/2026 dava `0` e si proseguiva |
 
 ---
 
@@ -1023,7 +1023,7 @@ leaf/non-foglia: r15 viene sempre salvato, incondizionatamente.
 — e l'epilogo ripristina — solo gli scalari **r1..r13 che il corpo scrive
 davvero**, cioè quelli che compaiono come destinazione di un'istruzione
 "semplice" (`li`, `mov`, `add`, `sub`, `mul`, `addi`, `slli`, `srli`, `srai`,
-`and`, `or`, `xor`, `div`, `rem`, `slt`, `sltu`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
+`and`, `or`, `xor`, `div`, `rem`, `divu`, `remu`, `slt`, `sltu`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
 `lhu`, `lwu`, e `setvl`, `mfpsw`, `mfepc`, `mfepsw`, `mfvl`, `mfvmask`). `.endproc`
 scansiona l'intero corpo prima di generare il prologo — per questo il corpo
 tra `.proc` e `.endproc` non può contenere etichette né direttive, solo
@@ -1470,6 +1470,8 @@ si calcolano modulo 2⁶⁴: uno che finisce fuori dalla memoria è un bus fault
 | `sltu` | `rd, rs1, rs2` | come `slt`, senza segno: `-1` è il massimo. Il carry di `rd = a + b` è `sltu c, rd, b`; `x != 0` è `sltu rd, r0, x` | 1 |
 | `div` | `rd, rs1, rs2` | `rd = rs1 / rs2` (divisione intera, tronca verso zero; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
 | `rem` | `rd, rs1, rs2` | `rd = rs1 % rs2` (resto, col segno del dividendo; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
+| `divu` | `rd, rs1, rs2` | `rd = rs1 / rs2` **senza segno**: `-1 / 2` dà `2^63 - 1`. `rs2 == 0` ferma la macchina, uscita 4. Dal 24/12/2026 (§3.115) | 20 |
+| `remu` | `rd, rs1, rs2` | `rd = rs1 % rs2` senza segno; `rs2 == 0` come `divu` | 20 |
 
 #### Scalari float
 
