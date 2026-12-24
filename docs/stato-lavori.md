@@ -171,7 +171,8 @@
 > pseudo `bgt ble bgtu bleu`, `slt sltu`. Test visto rosso e con cinque
 > mutanti; `ctest` **152/152**, pulito con UBSan, `equiv.py` identico al
 > ciclo. **Il banco della Pico è di nuovo aperto:** l'utente valuta una Pi
-> Zero 2 W dedicata.
+> Zero 2 W dedicata. **Pushato sulla Pi** fino a §3.114 (`ls-remote`);
+> GitHub a `139ea89`: i commit dopo li pusha l'utente, dal VPS.
 >
 > **LA FORMULA PER RIPRENDERE (dopo il 24/12, notte):**
 >
@@ -4358,7 +4359,9 @@ alimentato. §3.113 resta com'è finché non decide.
 - i commit di `divu`/`remu` (9) e degli shift per registro (10);
 - i punti 13–18 e l'indice float di `vloadx` (§3.112);
 - il banco: Zero 2 W o la Pi del terminale (sopra);
-- **Pushato:** niente di nuovo; la Pi fino a §3.112, GitHub a `8e3a7d6`.
+- **Pushato:** la Pi fino a §3.114 (24/12, `ls-remote`). GitHub è a
+  `139ea89` (fino a §3.112: l'utente l'aveva già pushato, le note che
+  dicevano `8e3a7d6` erano vecchie); i commit dopo li pusha l'utente.
 
 ---
 
