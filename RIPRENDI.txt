@@ -1,42 +1,61 @@
 LA FRASE PER RIPRENDERE (dopo il 24/12/2026, notte):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Rispondo ai punti
-  13-18 e all'indice float di vloadx, poi la proposta di VC nuova.
+  Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Presentami i punti
+  13-18 e l'indice float di vloadx UNO ALLA VOLTA, con la tua proposta per
+  ognuno; poi la proposta di VC nuova.
 
-Dove eravamo rimasti (24/12/2026, notte):
+IL PROSSIMO PASSO, esattamente:
 
-- §3.116: sll srl sra fatti (punto 10). I PUNTI 6-12 SONO CHIUSI (la
-  tabella in §3.116). ctest 158/158, pulito con UBSan, equiv.py identico.
+  Claude presenta il punto 13 (char e boolean distinti, §3.112) con la sua
+  proposta, e aspetta la risposta di Roberto prima di passare al 14. Un
+  punto per messaggio, una strada consigliata: con troppe opzioni insieme
+  Roberto si e' perso (24/12).
+  Nessun codice finche' non approva.
 
-- §3.115: divu e remu fatti (punto 9), il divisore zero ferma con rc 4.
-  ctest 156/156, pulito con UBSan, equiv.py identico al ciclo.
+Lo stato (24/12/2026, notte):
 
-- §3.114: l'utente ha approvato i punti 6-12. Fatti salti e confronti
-  (bge bltu bgeu, pseudo bgt ble bgtu bleu, slt sltu): ctest 152/152,
-  pulito con UBSan, equiv.py identico al ciclo. Restano divu/remu (9) e
-  gli shift per registro (10).
-- Il banco della Pico e' di nuovo aperto: l'utente valuta una Pi Zero 2 W
-  dedicata (con OTG e hub alimentato) invece della Pi 1 B+ del terminale.
+- master pulito: 1aa4bf0, piu' il commit di questo RIPRENDI.txt. ctest
+  158/158, pulito con UBSan, equiv.py identico al ciclo.
+- L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
+    1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
+    6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
+          slt sltu                                   fe2d166 (§3.114)
+    9     divu remu (divisore zero: rc 4)            3b1fa3e (§3.115)
+    10    sll srl sra, i 6 bit bassi                 a1c6aeb (§3.116)
+    8, 11, 12  nessun codice (immediati dopo una misura, carry senza
+          flag, mul basta)
+  E prima: §3.111 (1f4e9a0) aritmetica modulo 2^64, div per zero rc 4;
+  bc82666 gli indirizzi modulo 2^64.
+- Aspettano Roberto, nell'ordine:
+    13  char e boolean distinti (boolean = typedef uint8, AUTOSAR)
+    14  float64 rifiutato per nome
+    15  fdiv per zero (oggi da' 0; IEEE dice +-inf/NaN)
+    16  le promozioni intere del C (troncare o vietare alla MISRA 10.x)
+    17  la proposta di VC nuova, al posto di
+        docs/proposta-linguaggio-alto-livello.md
+    18  i vecchi: §3.108 (il segno del Barker, "dov'e' / a priori") e
+        §3.102 (il kernel sulla CPU 1)
+    e   l'indice float di vloadx/vstorex (NaN, fuori range: bus fault o
+        saturare?)
+- §3.113: l'architettura scalare/vettoriale separata e' RIMANDATA alla
+  Pico. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
+  repo niente dettagli di quel prodotto.
+- IL BANCO DELLA PICO, APERTO: Roberto valuta una Pi ZERO 2 W dedicata
+  (col 2: la Zero W senza 2 e' ARMv6 come la Pi 1), con adattatore OTG e
+  hub USB alimentato; deve vedere se riesce a comprarla. L'alternativa e'
+  la Pi 1 Model B+ che usa da terminale. §3.113 dice ancora "una Pi
+  dedicata, Pi 3 o 4": va aggiornato quando Roberto decide. Serve solo
+  quando arriva la Pico, dopo VC.
 
-- §3.111 (1f4e9a0): aritmetica intera modulo 2^64, la divisione per zero
-  ferma la macchina con rc 4 (decisione di Roberto), shift fuori da 0..63
-  rifiutati.
-- §3.112 (2d39ead): gli accessi a byte lb lbu lh lhu lwu sb sh, la forma
-  approvata da Roberto (punti 1-5). (bc82666): gli indirizzi modulo 2^64;
-  vicino a INT64_MAX il simulatore moriva di SEGFAULT, ora e' un bus fault.
-  ctest 150/150, pulito con UBSan, equiv.py identico al ciclo.
-- §3.113, sola discussione: l'architettura con scalare e vettoriale
-  separati e' RIMANDATA alla Pico (l'RP2350 puo' usare insieme un M33 e un
-  Hazard3: la nostra macchina in piccolo). vcpu_sim resta uno studio, non il
-  modello del SoC del lavoro; nel repo niente dettagli di quel prodotto.
-- Aspettano Roberto: i punti 13-18 dell'elenco (char e boolean, float64,
-  fdiv per zero, promozioni intere, VC nuova, i vecchi di §3.108/§3.102) e
-  l'indice float di vloadx/vstorex (NaN, fuori range).
+- PUSH: la Pi aggiornata il 24/12 fino al commit di questo RIPRENDI.txt
+  (ls-remote). GitHub a 139ea89: 13 commit da pushare. GitHub lo fa Roberto DAL VPS
+  (git push origin master), la Pi Claude quando gli e' chiesto.
+- Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
+  uno alla volta; ctest; un build UBSan nello scratchpad
+  (halt_on_error=1); equiv.py contro HEAD. Poi due commit: il codice, e il
+  diario (§3.x, §0, RIPRENDI.txt).
 - equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
-  RAM): due corse fanno ~900 MB. Cancellarle dopo.
-- PUSH: la Pi aggiornata il 24/12 fino a §3.116 (ls-remote). GitHub a
-  139ea89 (fino a §3.112): i commit dopo vanno pushati. GitHub lo fa Roberto
-  DAL VPS, la Pi Claude quando gli e' chiesto.
+  RAM): due corse fanno ~900 MB. Cancellarle dopo, col worktree.
 - Fuori da ctest, un programma nuovo lanciato a mano: timeout 5 ... | head -c.
 - Fuori dal repo: il plugin di micro ~/.config/micro/plug/glow/glow.lua, F5
   mostra il markdown con glow.

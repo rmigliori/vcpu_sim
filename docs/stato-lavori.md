@@ -172,8 +172,9 @@
 > GitHub a `139ea89`. Restano i punti 13–18, che servono a VC:
 >
 > ```
-> Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Rispondo ai punti
-> 13-18 e all'indice float di vloadx, poi la proposta di VC nuova.
+> Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Presentami i punti
+> 13-18 e l'indice float di vloadx UNO ALLA VOLTA, con la tua proposta per
+> ognuno; poi la proposta di VC nuova.
 > ```
 >
 > **Poi (§3.115): `divu` e `remu` FATTI**, il punto 9. Il divisore zero
