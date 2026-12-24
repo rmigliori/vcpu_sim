@@ -4399,6 +4399,20 @@ uscita     la seriale (/dev/ttyACM0 o la UART della sonda) attraverso ssh; i
   Al banco servono `openocd` (il fork di Raspberry Pi per l'RP2350, a
   memoria) e `gdb-multiarch`.
 
+**La scelta del banco (dell'utente, 24/12): una Pi DEDICATA**, non un utente
+in più sulla Pi che c'è già. I motivi:
+- la Pi attuale è la **copia di sicurezza** del repo, e l'accesso di Claude è
+  solo git, append-only, apposta: una shell lì indebolirebbe la protezione;
+- un banco si rompe per sua natura (una Pico piantata, la USB bloccata, un
+  `openocd` appeso): su una macchina dedicata non tocca niente di importante;
+- è sempre accesa, il laptop no.
+
+Basta poco, perché il build resta sul VPS: `openocd`, la seriale, `gdb` come
+ponte. Comoda una **Pi 3 o 4** (quattro USB: la sonda e la Pico; l'Ethernet);
+una Zero 2 W basterebbe, ma con una USB sola serve un hub, e il Wi-Fi è meno
+stabile del cavo. ZeroTier anche lì; un utente dedicato coi gruppi `dialout` e
+`plugdev`, senza sudo.
+
 **Rimandato con la Pico** (decisione dell'utente): il banco si prepara quando
 si arriva lì, dopo VC.
 
