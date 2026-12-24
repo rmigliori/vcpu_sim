@@ -1,10 +1,12 @@
 LA FRASE PER RIPRENDERE (dopo il 24/12/2026, notte):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.114 e §3.112. Il commit di
-  divu e remu (punto 9), poi gli shift per registro (10), ognuno con un
-  test visto rosso.
+  Leggi docs/stato-lavori.md, §0 e poi §3.115, §3.114 e §3.112. Il commit
+  degli shift per registro (punto 10), con un test visto rosso.
 
 Dove eravamo rimasti (24/12/2026, notte):
+
+- §3.115: divu e remu fatti (punto 9), il divisore zero ferma con rc 4.
+  ctest 156/156, pulito con UBSan, equiv.py identico al ciclo.
 
 - §3.114: l'utente ha approvato i punti 6-12. Fatti salti e confronti
   (bge bltu bgeu, pseudo bgt ble bgtu bleu, slt sltu): ctest 152/152,

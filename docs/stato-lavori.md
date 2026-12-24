@@ -166,6 +166,16 @@
 
 > ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, notte)
 >
+> **Poi (§3.115): `divu` e `remu` FATTI**, il punto 9. Il divisore zero
+> ferma la macchina con rc 4, come `div`. `ctest` **156/156**, pulito con
+> UBSan, `equiv.py` identico al ciclo. Resta il punto 10, gli shift per
+> registro:
+>
+> ```
+> Leggi docs/stato-lavori.md, §0 e poi §3.115, §3.114 e §3.112. Il commit
+> degli shift per registro (punto 10), con un test visto rosso.
+> ```
+>
 > **Il 24/12, notte (§3.114): SALTI E CONFRONTI FATTI.** L'utente ha
 > approvato i punti 6–12. Il primo dei tre commit: `bge bltu bgeu`, le
 > pseudo `bgt ble bgtu bleu`, `slt sltu`. Test visto rosso e con cinque
@@ -4301,6 +4311,38 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.115 LA DIVISIONE SENZA SEGNO: divu e remu (24/12/2026)
+
+Il secondo dei tre commit dei punti 6–12 (§3.114): **il punto 9**, approvato
+dall'utente. `divu` e `remu` come RV64, al costo di `div`; il divisore zero
+**ferma la macchina con rc 4**, come `div` e `rem` (§3.111). Senza segno non
+c'è il caso `INT64_MIN / -1`: il quoziente esiste sempre.
+
+```
+vcpu.h        OP_DIVU OP_REMU, in coda all'enum
+vcpu.c        il conto su uint64_t; machine_div_zero col nome dell'istruzione
+assembler.c   nel gruppo a tre registri di div/rem; nella lista di .proc
+manual.md     le due righe; la riga dell'errore "per zero" le nomina
+```
+
+**I test, visti rossi** ("unknown mnemonic 'divu'"): `divu` e `divu_obj` (15
+numeri da Python: `-1 / 2`, `-7 / 2`, `INT64_MIN / -1` che senza segno dà 0
+col resto `INT64_MIN`, il divisore `-1` come massimo, una `.proc` che
+restituisce `r9` scritto con `divu`); `divzero_divu` e `divzero_remu`, due
+varianti in più di `test_divzero.vasm` (il messaggio, niente `r1 = 2`, e
+`rc=4` nello stesso test). **E coi mutanti**, uno alla volta: `divu` col segno,
+`remu` col segno, `divu` fuori dalla lista di `.proc` → `divu` rosso; il
+divisore zero che dà 0 senza fermarsi → i due `divzero_*` ("r1 = 2").
+
+**Le verifiche:** `ctest` **156/156**; con UBSan 156/156. `equiv.py` contro
+`d872de9`: differiscono solo `divu` e `tetto` (come sempre); le uscite in
+`out/equiv/`, cancellate.
+
+**Aperti:** gli shift per registro (punto 10), poi i punti 13–18 e l'indice
+di `vloadx`; il banco della Pico (§3.114). **Pushato:** niente di nuovo.
 
 ---
 
