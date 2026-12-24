@@ -172,7 +172,8 @@
 > **segmentation fault** (`adc_buf_ptr`), ora è un bus fault. `ctest`
 > **150/150**, pulito con UBSan, `equiv.py` identico al ciclo. Aspettano
 > l'utente i punti 6–18 dell'elenco di §3.112 e l'indice float di `vloadx`.
-> Nulla pushato dopo `ba0955d` (la Pi); GitHub a `8e3a7d6`.
+> **Pushato sulla Pi** fino a §3.112 (`ls-remote`, 24/12); GitHub a
+> `8e3a7d6`: `1f4e9a0` e i commit dopo vanno pushati (dal VPS, l'utente).
 >
 > **LA FORMULA PER RIPRENDERE (dopo il 24/12, sera):**
 >
@@ -4356,7 +4357,7 @@ varianti: due rosse in segfault, due solo con UBSan.
 #### Aperti
 
 - i punti 6–18 dell'elenco (sopra), e l'indice di `vloadx`;
-- **Pushato:** niente. GitHub a `8e3a7d6`, la Pi a `ba0955d`.
+- **Pushato:** la Pi fino a §3.112 (24/12, `ls-remote`); GitHub no, è a `8e3a7d6`.
 
 ---
 

@@ -19,8 +19,9 @@ Dove eravamo rimasti (24/12/2026, sera):
   §3.108/§3.102) e l'indice float di vloadx/vstorex (NaN, fuori range).
 - equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
   RAM): due corse fanno ~900 MB. Cancellarle dopo.
-- PUSH: la Pi a ba0955d, GitHub a 8e3a7d6. Da pushare: 1f4e9a0 in poi su
-  GitHub (Roberto, DAL VPS), 2d39ead in poi sulla Pi (Claude, se chiesto).
+- PUSH: la Pi aggiornata il 24/12 fino a §3.112 (ls-remote). GitHub a
+  8e3a7d6: 1f4e9a0 e i commit dopo vanno pushati. GitHub lo fa Roberto
+  DAL VPS, la Pi Claude quando gli e' chiesto.
 - Fuori da ctest, un programma nuovo lanciato a mano: timeout 5 ... | head -c.
 - Fuori dal repo: il plugin di micro ~/.config/micro/plug/glow/glow.lua, F5
   mostra il markdown con glow.
