@@ -1,0 +1,45 @@
+; tests/test_indirizzi.vasm — GLI INDIRIZZI MODULO 2^64 (24/12/2026, §3.112).
+;
+; L'indirizzo di un accesso e' r + disp, e le corsie di un vettore sono
+; base + i * passo. Fino a oggi erano somme con segno su int64_t, e cosi' i
+; controlli dei limiti (addr + len <= fine): vicino a INT64_MAX traboccavano,
+; comportamento indefinito in C. Ora l'indirizzo si calcola modulo 2^64, come
+; l'aritmetica (§3.111), e i limiti senza somme che traboccano: un indirizzo
+; cosi' e' un bus fault, rc 3, e lo dice la macchina, non il compilatore.
+;
+; Quattro varianti, ognuna un trabocco diverso:
+;   (nessuna)  lw 1(INT64_MAX): la somma r + disp -> 0x8000000000000000
+;   BORDO      lw 0(INT64_MAX - 1): l'indirizzo c'e', addr + 4 trabocca
+;   LD         ld 0(INT64_MAX - 3): il controllo dell'MMIO, addr + 7
+;   PASSO      vload a passo 2^62: la corsia 2 fa 2 * 2^62
+;
+; Il gcc x86 a runtime gira, quindi col simulatore di prima l'uscita era gia'
+; questa: il rosso l'ha visto solo -fsanitize=undefined, su tutte e quattro.
+
+  .text
+  .global main
+main:
+  li r1, 1
+  dumps r1
+.ifdef BORDO
+  li r2, 0x7FFFFFFFFFFFFFFE
+  lw r3, 0(r2)
+.else
+.ifdef LD
+  li r2, 0x7FFFFFFFFFFFFFFC
+  ld r3, 0(r2)
+.else
+.ifdef PASSO
+  li r3, 4
+  setvl r3, r3
+  li r2, 0x4000000000000000
+  vload v0, r0, r2               ; a passo: le corsie 0, 2^62, 2^63, 3 * 2^62
+.else
+  li r2, 0x7FFFFFFFFFFFFFFF
+  lw r3, 1(r2)
+.endif
+.endif
+.endif
+  li r1, 2
+  dumps r1                       ; non deve uscire
+  halt

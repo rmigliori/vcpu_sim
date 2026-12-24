@@ -189,9 +189,10 @@ static void mmio_store(VMachine* m, VCpu* cpu, int64_t addr, int32_t value)
 // entrambe e' l'errore di sempre. Torna NULL se l'indirizzo non e' RAM.
 static uint8_t* ram_ptr(VMachine* m, const VCpu* cpu, int64_t addr, int64_t len)
 {
-  if (addr >= 0 && addr + len <= (int64_t) MEM_SIZE)
+  // I limiti senza addr + len, che vicino a INT64_MAX trabocca (§3.112).
+  if (addr >= 0 && addr <= (int64_t) MEM_SIZE - len)
     return &m->ram[cpu->id][addr];
-  if (addr >= SHARED_BASE && addr + len <= SHARED_BASE + SHARED_SIZE)
+  if (addr >= SHARED_BASE && addr - SHARED_BASE <= (int64_t) SHARED_SIZE - len)
     return &m->shared[addr - SHARED_BASE];
   return NULL;
 }
@@ -329,7 +330,8 @@ void machine_store32(VMachine* m, VCpu* cpu, int64_t addr, int32_t value)
 // primo e l'ultimo byte dell'accesso.
 static int mmio_non_32(VMachine* m, const VCpu* cpu, const char* cosa, int64_t addr, int n)
 {
-  if (!is_mmio(addr) && !is_mmio(addr + n - 1)) return 0;
+  // [addr, addr + n) tocca l'MMIO, scritto senza addr + n - 1 (§3.112).
+  if (addr >= MMIO_BASE + MMIO_SIZE || addr <= MMIO_BASE - n) return 0;
   if (!m->guasto)
     fprintf(stderr, "%sruntime error: %s nell'MMIO a 0x%llx, istruzione %lld: i "
                     "registri dei device sono a 32 bit, la macchina si ferma\n",

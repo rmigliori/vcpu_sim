@@ -50,6 +50,20 @@ static int64_t floor_shift(int64_t v, int n)
 // da'. Dove non esiste, la divisione per zero, si ferma (machine_div_zero).
 static int64_t mod64(uint64_t v) { return (int64_t) v; }
 
+// L'indirizzo di un accesso: base + spiazzamento, modulo 2^64 come
+// l'aritmetica. Fino al 24/12/2026 era una somma con segno, indefinita vicino a
+// INT64_MAX (§3.112). Un indirizzo cosi' non e' memoria: lo dice il bus.
+static int64_t indirizzo(int64_t base, int64_t spiazzamento)
+{
+  return mod64((uint64_t) base + (uint64_t) spiazzamento);
+}
+
+// La corsia i di un accesso vettoriale: base + i * passo, modulo 2^64.
+static int64_t corsia(int64_t base, int i, int64_t passo)
+{
+  return indirizzo(base, mod64((uint64_t) i * (uint64_t) passo));
+}
+
 // div e rem come RV64: troncano verso zero, il resto ha il segno del
 // dividendo, e INT64_MIN / -1 e' INT64_MIN col resto 0 -- in C e' indefinito,
 // e su x86 era un SIGFPE che uccideva il simulatore. Il divisore zero non
@@ -271,8 +285,8 @@ static void execute(VCpu* cpu, const Instr* in)
       // risultato, e fsw/flw non perdono niente -- e' cio' che rende esatto il
       // salvataggio del contesto.
       case OP_FLI:  cpu->f[in->a] = (float) in->fimm;                      break;
-      case OP_FLW:  cpu->f[in->a] = load_f32(cpu, cpu->r[in->b] + in->imm);          break;
-      case OP_FSW:  store_f32(cpu, cpu->r[in->b] + in->imm, cpu->f[in->a]);           break;
+      case OP_FLW:  cpu->f[in->a] = load_f32(cpu, indirizzo(cpu->r[in->b], in->imm));          break;
+      case OP_FSW:  store_f32(cpu, indirizzo(cpu->r[in->b], in->imm), cpu->f[in->a]);           break;
       case OP_FADD: cpu->f[in->a] = cpu->f[in->b] + cpu->f[in->c];         break;
       case OP_FMUL: cpu->f[in->a] = cpu->f[in->b] * cpu->f[in->c];         break;
       case OP_FMACC:
@@ -291,17 +305,17 @@ static void execute(VCpu* cpu, const Instr* in)
       case OP_FNEG: cpu->f[in->a] = -cpu->f[in->b];                        break;
       case OP_FSQRT: cpu->f[in->a] = sqrtf(cpu->f[in->b]);                 break;
 
-      case OP_LW:   set_scalar(cpu, in->a, load_i32(cpu, cpu->r[in->b] + in->imm));  break;
-      case OP_SW:   store_i32(cpu, cpu->r[in->b] + in->imm, (int32_t) cpu->r[in->a]); break;
-      case OP_LD:   set_scalar(cpu, in->a, machine_load64(cpu->m, cpu, cpu->r[in->b] + in->imm)); break;
-      case OP_SD:   machine_store64(cpu->m, cpu, cpu->r[in->b] + in->imm, cpu->r[in->a]);       break;
-      case OP_LB:   set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 1, 1)); break;
-      case OP_LBU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 1, 0)); break;
-      case OP_LH:   set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 2, 1)); break;
-      case OP_LHU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 2, 0)); break;
-      case OP_LWU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 4, 0)); break;
-      case OP_SB:   machine_store_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 1, cpu->r[in->a]); break;
-      case OP_SH:   machine_store_stretto(cpu->m, cpu, cpu->r[in->b] + in->imm, 2, cpu->r[in->a]); break;
+      case OP_LW:   set_scalar(cpu, in->a, load_i32(cpu, indirizzo(cpu->r[in->b], in->imm)));  break;
+      case OP_SW:   store_i32(cpu, indirizzo(cpu->r[in->b], in->imm), (int32_t) cpu->r[in->a]); break;
+      case OP_LD:   set_scalar(cpu, in->a, machine_load64(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm))); break;
+      case OP_SD:   machine_store64(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), cpu->r[in->a]);       break;
+      case OP_LB:   set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 1, 1)); break;
+      case OP_LBU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 1, 0)); break;
+      case OP_LH:   set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 2, 1)); break;
+      case OP_LHU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 2, 0)); break;
+      case OP_LWU:  set_scalar(cpu, in->a, machine_load_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 4, 0)); break;
+      case OP_SB:   machine_store_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 1, cpu->r[in->a]); break;
+      case OP_SH:   machine_store_stretto(cpu->m, cpu, indirizzo(cpu->r[in->b], in->imm), 2, cpu->r[in->a]); break;
 
       case OP_SETVL:
       {
@@ -386,7 +400,7 @@ static void execute(VCpu* cpu, const Instr* in)
         int64_t base = cpu->r[in->b];
         for (int i = 0; i < cpu->vl; ++i)
         {
-          cpu->v[in->a][i] = load_f32(cpu, base + (int64_t) i * 4);
+          cpu->v[in->a][i] = load_f32(cpu, corsia(base, i, 4));
         }
         cpu->vec_elem_ops += cpu->vl;
         break;
@@ -397,7 +411,7 @@ static void execute(VCpu* cpu, const Instr* in)
         int64_t stride = cpu->r[in->c];
         for (int i = 0; i < cpu->vl; ++i)
         {
-          cpu->v[in->a][i] = load_f32(cpu, base + (int64_t) i * stride);
+          cpu->v[in->a][i] = load_f32(cpu, corsia(base, i, stride));
         }
         cpu->vec_elem_ops += cpu->vl;
         break;
@@ -407,7 +421,7 @@ static void execute(VCpu* cpu, const Instr* in)
         int64_t base = cpu->r[in->b];
         for (int i = 0; i < cpu->vl; ++i)
         {
-          store_f32(cpu, base + (int64_t) i * 4, cpu->v[in->a][i]);
+          store_f32(cpu, corsia(base, i, 4), cpu->v[in->a][i]);
         }
         cpu->vec_elem_ops += cpu->vl;
         break;
@@ -418,7 +432,7 @@ static void execute(VCpu* cpu, const Instr* in)
         for (int i = 0; i < cpu->vl; ++i)
         {
           int64_t off = (int64_t) ((int) cpu->v[in->c][i]) * 4;
-          cpu->v[in->a][i] = load_f32(cpu, base + off);
+          cpu->v[in->a][i] = load_f32(cpu, indirizzo(base, off));
         }
         cpu->vec_elem_ops += cpu->vl;
         break;
@@ -429,7 +443,7 @@ static void execute(VCpu* cpu, const Instr* in)
         for (int i = 0; i < cpu->vl; ++i)
         {
           int64_t off = (int64_t) ((int) cpu->v[in->c][i]) * 4;
-          store_f32(cpu, base + off, cpu->v[in->a][i]);
+          store_f32(cpu, indirizzo(base, off), cpu->v[in->a][i]);
         }
         cpu->vec_elem_ops += cpu->vl;
         break;
@@ -575,7 +589,7 @@ static void execute(VCpu* cpu, const Instr* in)
         int64_t base = cpu->r[in->b];
         for (int i = 0; i < cpu->vl; ++i)
           if (cpu->vmask & (1ULL << i))
-            store_f32(cpu, base + (int64_t) i * 4, cpu->v[in->a][i]);
+            store_f32(cpu, corsia(base, i, 4), cpu->v[in->a][i]);
         cpu->vec_elem_ops += cpu->vl;
         break;
       }
@@ -597,7 +611,7 @@ static void execute(VCpu* cpu, const Instr* in)
         int64_t base = cpu->r[in->b];
         printf("%smem[r%d=0x%llx] =", cpu->tag, in->b, (unsigned long long) base);
         for (int i = 0; i < in->imm; ++i)
-          printf(" %g", load_f32(cpu, base + (int64_t) i * 4));
+          printf(" %g", load_f32(cpu, corsia(base, i, 4)));
         printf("\n");
         break;
       }

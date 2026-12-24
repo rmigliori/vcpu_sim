@@ -505,6 +505,25 @@ add_test(NAME guasto_amp COMMAND vcpu_sim run ${_guasto_vx} ${_amp1g_vx})
 set_tests_properties(guasto_amp PROPERTIES
   PASS_REGULAR_EXPRESSION "\\[cpu0\\] runtime error: float load out of bounds at 0x400000")
 
+# test_indirizzi — GLI INDIRIZZI MODULO 2^64 (24/12/2026, §3.112). Vicino a
+# INT64_MAX l'indirizzo, o il controllo dei limiti, traboccava: un bus fault
+# deve dirlo la macchina. Visti rossi col simulatore di prima: BORDO e LD in
+# SEGMENTATION FAULT (rc 139: adc_buf_ptr, addr + len diventava negativo e
+# passava il controllo); gli altri due solo con -fsanitize=undefined.
+foreach(v NESSUNA BORDO LD PASSO)
+  add_test(NAME indirizzi_${v}
+           COMMAND vcpu_sim -D ${v} ${CMAKE_SOURCE_DIR}/tests/test_indirizzi.vasm)
+  set_tests_properties(indirizzi_${v} PROPERTIES FAIL_REGULAR_EXPRESSION "r1 = 2")
+endforeach()
+set_tests_properties(indirizzi_NESSUNA PROPERTIES PASS_REGULAR_EXPRESSION
+  "word load out of bounds at 0x8000000000000000, istruzione 3: la macchina si ferma")
+set_tests_properties(indirizzi_BORDO PROPERTIES PASS_REGULAR_EXPRESSION
+  "word load out of bounds at 0x7ffffffffffffffe, istruzione 3: la macchina si ferma")
+set_tests_properties(indirizzi_LD PROPERTIES PASS_REGULAR_EXPRESSION
+  "doubleword load out of bounds at 0x7ffffffffffffffc, istruzione 3: la macchina si ferma")
+set_tests_properties(indirizzi_PASSO PROPERTIES PASS_REGULAR_EXPRESSION
+  "float load out of bounds at 0x4000000000000000, istruzione 5: la macchina si ferma")
+
 # test_divzero — LA DIVISIONE PER ZERO FERMA LA MACCHINA (24/12/2026, §3.111).
 # Decisione dell'utente: il quoziente non esiste, la macchina si ferma come
 # per il bus fault, col codice d'uscita 4 (il bus fault e' 3). Prima div e rem

@@ -496,7 +496,9 @@ void adc_advance(VAdc* a, uint64_t t, const VClock* ck, uint8_t* shared, VTx* tx
 
 const uint8_t* adc_buf_ptr(const VAdc* a, int64_t addr, int64_t len)
 {
-  if (addr >= ADC_BUF && addr + len <= ADC_BUF + 8 * ADC_BUF_MAX)
+  // Senza addr + len: vicino a INT64_MAX traboccava, diventava negativo e
+  // passava il controllo -- un segmentation fault (24/12/2026, §3.112).
+  if (addr >= ADC_BUF && addr - ADC_BUF <= 8 * ADC_BUF_MAX - len)
     return &a->pp[a->fronte][addr - ADC_BUF];
   return NULL;
 }

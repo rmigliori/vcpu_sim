@@ -1448,7 +1448,9 @@ La colonna **Cicli** riporta il costo nel modello di timing (§6);
 modulo 2⁶⁴ esiste, la macchina lo dà. `add`, `sub`, `mul`, `addi` e `slli` che
 traboccano girano in complemento a due (`INT64_MAX + 1` è `INT64_MIN`), e
 `INT64_MIN / -1` è `INT64_MIN` col resto `0`, come RV64. Dove non esiste, la
-divisione per zero, la macchina si ferma (§2.4, gli errori a runtime).
+divisione per zero, la macchina si ferma (§2.4, gli errori a runtime). Anche
+gli indirizzi (`rs1 + disp`, e `base + i * passo` per le corsie dei vettori)
+si calcolano modulo 2⁶⁴: uno che finisce fuori dalla memoria è un bus fault.
 
 | Istruzione | Operandi | Semantica | Cicli |
 |---|---|---|---|
