@@ -1,25 +1,26 @@
-LA FRASE PER RIPRENDERE (dopo il 24/12/2026):
+LA FRASE PER RIPRENDERE (dopo il 24/12/2026, sera):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.111 e §3.110. Rispondo agli altri
-  aperti di §3.110 (prima la forma degli accessi a byte), poi il commit che
-  li fa, con un test visto rosso.
+  Leggi docs/stato-lavori.md, §0 e poi §3.112, §3.111 e §3.110. Rispondo
+  ai punti 6-12 (salti, confronti, shift per registro), poi il commit della
+  prima famiglia, con un test visto rosso.
 
-Dove eravamo rimasti (24/12/2026):
+Dove eravamo rimasti (24/12/2026, sera):
 
-- Fatto il primo commit della serie (§3.111, 1f4e9a0): aritmetica intera
-  modulo 2^64 su uint64_t, INT64_MIN / -1 = INT64_MIN (niente SIGFPE), la
-  divisione per zero ferma la macchina con rc 4 (decisione di Roberto),
-  l'assemblatore rifiuta gli shift fuori da 0..63. Trovato e corretto:
-  srai di 63 su INT64_MIN dava +1. ctest 139/139, pulito anche con UBSan.
-- Ancora senza risposta (§3.110): la forma degli accessi a byte, blt bge
-  bltu bgeu, slt/sltu, divu/remu, shift per registro, char e boolean.
-- Trovato, non corretto: gli indirizzi r + imm sono una somma con segno
-  (indefinita se trabocca); da fare insieme agli accessi a byte.
-- Aperti: fdiv per zero (il risultato IEEE esiste), le promozioni intere
-  del C, la proposta di VC nuova.
-- PUSH: la Pi aggiornata il 24/12 fino a §3.111 (ls-remote). GitHub a
-  8e3a7d6 (fetch del 24/12): 1f4e9a0 e i commit dopo vanno pushati.
-  GitHub lo fa Roberto DAL VPS, la Pi Claude quando gli e' chiesto.
+- §3.111 (1f4e9a0): aritmetica intera modulo 2^64, la divisione per zero
+  ferma la macchina con rc 4 (decisione di Roberto), shift fuori da 0..63
+  rifiutati.
+- §3.112 (2d39ead): gli accessi a byte lb lbu lh lhu lwu sb sh, la forma
+  approvata da Roberto (punti 1-5). (bc82666): gli indirizzi modulo 2^64;
+  vicino a INT64_MAX il simulatore moriva di SEGFAULT, ora e' un bus fault.
+  ctest 150/150, pulito con UBSan, equiv.py identico al ciclo.
+- Aspettano Roberto: i punti 6-18 dell'elenco (salti blt bge bltu bgeu,
+  slt/sltu, immediati, divu/remu, shift per registro, carry, mul, char e
+  boolean, float64, fdiv per zero, promozioni intere, VC nuova, i vecchi di
+  §3.108/§3.102) e l'indice float di vloadx/vstorex (NaN, fuori range).
+- equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
+  RAM): due corse fanno ~900 MB. Cancellarle dopo.
+- PUSH: la Pi a ba0955d, GitHub a 8e3a7d6. Da pushare: 1f4e9a0 in poi su
+  GitHub (Roberto, DAL VPS), 2d39ead in poi sulla Pi (Claude, se chiesto).
 - Fuori da ctest, un programma nuovo lanciato a mano: timeout 5 ... | head -c.
 - Fuori dal repo: il plugin di micro ~/.config/micro/plug/glow/glow.lua, F5
   mostra il markdown con glow.

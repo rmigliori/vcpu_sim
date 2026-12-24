@@ -164,7 +164,23 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
-> ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026)
+> ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, sera)
+>
+> **Il 24/12 (§3.112): GLI ACCESSI A BYTE FATTI** (`2d39ead`), la forma
+> approvata dall'utente: `lb lbu lh lhu lwu sb sh`. **E gli indirizzi modulo
+> 2⁶⁴** (`bc82666`): vicino a `INT64_MAX` il simulatore moriva di
+> **segmentation fault** (`adc_buf_ptr`), ora è un bus fault. `ctest`
+> **150/150**, pulito con UBSan, `equiv.py` identico al ciclo. Aspettano
+> l'utente i punti 6–18 dell'elenco di §3.112 e l'indice float di `vloadx`.
+> Nulla pushato dopo `ba0955d` (la Pi); GitHub a `8e3a7d6`.
+>
+> **LA FORMULA PER RIPRENDERE (dopo il 24/12, sera):**
+>
+> ```
+> Leggi docs/stato-lavori.md, §0 e poi §3.112, §3.111 e §3.110. Rispondo
+> ai punti 6-12 (salti, confronti, shift per registro), poi il commit della
+> prima famiglia, con un test visto rosso.
+> ```
 >
 > **Il 24/12 (§3.111): IL PRIMO COMMIT DELLA SERIE è FATTO** (`1f4e9a0`).
 > L'utente ha deciso: **la divisione per zero ferma la macchina, rc 4**. I
@@ -4262,6 +4278,85 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.112 GLI ACCESSI A BYTE, e gli indirizzi modulo 2⁶⁴ (24/12/2026)
+
+**Approvato dall'utente:** i punti 1–5 dell'elenco (la forma di §3.109
+così com'è): le istruzioni, little endian e senza allineamento al costo di
+`lw`, l'MMIO, `current`, il test coi due mutanti. Il resto dell'elenco (6–18:
+salti, `slt`, `divu`, shift per registro, carry, `mul`, i tipi, `fdiv`, le
+promozioni, VC) **aspetta ancora**.
+
+#### Gli accessi a byte (`2d39ead`)
+
+```
+vcpu.h        OP_LB OP_LBU OP_LH OP_LHU OP_LWU OP_SB OP_SH, in coda all'enum
+machine.c     machine_load_stretto / machine_store_stretto; mmio_a_64 diventa
+              mmio_non_32(addr, n): 1, 2 e 8 byte nell'MMIO fermano la macchina
+              (rc 3); lwu e' lw con lo zero, nell'MMIO ammessa
+              guarda_current_pezzo: una sb/sh che tocca `current` da' la marca
+              sulla parola RICOMPOSTA (anche a cavallo: sh nei byte 3-4)
+assembler.c   mem_op(): la tabella dei load/store interi "r, disp(base)"; le
+              load strette nella lista dei registri scritti per .proc
+manual.md     le righe nuove; la lista di .proc allineata al codice (mancavano
+              gia' srai, ld, mfepsw, mfvl, mfvmask)
+```
+
+**I test, 7, visti rossi** ("unknown mnemonic"): `byte` e `byte_obj` (17
+numeri da Python: segno e zero, senza allineamento, spiazzamento negativo,
+`sb`/`sh` che scrivono solo i loro byte, una `.proc` che restituisce `r9`
+scritto con `lbu`); `byte_mmio_lb/lh/sb/sh`; `byte_current` (quattro marche,
+una `sb` che non cambia niente non ne dà). **E coi mutanti**, uno alla volta:
+`lbu` che estende il segno → `byte` rosso; `sb` che scrive 4 byte → `byte` e
+`byte_mmio_sb`; `sb`/`sh` senza guardiano → `byte_current` ("marche: 0");
+`lbu` fuori dalla lista di `.proc` → `byte` (77 perso).
+
+Un dettaglio del test MMIO: lo stderr arriva prima dello stdout bufferizzato,
+quindi "r1 = 2 poi il messaggio" non si può chiedere in ordine. Non serve: il
+messaggio con **l'istruzione 6** prova già che `lwu` (la 3) è passata, perché
+il primo guasto vince e si dice una volta.
+
+#### Gli indirizzi (`bc82666`), e un segmentation fault
+
+Il seguito di §3.111. `r + disp` e `base + i * passo` erano somme con segno, e
+così i controlli dei limiti, `addr + len <= fine`. **Trovato scrivendo il
+test:** con un indirizzo vicino a `INT64_MAX` (`lw 0(INT64_MAX − 1)`, `ld
+0(INT64_MAX − 3)`) il simulatore moriva di **SEGMENTATION FAULT** (rc 139):
+in `adc_buf_ptr` (`devices.c`) `addr + len` traboccava, diventava negativo,
+passava il controllo, e il puntatore usciva dall'array. Ora `indirizzo()` e
+`corsia()` in `vcpu.c` (modulo 2⁶⁴), e i limiti come `addr − base <= taglia −
+len` in `ram_ptr`, `adc_buf_ptr`, `mmio_non_32`. `test_indirizzi`, quattro
+varianti: due rosse in segfault, due solo con UBSan.
+
+#### Le verifiche
+
+- `ctest` **150/150**; il build con `-fsanitize=undefined` e
+  `halt_on_error=1`: 150/150 anche lì.
+- **`equiv.py`**, due volte: contro `ba0955d` per i byte, contro `2d39ead`
+  per gli indirizzi. Identici al ciclo tutti i programmi di prima. Le sole
+  differenze sono quelle attese: i test nuovi, le due varianti in segfault, e
+  `tetto`, che **differisce anche fra due corse dello stesso HEAD** (viene
+  ucciso a tempo, exit −9: verificato).
+- **Un errore mio, senza danni:** la prima corsa di `equiv.py` aveva le
+  uscite nello scratchpad, cioè in `/tmp`, che è tmpfs (§0): 750 MB, e "Disk
+  quota exceeded" a metà. Liberato subito, RAM a posto. **Le uscite di
+  `equiv.py` vanno in `out/equiv/`** (su disco, fuori da git), e si
+  cancellano dopo: due corse fanno ~900 MB.
+
+#### Trovato, non corretto
+
+- **`vloadx`/`vstorex`:** l'indice è un float convertito con `(int)`, che è
+  indefinito per NaN o fuori dal range di `int`. Cosa fare di un indice così
+  (bus fault? saturare?) è una decisione di ISA: **da chiedere all'utente**.
+- La stampa di memoria del debugger (`machine.c`, `addr + i * 4`): l'indirizzo
+  lo scrive chi usa il debugger. Lasciata.
+
+#### Aperti
+
+- i punti 6–18 dell'elenco (sopra), e l'indice di `vloadx`;
+- **Pushato:** niente. GitHub a `8e3a7d6`, la Pi a `ba0955d`.
 
 ---
 
