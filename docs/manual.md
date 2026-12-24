@@ -315,12 +315,14 @@ L'assembler segnala gli errori con la forma `instr N: <messaggio>`:
 | `unknown symbol '...'` | label/simbolo non definito |
 | `duplicate label '...'` | label definita due volte |
 | `line N: data overflow` | i dati superano la memoria |
+| `'slli' di N: lo shift va da 0 a 63` | la quantità di `slli`/`srli`/`srai` fuori da 0..63: i registri sono a 64 bit (dal 24/12/2026; prima assemblava, e il risultato era indefinito) |
 
 Errori a runtime (su `stderr`):
 
 | Messaggio | Causa |
 |---|---|
 | `word/float load/store out of bounds at 0x…, istruzione N: la macchina si ferma` | un accesso a un indirizzo che non è niente: né la RAM locale (1 MiB da 0), né l'MMIO, né la RAM condivisa, né (in lettura) la finestra dell'ADC. È un **bus fault**: la macchina si ferma **tutta**, su ogni CPU, e `vcpu_sim` esce con **3**. `N` è l'indice dell'istruzione che ha fatto l'accesso; di un `vload` si dice solo la prima corsia. Fino al 26/10/2026 si stampava e si proseguiva (un load dava 0), e un puntatore sbagliato in un ciclo stampava per sempre |
+| `div per zero, istruzione N: la macchina si ferma` (o `rem`) | un `div` o un `rem` col divisore zero: il quoziente non esiste, nemmeno modulo 2⁶⁴. Come il bus fault, la macchina si ferma **tutta**, `rd` resta com'era, e `vcpu_sim` esce con **4**. Fino al 24/12/2026 dava `0` e si proseguiva |
 
 ---
 
@@ -1441,6 +1443,12 @@ La colonna **Cicli** riporta il costo nel modello di timing (§6);
 
 #### Scalari intere
 
+**L'aritmetica intera è modulo 2⁶⁴** (dal 24/12/2026): dove il risultato
+modulo 2⁶⁴ esiste, la macchina lo dà. `add`, `sub`, `mul`, `addi` e `slli` che
+traboccano girano in complemento a due (`INT64_MAX + 1` è `INT64_MIN`), e
+`INT64_MIN / -1` è `INT64_MIN` col resto `0`, come RV64. Dove non esiste, la
+divisione per zero, la macchina si ferma (§2.4, gli errori a runtime).
+
 | Istruzione | Operandi | Semantica | Cicli |
 |---|---|---|---|
 | `li` | `rd, imm` | `rd = imm` (imm può essere un simbolo/indirizzo) | 1 |
@@ -1449,14 +1457,14 @@ La colonna **Cicli** riporta il costo nel modello di timing (§6);
 | `sub` | `rd, rs1, rs2` | `rd = rs1 - rs2` | 1 |
 | `mul` | `rd, rs1, rs2` | `rd = rs1 * rs2` | 1 |
 | `addi` | `rd, rs1, imm` | `rd = rs1 + imm` | 1 |
-| `slli` | `rd, rs1, imm` | `rd = rs1 << imm` (shift logico a sinistra) | 1 |
+| `slli` | `rd, rs1, imm` | `rd = rs1 << imm` (shift logico a sinistra; `imm` da 0 a 63, come per `srli` e `srai`) | 1 |
 | `srli` | `rd, rs1, imm` | `rd = rs1 >> imm` (shift logico a destra, senza segno) | 1 |
 | `srai` | `rd, rs1, imm` | `rd = rs1 >> imm` (shift **aritmetico**: il segno si replica). Su un negativo è la divisione per `2^imm` col **floor** — `srli` darebbe il pattern letto senza segno, e `div` costa 20 cicli. Non è `div`: `srai` arrotonda verso meno infinito, `div` tronca verso zero, quindi `-65 >> 3` fa `-9` e `-65 / 8` fa `-8` | 1 |
 | `and` | `rd, rs1, rs2` | `rd = rs1 & rs2` (AND bit a bit) | 1 |
 | `or` | `rd, rs1, rs2` | `rd = rs1 \| rs2` (OR bit a bit) | 1 |
 | `xor` | `rd, rs1, rs2` | `rd = rs1 ^ rs2` (XOR bit a bit) | 1 |
-| `div` | `rd, rs1, rs2` | `rd = rs1 / rs2` (divisione intera; `0` se `rs2 == 0`) | 20 |
-| `rem` | `rd, rs1, rs2` | `rd = rs1 % rs2` (resto; `0` se `rs2 == 0`) | 20 |
+| `div` | `rd, rs1, rs2` | `rd = rs1 / rs2` (divisione intera, tronca verso zero; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
+| `rem` | `rd, rs1, rs2` | `rd = rs1 % rs2` (resto, col segno del dividendo; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
 
 #### Scalari float
 

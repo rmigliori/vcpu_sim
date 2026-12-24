@@ -1,0 +1,78 @@
+; tests/test_aritmetica.vasm — L'ARITMETICA INTERA MODULO 2^64 (24/12/2026,
+; §3.111). A file singolo: il soggetto e' la MACCHINA.
+;
+; Il principio (proposto in §3.110, approvato): dove il risultato modulo 2^64
+; esiste, la macchina lo da'; dove non esiste -- la divisione per zero -- si
+; ferma (tests/test_divzero.vasm). Fino a oggi vcpu.c faceva i conti su
+; int64_t, e un trabocco con segno e' comportamento indefinito in C: il gcc x86
+; dava gia' il numero giusto per add, sub e mul, ma per caso. INT64_MIN / -1
+; invece faceva morire il simulatore di SIGFPE (rc 136), e srai di 63 su
+; INT64_MIN dava +1: floor_shift divideva per 1 << 63, che e' negativo.
+;
+; --- I NUMERI (calcolati con Python, (x + 2^63) % 2^64 - 2^63) ---
+;   -9223372036854775808   INT64_MAX + 1 con add: si gira
+;   -9223372036854775808   ...e con addi
+;    9223372036854775807   INT64_MIN - 1 con sub
+;   -2                     INT64_MAX * 2 con mul
+;   -9223372036709301616   3037000500^2: il quadrato che non sta
+;   -9223372036854775808   -1 << 63 con slli: lo shift di un negativo
+;   -6                     -3 << 1
+;   -1                     INT64_MIN >> 63 con srai (prima: 1)
+;   -1                     -1 >> 63 con srai
+;    0                     INT64_MAX >> 63 con srai
+;   -3 -1                  -7 / 2 e -7 % 2: div tronca verso zero, il resto ha
+;                          il segno del dividendo, come in C e in RV64
+;   -9223372036854775808   INT64_MIN / -1: il quoziente modulo 2^64 (prima:
+;                          SIGFPE)
+;    0                     INT64_MIN % -1: il resto
+;
+; Visto rosso col simulatore di prima: muore di SIGFPE sulla div, e col gcc
+; con -fsanitize=undefined anche add, addi, sub, mul e slli si fanno vedere.
+
+  .text
+  .global main
+
+main:
+  li r1, 0x7FFFFFFFFFFFFFFF          ; INT64_MAX
+  li r2, -9223372036854775808        ; INT64_MIN
+  li r3, 1
+  li r4, -1
+
+  add r5, r1, r3
+  dumps r5                           ; -9223372036854775808
+  addi r5, r1, 1
+  dumps r5                           ; -9223372036854775808
+  sub r5, r2, r3
+  dumps r5                           ; 9223372036854775807
+  li r6, 2
+  mul r5, r1, r6
+  dumps r5                           ; -2
+  li r6, 3037000500
+  mul r5, r6, r6
+  dumps r5                           ; -9223372036709301616
+
+  slli r5, r4, 63
+  dumps r5                           ; -9223372036854775808
+  li r6, -3
+  slli r5, r6, 1
+  dumps r5                           ; -6
+
+  srai r5, r2, 63
+  dumps r5                           ; -1
+  srai r5, r4, 63
+  dumps r5                           ; -1
+  srai r5, r1, 63
+  dumps r5                           ; 0
+
+  li r6, -7
+  li r7, 2
+  div r5, r6, r7
+  dumps r5                           ; -3
+  rem r5, r6, r7
+  dumps r5                           ; -1
+
+  div r5, r2, r4
+  dumps r5                           ; -9223372036854775808
+  rem r5, r2, r4
+  dumps r5                           ; 0
+  halt

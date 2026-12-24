@@ -822,6 +822,17 @@ static int need(int have, int want, const char* mn, char* err, size_t errsz)
   return 0;
 }
 
+// La quantita' di slli, srli e srai: i registri sono a 64 bit, e uno shift di
+// 64 o di -1 e' indefinito in C. Prima del 24/12/2026 assemblava, e il
+// simulatore calcolava quello che capitava (§3.111). Le espressioni costanti
+// lo controllavano gia' (e_shift).
+static int shift_imm(const char* mn, int64_t imm, char* err, size_t errsz)
+{
+  if (imm >= 0 && imm <= 63) return 0;
+  snprintf(err, errsz, "'%s' di %lld: lo shift va da 0 a 63", mn, (long long) imm);
+  return -1;
+}
+
 static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
 {
   const char* mn = toks[0];
@@ -860,6 +871,7 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     R('r', NUM_SCALAR); out->a = reg;
     R('r', NUM_SCALAR); out->b = reg;
     if (parse_int(toks[k++], &imm, err, errsz)) return -1;
+    if (mn[0] == 's' && shift_imm(mn, imm, err, errsz)) return -1;
     out->imm = imm;
     out->op  = (mn[0] == 'a') ? OP_ADDI : OP_SLLI;
   }
@@ -869,6 +881,7 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     R('r', NUM_SCALAR); out->a = reg;
     R('r', NUM_SCALAR); out->b = reg;
     if (parse_int(toks[k++], &imm, err, errsz)) return -1;
+    if (shift_imm(mn, imm, err, errsz)) return -1;
     out->imm = imm;
     out->op  = (mn[2] == 'l') ? OP_SRLI : OP_SRAI;
   }

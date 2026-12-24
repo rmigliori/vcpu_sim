@@ -164,8 +164,8 @@ typedef enum
   OP_AND,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] & r[rs2]
   OP_OR,      // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] | r[rs2]
   OP_XOR,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] ^ r[rs2]
-  OP_DIV,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] / r[rs2]  (0 if rs2==0)
-  OP_REM,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] % r[rs2]  (0 if rs2==0)
+  OP_DIV,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] / r[rs2]  (rs2==0: si ferma, rc 4)
+  OP_REM,     // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] % r[rs2]  (rs2==0: si ferma, rc 4)
 
   OP_FLI,     // a=fd,            fimm         -> f[fd] = fimm
   OP_FLW,     // a=fd, b=rs1, imm=disp        -> f[fd] = mem_float[r[rs1] + disp]

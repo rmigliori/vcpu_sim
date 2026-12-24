@@ -1,0 +1,8 @@
+; tests/errori/shift_sotto.vasm — `srai` di -1 (24/12/2026, §3.111). Prima
+; assemblava, e floor_shift calcolava 1 << -1: indefinito in C (dava 0).
+; Deve assemblare MALE.
+  .text
+main:
+  li r1, 1
+  srai r3, r1, -1
+  halt

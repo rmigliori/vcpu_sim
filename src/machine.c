@@ -224,14 +224,28 @@ static const uint8_t* read_ptr(VMachine* m, const VCpu* cpu, int64_t addr, int64
 // potrebbe aspettare per sempre un flag che nessuno scrivera'. Il primo
 // accesso si dice, gli altri della stessa istruzione (le corsie di un vload)
 // no. L'istruzione e' pc - 1, perche' vcpu_step avanza pc prima di eseguire.
-// main esce con 3.
+// main esce con 3: `guasto` e' il codice d'uscita, e il primo guasto vince.
 static void fuori_memoria(VMachine* m, const VCpu* cpu, const char* cosa, int64_t addr)
 {
   if (!m->guasto)
     fprintf(stderr, "%sruntime error: %s out of bounds at 0x%llx, istruzione %lld: "
                     "la macchina si ferma\n", cpu->tag, cosa,
             (unsigned long long) addr, (long long) (cpu->pc - 1));
-  m->guasto = 1;
+  if (!m->guasto) m->guasto = 3;
+}
+
+// LA DIVISIONE PER ZERO FERMA LA MACCHINA (24/12/2026, §3.111). Il principio
+// dell'aritmetica intera: dove il risultato modulo 2^64 esiste la macchina lo
+// da' (INT64_MIN / -1 = INT64_MIN, vcpu.c), dove non esiste si ferma. Fino a
+// oggi div e rem davano 0, e il conto sbagliato proseguiva con un numero che
+// sembrava buono. Come il bus fault: tutta la scheda, una volta sola, con
+// l'istruzione; main esce con 4. Decisione dell'utente: una trap no (§3.110).
+void machine_div_zero(VMachine* m, const VCpu* cpu, const char* cosa)
+{
+  if (m->guasto) return;
+  fprintf(stderr, "%sruntime error: %s per zero, istruzione %lld: la macchina "
+                  "si ferma\n", cpu->tag, cosa, (long long) (cpu->pc - 1));
+  m->guasto = 4;
 }
 
 float machine_loadf(const VMachine* m, const VCpu* cpu, int64_t addr)
@@ -318,7 +332,7 @@ static int mmio_a_64(VMachine* m, const VCpu* cpu, const char* cosa, int64_t add
     fprintf(stderr, "%sruntime error: %s nell'MMIO a 0x%llx, istruzione %lld: i "
                     "registri dei device sono a 32 bit, la macchina si ferma\n",
             cpu->tag, cosa, (unsigned long long) addr, (long long) (cpu->pc - 1));
-  m->guasto = 1;
+  if (!m->guasto) m->guasto = 3;
   return 1;
 }
 

@@ -31,15 +31,37 @@ static void store_f32(VCpu* cpu, int64_t addr, float value)
   machine_storef(cpu->m, cpu, addr, value);
 }
 
-// Lo shift aritmetico a destra, scritto come divisione col FLOOR: e' cio' che il
-// ferro fa replicando il bit di segno, e non dipende da come il compilatore
-// implementa `>>` su un negativo.
+// Lo shift aritmetico a destra: il floor di v / 2^n, cio' che il ferro fa
+// replicando il bit di segno, senza dipendere da come il compilatore
+// implementa `>>` su un negativo. Su un negativo si fa sul complemento, che e'
+// positivo: ~v >> n e' il floor di (-v - 1) / 2^n, e il complemento lo riporta
+// a floor(v / 2^n). Fino al 24/12/2026 era una divisione per 1 << n, che per
+// n = 63 trabocca: srai di 63 su INT64_MIN dava 1 (§3.111).
 static int64_t floor_shift(int64_t v, int n)
 {
-  int64_t d = (int64_t) 1 << n;
-  int64_t q = v / d;
-  if (v % d != 0 && v < 0) q -= 1;   // verso meno infinito
-  return q;
+  return v >= 0 ? v >> n : ~(~v >> n);
+}
+
+// L'ARITMETICA INTERA MODULO 2^64 (24/12/2026, §3.111). I registri sono
+// int64_t, e in C un trabocco con segno e' comportamento indefinito: i conti
+// si fanno su uint64_t, dove il modulo 2^64 e' la regola, e tornano int64_t
+// (la conversione e' del gcc, modulo 2^64: la stessa di srli). E' il principio
+// approvato dall'utente: dove il risultato modulo 2^64 esiste, la macchina lo
+// da'. Dove non esiste, la divisione per zero, si ferma (machine_div_zero).
+static int64_t mod64(uint64_t v) { return (int64_t) v; }
+
+// div e rem come RV64: troncano verso zero, il resto ha il segno del
+// dividendo, e INT64_MIN / -1 e' INT64_MIN col resto 0 -- in C e' indefinito,
+// e su x86 era un SIGFPE che uccideva il simulatore. Il divisore zero non
+// arriva qui.
+static int64_t quoziente(int64_t a, int64_t b)
+{
+  return (b == -1) ? mod64(0 - (uint64_t) a) : a / b;
+}
+
+static int64_t resto(int64_t a, int64_t b)
+{
+  return (b == -1) ? 0 : a % b;
 }
 
 // NON prende un const VCpu*, e la ragione e' concettuale prima che tecnica:
@@ -217,22 +239,31 @@ static void execute(VCpu* cpu, const Instr* in)
     {
       case OP_LI:   set_scalar(cpu, in->a, in->imm);                       break;
       case OP_MOV:  set_scalar(cpu, in->a, cpu->r[in->b]);                 break;
-      case OP_ADD:  set_scalar(cpu, in->a, cpu->r[in->b] + cpu->r[in->c]); break;
-      case OP_SUB:  set_scalar(cpu, in->a, cpu->r[in->b] - cpu->r[in->c]); break;
-      case OP_MUL:  set_scalar(cpu, in->a, cpu->r[in->b] * cpu->r[in->c]); break;
-      case OP_ADDI: set_scalar(cpu, in->a, cpu->r[in->b] + in->imm);       break;
-      case OP_SLLI: set_scalar(cpu, in->a, cpu->r[in->b] << in->imm);      break;
-      case OP_SRLI: set_scalar(cpu, in->a, (int64_t) ((uint64_t) cpu->r[in->b] >> in->imm)); break;
+      case OP_ADD:  set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] + (uint64_t) cpu->r[in->c])); break;
+      case OP_SUB:  set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] - (uint64_t) cpu->r[in->c])); break;
+      case OP_MUL:  set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] * (uint64_t) cpu->r[in->c])); break;
+      case OP_ADDI: set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] + (uint64_t) in->imm));       break;
+      // La quantita' degli shift: l'assemblatore rifiuta cio' che e' fuori da
+      // 0..63 (§3.111), e i 6 bit bassi sono quelli che un'immagine scritta a
+      // mano porterebbe nella codifica, come RV64. Nessuno shift indefinito.
+      case OP_SLLI: set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] << (in->imm & 63))); break;
+      case OP_SRLI: set_scalar(cpu, in->a, mod64((uint64_t) cpu->r[in->b] >> (in->imm & 63))); break;
       // Lo shift aritmetico: il segno si replica. In C lo shift a destra di un
-      // negativo e' implementation-defined, quindi qui e' scritto come la
-      // divisione col floor che il ferro realizza -- il compilatore la riconosce
-      // e ne fa uno shift, e il comportamento non dipende da lui.
-      case OP_SRAI: set_scalar(cpu, in->a, floor_shift(cpu->r[in->b], (int) in->imm)); break;
+      // negativo e' implementation-defined, quindi floor_shift lo scrive senza.
+      case OP_SRAI: set_scalar(cpu, in->a, floor_shift(cpu->r[in->b], (int) (in->imm & 63))); break;
       case OP_AND:  set_scalar(cpu, in->a, cpu->r[in->b] & cpu->r[in->c]); break;
       case OP_OR:   set_scalar(cpu, in->a, cpu->r[in->b] | cpu->r[in->c]); break;
       case OP_XOR:  set_scalar(cpu, in->a, cpu->r[in->b] ^ cpu->r[in->c]); break;
-      case OP_DIV:  set_scalar(cpu, in->a, cpu->r[in->c] ? cpu->r[in->b] / cpu->r[in->c] : 0); break;
-      case OP_REM:  set_scalar(cpu, in->a, cpu->r[in->c] ? cpu->r[in->b] % cpu->r[in->c] : 0); break;
+      // Il divisore zero ferma la scheda, e rd resta com'era: l'istruzione non
+      // si completa (§3.111).
+      case OP_DIV:
+        if (cpu->r[in->c] == 0) machine_div_zero(cpu->m, cpu, "div");
+        else set_scalar(cpu, in->a, quoziente(cpu->r[in->b], cpu->r[in->c]));
+        break;
+      case OP_REM:
+        if (cpu->r[in->c] == 0) machine_div_zero(cpu->m, cpu, "rem");
+        else set_scalar(cpu, in->a, resto(cpu->r[in->b], cpu->r[in->c]));
+        break;
 
       // f0..f15 sono float a 32 bit (vcpu.h): ogni operazione arrotonda al suo
       // risultato, e fsw/flw non perdono niente -- e' cio' che rende esatto il

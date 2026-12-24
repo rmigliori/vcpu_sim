@@ -273,10 +273,14 @@ set(_err_letterale_negativo "letterale_negativo[.]vasm:5: '-9223372036854775809'
 set(_err_letterale_equ      "letterale_equ[.]vasm:4: [.]equ X: '18446744073709551616' ${_err_64}")
 set(_err_letterale_offset   "letterale_offset[.]vasm:7: '[+]0x10000000000000000' ${_err_64}")
 set(_err_letterale_disp     "letterale_disp[.]vasm:5: '0x10000000000000000' ${_err_64}")
+# Gli shift con l'immediato fuori da 0..63 (24/12/2026, §3.111): prima
+# assemblavano tutti e due, su tutte e due le strade.
+set(_err_shift_sopra "shift_sopra[.]vasm:9: 'slli' di 64: lo shift va da 0 a 63")
+set(_err_shift_sotto "shift_sotto[.]vasm:7: 'srai' di -1: lo shift va da 0 a 63")
 foreach(caso space_nome space_negativo space_troppo space_espressione
              res_extra word_sopra word_sotto
              letterale_li letterale_negativo letterale_equ letterale_offset
-             letterale_disp)
+             letterale_disp shift_sopra shift_sotto)
   add_test(NAME errore_${caso}
            COMMAND vcpu_sim ${CMAKE_SOURCE_DIR}/tests/errori/${caso}.vasm)
   add_test(NAME errore_${caso}_obj
@@ -501,6 +505,25 @@ add_test(NAME guasto_amp COMMAND vcpu_sim run ${_guasto_vx} ${_amp1g_vx})
 set_tests_properties(guasto_amp PROPERTIES
   PASS_REGULAR_EXPRESSION "\\[cpu0\\] runtime error: float load out of bounds at 0x400000")
 
+# test_divzero — LA DIVISIONE PER ZERO FERMA LA MACCHINA (24/12/2026, §3.111).
+# Decisione dell'utente: il quoziente non esiste, la macchina si ferma come
+# per il bus fault, col codice d'uscita 4 (il bus fault e' 3). Prima div e rem
+# davano 0 in silenzio. Il codice d'uscita si guarda ESATTO: WILL_FAIL direbbe
+# solo "non zero", e un 3 o un 136 passerebbero per buoni.
+# Visti rossi col simulatore di prima: nessun messaggio, "r1 = 2", codice 0.
+add_test(NAME divzero     COMMAND vcpu_sim ${CMAKE_SOURCE_DIR}/tests/test_divzero.vasm)
+add_test(NAME divzero_rem COMMAND vcpu_sim -D REM ${CMAKE_SOURCE_DIR}/tests/test_divzero.vasm)
+add_test(NAME divzero_rc  COMMAND sh -c "\"$0\" \"$1\"; echo rc=$?"
+                                  $<TARGET_FILE:vcpu_sim>
+                                  ${CMAKE_SOURCE_DIR}/tests/test_divzero.vasm)
+set_tests_properties(divzero PROPERTIES
+  PASS_REGULAR_EXPRESSION "div per zero, istruzione 3: la macchina si ferma"
+  FAIL_REGULAR_EXPRESSION "r1 = 2")
+set_tests_properties(divzero_rem PROPERTIES
+  PASS_REGULAR_EXPRESSION "rem per zero, istruzione 3: la macchina si ferma"
+  FAIL_REGULAR_EXPRESSION "r1 = 2")
+set_tests_properties(divzero_rc PROPERTIES PASS_REGULAR_EXPRESSION "rc=4\n")
+
 # test_ld_sd — GLI ACCESSI A 64 BIT (26/10/2026, §3.106). I registri scalari
 # sono a 64 bit e lw/sw ne portano 32: il contesto e .proc salvavano con sw, e
 # un valore oltre i 32 bit tornava troncato. Otto numeri calcolati con Python
@@ -690,6 +713,16 @@ vasm_check(bases      MODE DUMPS EXPECT "2 8 3 0 2"
 # asseriva che `srai` e `div` coincidessero sempre, che e' comodo e falso.
 vasm_check(srai       MODE DUMPS EXPECT "-8 -8 2305843009213693944 -9 -8 8"
            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_srai.vasm)
+
+# test_aritmetica — L'ARITMETICA INTERA MODULO 2^64 (24/12/2026, §3.111). Dove
+# il risultato modulo 2^64 esiste la macchina lo da': i trabocchi di add, addi,
+# sub, mul e slli, srai di 63, e INT64_MIN / -1 = INT64_MIN col resto 0, come
+# RV64. I numeri sono spiegati nel sorgente. Visto rosso col simulatore di
+# prima: SIGFPE (rc 136) sulla div, e srai di 63 su INT64_MIN dava 1. Gli altri
+# erano gia' giusti, per caso: col gcc e -fsanitize=undefined si vedono tutti.
+vasm_check(aritmetica MODE DUMPS
+           EXPECT "-9223372036854775808 -9223372036854775808 9223372036854775807 -2 -9223372036709301616 -9223372036854775808 -6 -1 -1 0 -3 -1 -9223372036854775808 0"
+           SOURCE ${CMAKE_SOURCE_DIR}/tests/test_aritmetica.vasm)
 
 # .supertask — IL SUPER TASK E' AL PIU' UNO, e lo dice il BUILD (27/09/2026,
 # §3.75). Due test che PASSANO SE LA TOOLCHAIN RIFIUTA, e il rifiuto va letto

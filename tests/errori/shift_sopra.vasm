@@ -1,0 +1,10 @@
+; tests/errori/shift_sopra.vasm — `slli` di 64 (24/12/2026, §3.111). I registri
+; sono a 64 bit: lo shift va da 0 a 63. Prima assemblava, e il simulatore
+; calcolava 1 << 64, indefinito in C (il gcc x86 dava 1). La quantita' arriva
+; da una .equ: prova anche che il nome si legge. Deve assemblare MALE.
+.equ TANTO  64
+  .text
+main:
+  li r1, 1
+  slli r2, r1, TANTO
+  halt

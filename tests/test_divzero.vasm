@@ -1,0 +1,33 @@
+; tests/test_divzero.vasm — LA DIVISIONE PER ZERO FERMA LA MACCHINA
+; (24/12/2026, §3.111).
+;
+; Il quoziente di x / 0 non esiste, nemmeno modulo 2^64: decisione dell'utente,
+; la macchina si ferma come per il bus fault (tests/test_guasto.vasm), col
+; codice d'uscita 4. Fino a oggi div e rem davano 0 in silenzio (vcpu.h), e un
+; conto sbagliato proseguiva con un numero che sembrava buono.
+;
+; Due varianti dello stesso sorgente: div, e rem con -D REM.
+;
+; --- COSA SI GUARDA (CMakeLists di primo livello) ---
+;   "r1 = 1"                       prima si gira
+;   "div per zero, istruzione 3: la macchina si ferma"
+;                                  (o "rem per zero"): l'istruzione e' pc - 1
+;   NIENTE "r1 = 2"                dopo non si gira
+;   il codice d'uscita e' 4        divzero_rc
+;
+; Visto rosso col simulatore di prima: nessun messaggio, "r1 = 2", codice 0.
+
+  .text
+  .global main
+main:
+  li r1, 1
+  dumps r1                       ; 1
+  li r2, 7
+.ifdef REM
+  rem r3, r2, r0                 ; l'istruzione 3
+.else
+  div r3, r2, r0                 ; l'istruzione 3
+.endif
+  li r1, 2
+  dumps r1                       ; non deve uscire
+  halt

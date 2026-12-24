@@ -64,7 +64,8 @@ typedef struct VMachine
   VTx      tx;                       // e il trasmettitore che lo acceca
   VMondo   mondo;                    // fuori dalla scheda: --eco-cmd (§3.84)
   int      ncpu;                     // quante CPU hanno un programma
-  int      guasto;                   // un accesso fuori memoria: si ferma tutto
+  int      guasto;                   // 0, o il codice d'uscita: si ferma tutto
+                                     // (3 bus fault, 4 divisione per zero)
 } VMachine;
 
 // Azzera tutto, collega le CPU alla scheda, e accende il clock: master a
@@ -87,6 +88,10 @@ int64_t machine_load64(VMachine* m, VCpu* cpu, int64_t addr);    // ld/sd (§3.1
 void    machine_store64(VMachine* m, VCpu* cpu, int64_t addr, int64_t value);
 float   machine_loadf(const VMachine* m, const VCpu* cpu, int64_t addr);
 void    machine_storef(VMachine* m, const VCpu* cpu, int64_t addr, float value);
+
+// div o rem con divisore zero: il quoziente non esiste, la scheda si ferma
+// col codice d'uscita 4 (§3.111). `cosa` e' il mnemonico.
+void    machine_div_zero(VMachine* m, const VCpu* cpu, const char* cosa);
 
 // L'istruzione `mark`: una marca su un porto del marcatore, senza registri.
 // Torna 0, o -1 se il porto non e' un canale o e' riservato (la CPU si ferma:
