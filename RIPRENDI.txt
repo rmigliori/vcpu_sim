@@ -17,9 +17,9 @@ Dove eravamo rimasti (24/12/2026):
   (indefinita se trabocca); da fare insieme agli accessi a byte.
 - Aperti: fdiv per zero (il risultato IEEE esiste), le promozioni intere
   del C, la proposta di VC nuova.
-- PUSH: GitHub e la Pi a 8e3a7d6 (verificato il 24/12). 1f4e9a0 e il
-  commit di §3.111 vanno pushati. GitHub lo fa Roberto DAL VPS, la Pi
-  Claude quando gli e' chiesto.
+- PUSH: la Pi aggiornata il 24/12 fino a §3.111 (ls-remote). GitHub a
+  8e3a7d6 (fetch del 24/12): 1f4e9a0 e i commit dopo vanno pushati.
+  GitHub lo fa Roberto DAL VPS, la Pi Claude quando gli e' chiesto.
 - Fuori da ctest, un programma nuovo lanciato a mano: timeout 5 ... | head -c.
 - Fuori dal repo: il plugin di micro ~/.config/micro/plug/glow/glow.lua, F5
   mostra il markdown con glow.

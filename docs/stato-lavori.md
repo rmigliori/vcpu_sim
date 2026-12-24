@@ -172,8 +172,9 @@
 > (niente più SIGFPE), l'assemblatore rifiuta gli shift fuori da 0..63, e un
 > difetto in più: `srai` di 63 su `INT64_MIN` dava +1. Otto test, visti
 > rossi; `ctest` **139/139**, pulito anche con UBSan. **Gli altri aperti di
-> §3.110 aspettano ancora la risposta dell'utente.** Nulla pushato: GitHub e
-> la Pi sono a `8e3a7d6`.
+> §3.110 aspettano ancora la risposta dell'utente.** **Pushato sulla Pi**
+> fino a §3.111 (`ls-remote`, 24/12); GitHub è a `8e3a7d6`: `1f4e9a0` e i
+> commit dopo vanno pushati (dal VPS, lo fa l'utente).
 >
 > **LA FORMULA PER RIPRENDERE (dopo il 24/12):**
 >
@@ -4339,7 +4340,7 @@ giusti, ma per caso (il gcc x86 a runtime gira); ora per costruzione.
   fermarsi? Per gli float il risultato IEEE **esiste**. Da decidere con la
   seconda fase di VC;
 - le promozioni intere del C (§3.110), la proposta di VC nuova;
-- **Pushato:** niente. `1f4e9a0` e il commit di questa sezione sono solo sul VPS.
+- **Pushato:** la Pi fino a §3.111 (24/12, `ls-remote`); GitHub no, è a `8e3a7d6`.
 
 ---
 
