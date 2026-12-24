@@ -325,7 +325,18 @@ typedef enum
   OP_LHU,    // a=rd, b=rs1, imm=disp         -> r[rd] = mem_uint16[...]
   OP_LWU,    // a=rd, b=rs1, imm=disp         -> r[rd] = mem_uint32[...]
   OP_SB,     // a=rs, b=rs1, imm=disp         -> mem_int8[...]  = gli 8 bit bassi di r[rs]
-  OP_SH      // a=rs, b=rs1, imm=disp         -> mem_int16[...] = i 16 bit bassi di r[rs]
+  OP_SH,     // a=rs, b=rs1, imm=disp         -> mem_int16[...] = i 16 bit bassi di r[rs]
+
+  // Salti e confronti (24/12/2026, §3.114), approvati dall'utente: il minimo
+  // completo di RV64. bge non si ricava da blt scambiando gli operandi (lo
+  // scambio da' bgt): bgt ble bgtu bleu sono pseudo-istruzioni
+  // dell'assemblatore, queste no. slt/sltu danno il confronto come valore, 0
+  // o 1: un boolean, il carry di una somma, x != 0. In coda, come lb..sh.
+  OP_BGE,    // b=rs1, c=rs2, target          -> if r[rs1] >= r[rs2] pc=target
+  OP_BLTU,   // b=rs1, c=rs2, target          -> if (uint64) r[rs1] <  (uint64) r[rs2] pc=target
+  OP_BGEU,   // b=rs1, c=rs2, target          -> if (uint64) r[rs1] >= (uint64) r[rs2] pc=target
+  OP_SLT,    // a=rd, b=rs1, c=rs2            -> r[rd] = r[rs1] < r[rs2]
+  OP_SLTU    // a=rd, b=rs1, c=rs2            -> r[rd] = (uint64) r[rs1] < (uint64) r[rs2]
 } OpCode;
 
 typedef struct

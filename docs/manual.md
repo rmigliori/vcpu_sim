@@ -1023,7 +1023,7 @@ leaf/non-foglia: r15 viene sempre salvato, incondizionatamente.
 — e l'epilogo ripristina — solo gli scalari **r1..r13 che il corpo scrive
 davvero**, cioè quelli che compaiono come destinazione di un'istruzione
 "semplice" (`li`, `mov`, `add`, `sub`, `mul`, `addi`, `slli`, `srli`, `srai`,
-`and`, `or`, `xor`, `div`, `rem`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
+`and`, `or`, `xor`, `div`, `rem`, `slt`, `sltu`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
 `lhu`, `lwu`, e `setvl`, `mfpsw`, `mfepc`, `mfepsw`, `mfvl`, `mfvmask`). `.endproc`
 scansiona l'intero corpo prima di generare il prologo — per questo il corpo
 tra `.proc` e `.endproc` non può contenere etichette né direttive, solo
@@ -1466,6 +1466,8 @@ si calcolano modulo 2⁶⁴: uno che finisce fuori dalla memoria è un bus fault
 | `and` | `rd, rs1, rs2` | `rd = rs1 & rs2` (AND bit a bit) | 1 |
 | `or` | `rd, rs1, rs2` | `rd = rs1 \| rs2` (OR bit a bit) | 1 |
 | `xor` | `rd, rs1, rs2` | `rd = rs1 ^ rs2` (XOR bit a bit) | 1 |
+| `slt` | `rd, rs1, rs2` | `rd = 1` se `rs1 < rs2` col segno, se no `0`: il confronto come valore. Dal 24/12/2026 (§3.114) | 1 |
+| `sltu` | `rd, rs1, rs2` | come `slt`, senza segno: `-1` è il massimo. Il carry di `rd = a + b` è `sltu c, rd, b`; `x != 0` è `sltu rd, r0, x` | 1 |
 | `div` | `rd, rs1, rs2` | `rd = rs1 / rs2` (divisione intera, tronca verso zero; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
 | `rem` | `rd, rs1, rs2` | `rd = rs1 % rs2` (resto, col segno del dividendo; `rs2 == 0` ferma la macchina, uscita 4) | 20 |
 
@@ -1529,6 +1531,11 @@ valida ed equivale a `lw rd, 0(rs1)`.
 | `beq` | `rs1, rs2, label` | se `rs1 == rs2` salta a `label` | 1 |
 | `bne` | `rs1, rs2, label` | se `rs1 != rs2` salta a `label` | 1 |
 | `blt` | `rs1, rs2, label` | se `rs1 < rs2` salta a `label` | 1 |
+| `bge` | `rs1, rs2, label` | se `rs1 >= rs2` salta a `label`. Dal 24/12/2026 (§3.114), come `bltu` e `bgeu`: non si ricava da `blt` scambiando gli operandi, che dà `bgt` | 1 |
+| `bltu` | `rs1, rs2, label` | come `blt`, senza segno: `-1` è il massimo | 1 |
+| `bgeu` | `rs1, rs2, label` | come `bge`, senza segno | 1 |
+| `bgt` / `ble` | `rs1, rs2, label` | zucchero per `blt rs2, rs1` / `bge rs2, rs1`: gli operandi scambiati | 1 |
+| `bgtu` / `bleu` | `rs1, rs2, label` | zucchero per `bltu rs2, rs1` / `bgeu rs2, rs1` | 1 |
 | `j` | `label` | salto incondizionato | 1 |
 | `jal` | `rd, label` | jump-and-link: `rd = pc successivo; pc = label` | 1 |
 | `jalr` | `rd, rs1` | jump indiretto: `rd = pc successivo; pc = rs1` | 1 |

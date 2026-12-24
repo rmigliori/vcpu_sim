@@ -183,7 +183,7 @@ static uint64_t instr_cost(const Instr* in, int vl)
   {
     case OP_LI: case OP_MOV: case OP_ADD: case OP_SUB: case OP_MUL:
     case OP_ADDI: case OP_SLLI: case OP_SRLI: case OP_SRAI:
-    case OP_AND: case OP_OR: case OP_XOR:
+    case OP_AND: case OP_OR: case OP_XOR: case OP_SLT: case OP_SLTU:
     case OP_SETVL: case OP_FLI:
     case OP_STI: case OP_CLI: case OP_SETHANDLER: case OP_SETTIMER: case OP_MARK:
     case OP_MFCAUSE:
@@ -195,8 +195,8 @@ static uint64_t instr_cost(const Instr* in, int vl)
     case OP_DIV: case OP_REM:
       return CYC_SCALAR_DIV;
 
-    case OP_BEQ: case OP_BNE: case OP_BLT: case OP_J:
-    case OP_JAL: case OP_JALR: case OP_RETI: case OP_HALT:
+    case OP_BEQ: case OP_BNE: case OP_BLT: case OP_BGE: case OP_BLTU: case OP_BGEU:
+    case OP_J: case OP_JAL: case OP_JALR: case OP_RETI: case OP_HALT:
       return CYC_SCALAR_BR;
 
     case OP_FLW: case OP_FSW: case OP_LW: case OP_SW: case OP_LD: case OP_SD:
@@ -270,6 +270,8 @@ static void execute(VCpu* cpu, const Instr* in)
       case OP_AND:  set_scalar(cpu, in->a, cpu->r[in->b] & cpu->r[in->c]); break;
       case OP_OR:   set_scalar(cpu, in->a, cpu->r[in->b] | cpu->r[in->c]); break;
       case OP_XOR:  set_scalar(cpu, in->a, cpu->r[in->b] ^ cpu->r[in->c]); break;
+      case OP_SLT:  set_scalar(cpu, in->a, cpu->r[in->b] < cpu->r[in->c]); break;
+      case OP_SLTU: set_scalar(cpu, in->a, (uint64_t) cpu->r[in->b] < (uint64_t) cpu->r[in->c]); break;
       // Il divisore zero ferma la scheda, e rd resta com'era: l'istruzione non
       // si completa (§3.111).
       case OP_DIV:
@@ -329,6 +331,9 @@ static void execute(VCpu* cpu, const Instr* in)
       case OP_BEQ: if (cpu->r[in->b] == cpu->r[in->c]) cpu->pc = in->target; break;
       case OP_BNE: if (cpu->r[in->b] != cpu->r[in->c]) cpu->pc = in->target; break;
       case OP_BLT: if (cpu->r[in->b] <  cpu->r[in->c]) cpu->pc = in->target; break;
+      case OP_BGE: if (cpu->r[in->b] >= cpu->r[in->c]) cpu->pc = in->target; break;
+      case OP_BLTU: if ((uint64_t) cpu->r[in->b] <  (uint64_t) cpu->r[in->c]) cpu->pc = in->target; break;
+      case OP_BGEU: if ((uint64_t) cpu->r[in->b] >= (uint64_t) cpu->r[in->c]) cpu->pc = in->target; break;
       case OP_J:   cpu->pc = in->target;                                     break;
       case OP_JAL: set_scalar(cpu, in->a, cpu->pc); cpu->pc = in->target;     break;
       case OP_JALR:
@@ -643,6 +648,8 @@ const char* vcpu_disasm(const Instr* in, char* buf, size_t bufsz)
     case OP_AND:    snprintf(buf, bufsz, "and r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_OR:     snprintf(buf, bufsz, "or r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_XOR:    snprintf(buf, bufsz, "xor r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_SLT:    snprintf(buf, bufsz, "slt r%d, r%d, r%d", in->a, in->b, in->c); break;
+    case OP_SLTU:   snprintf(buf, bufsz, "sltu r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_DIV:    snprintf(buf, bufsz, "div r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_REM:    snprintf(buf, bufsz, "rem r%d, r%d, r%d", in->a, in->b, in->c); break;
     case OP_FLI:    snprintf(buf, bufsz, "fli f%d, %g", in->a, in->fimm); break;
@@ -692,6 +699,9 @@ const char* vcpu_disasm(const Instr* in, char* buf, size_t bufsz)
     case OP_BEQ:    snprintf(buf, bufsz, "beq r%d, r%d, %d", in->b, in->c, in->target); break;
     case OP_BNE:    snprintf(buf, bufsz, "bne r%d, r%d, %d", in->b, in->c, in->target); break;
     case OP_BLT:    snprintf(buf, bufsz, "blt r%d, r%d, %d", in->b, in->c, in->target); break;
+    case OP_BGE:    snprintf(buf, bufsz, "bge r%d, r%d, %d", in->b, in->c, in->target); break;
+    case OP_BLTU:   snprintf(buf, bufsz, "bltu r%d, r%d, %d", in->b, in->c, in->target); break;
+    case OP_BGEU:   snprintf(buf, bufsz, "bgeu r%d, r%d, %d", in->b, in->c, in->target); break;
     case OP_J:      snprintf(buf, bufsz, "j %d", in->target); break;
     case OP_JAL:    snprintf(buf, bufsz, "jal r%d, %d", in->a, in->target); break;
     case OP_JALR:   snprintf(buf, bufsz, "jalr r%d, r%d", in->a, in->b); break;

@@ -847,12 +847,29 @@ static int mem_op(const char* mn)
   return -1;
 }
 
+// I salti condizionati: "rs1, rs2, label". bgt ble bgtu bleu sono
+// pseudo-istruzioni (24/12/2026, §3.114): *swap = 1, e l'istruzione vera ha gli
+// operandi scambiati. -1 se mn non e' uno di loro.
+static int branch_op(const char* mn, int* swap)
+{
+  static const struct { const char* mn; OpCode op; int swap; } t[] = {
+    { "beq", OP_BEQ, 0 }, { "bne", OP_BNE, 0 }, { "blt", OP_BLT, 0 },
+    { "bge", OP_BGE, 0 }, { "bltu", OP_BLTU, 0 }, { "bgeu", OP_BGEU, 0 },
+    { "bgt", OP_BLT, 1 }, { "ble", OP_BGE, 1 },
+    { "bgtu", OP_BLTU, 1 }, { "bleu", OP_BGEU, 1 },
+  };
+  for (size_t i = 0; i < sizeof t / sizeof t[0]; ++i)
+    if (strcmp(mn, t[i].mn) == 0) { *swap = t[i].swap; return (int) t[i].op; }
+  return -1;
+}
+
 static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
 {
   const char* mn = toks[0];
   int k = 1;          // operand cursor
   int reg;
   int64_t imm;
+  int swap;           // branch_op: gli operandi scambiati (bgt ble...)
   memset(out, 0, sizeof(*out));
 
   #define ARGS (n - 1)
@@ -900,7 +917,8 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     out->op  = (mn[2] == 'l') ? OP_SRLI : OP_SRAI;
   }
   else if (strcmp(mn, "and") == 0 || strcmp(mn, "or") == 0 || strcmp(mn, "xor") == 0 ||
-           strcmp(mn, "div") == 0 || strcmp(mn, "rem") == 0)
+           strcmp(mn, "div") == 0 || strcmp(mn, "rem") == 0 ||
+           strcmp(mn, "slt") == 0 || strcmp(mn, "sltu") == 0)
   {
     if (need(ARGS, 3, mn, err, errsz)) return -1;
     R('r', NUM_SCALAR); out->a = reg;
@@ -909,7 +927,9 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     out->op = (strcmp(mn, "and") == 0) ? OP_AND :
               (strcmp(mn, "or")  == 0) ? OP_OR  :
               (strcmp(mn, "xor") == 0) ? OP_XOR :
-              (strcmp(mn, "div") == 0) ? OP_DIV : OP_REM;
+              (strcmp(mn, "div") == 0) ? OP_DIV :
+              (strcmp(mn, "rem") == 0) ? OP_REM :
+              (strcmp(mn, "slt") == 0) ? OP_SLT : OP_SLTU;
   }
   else if (strcmp(mn, "fli") == 0)
   {
@@ -984,14 +1004,15 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     R('r', NUM_SCALAR); out->b = reg;
     out->op = OP_SETVL;
   }
-  else if (strcmp(mn, "beq") == 0 || strcmp(mn, "bne") == 0 || strcmp(mn, "blt") == 0)
+  else if (branch_op(mn, &swap) >= 0)
   {
     if (need(ARGS, 3, mn, err, errsz)) return -1;
     R('r', NUM_SCALAR); out->b = reg;
     R('r', NUM_SCALAR); out->c = reg;
+    if (swap) { int t = out->b; out->b = out->c; out->c = t; }
     if (parse_target(toks[k++], &imm, err, errsz)) return -1;
     out->target = (int) imm;
-    out->op = (mn[1] == 'e') ? OP_BEQ : (mn[1] == 'n' ? OP_BNE : OP_BLT);
+    out->op = (OpCode) branch_op(mn, &swap);
   }
   else if (strcmp(mn, "j") == 0)
   {
@@ -1541,7 +1562,7 @@ static int scalar_dest_reg(char** toks, int n)
 {
   static const char* dest1[] = {
     "li", "mov", "add", "sub", "mul", "addi", "slli", "srli", "srai",
-    "and", "or", "xor", "div", "rem", "lw", "ld", "lb", "lbu", "lh", "lhu",
+    "and", "or", "xor", "div", "rem", "slt", "sltu", "lw", "ld", "lb", "lbu", "lh", "lhu",
     "lwu", "setvl", "mfpsw", "mfepc",
     "mfepsw", "mfvl", "mfvmask", NULL
   };
@@ -2698,7 +2719,8 @@ int vcpu_label_define(const char* name, int64_t value, int is_code)
 // ---------------------------------------------------------------------------
 static int is_branch_op(OpCode op)
 {
-  return op == OP_BEQ || op == OP_BNE || op == OP_BLT || op == OP_J ||
+  return op == OP_BEQ || op == OP_BNE || op == OP_BLT || op == OP_BGE ||
+         op == OP_BLTU || op == OP_BGEU || op == OP_J ||
          op == OP_JAL || op == OP_SETHANDLER;
 }
 

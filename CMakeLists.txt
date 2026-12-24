@@ -599,6 +599,20 @@ add_test(NAME byte_current
 set_tests_properties(byte_current PROPERTIES PASS_REGULAR_EXPRESSION
   "marche: 4 in .*\n[0-9]+ 0 9 9 0 0 0\n[0-9]+ 0 265 265 0 0 0\n[0-9]+ 0 16777481 16777481 0 0 0\n[0-9]+ 0 16777479 16777479 0 0 0\n")
 
+# test_confronti — SALTI E CONFRONTI (24/12/2026, §3.114). I punti 6 e 7 di
+# §3.112, approvati dall'utente: bge bltu bgeu veri, bgt ble bgtu bleu pseudo
+# (gli operandi scambiati), slt e sltu. I numeri sono spiegati nel sorgente; due
+# volte, perche' i salti nuovi sono rilocabili. Visto rosso con l'assembler di
+# prima ("unknown mnemonic 'bge'") e coi mutanti: bge come blt scambiata, bltu
+# e sltu col segno, slt fuori dalla lista di .proc.
+set(_confronti "1 0 1 1 0 1 1 0 0 1 1 0 1 0 1 0 0 1 0 1 1 0 77")
+vasm_check(confronti     MODE DUMPS EXPECT "${_confronti}"
+           SOURCE ${CMAKE_SOURCE_DIR}/tests/test_confronti.vasm)
+vasm_object(t_confronti SOURCE ${CMAKE_SOURCE_DIR}/tests/test_confronti.vasm)
+vasm_program(test_confronti OBJECTS t_confronti)
+vasm_check(confronti_obj MODE DUMPS EXPECT "${_confronti}"
+           PROGRAM test_confronti)
+
 # test_proc64 — .proc RESTITUISCE I REGISTRI INTERI (26/10/2026, §3.106): il
 # prologo salva con sd. Visto rosso col .proc di prima, che salvava con sw:
 # "-1698898192 -705032704", le parole basse col loro segno.

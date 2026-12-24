@@ -1,0 +1,155 @@
+; tests/test_confronti.vasm — SALTI E CONFRONTI (24/12/2026, §3.114).
+;
+; I punti 6 e 7 dell'elenco di §3.112, approvati dall'utente:
+;   bge bltu bgeu        salti veri, come RV64 (c'erano solo beq bne blt)
+;   bgt ble bgtu bleu    pseudo-istruzioni: l'assemblatore scambia gli
+;                        operandi di blt bge bltu bgeu
+;   slt sltu             il confronto come valore: rd = 1 se rs1 < rs2, se no 0
+; Due volte, come test_byte: a file singolo e linkato (i salti nuovi sono
+; rilocabili).
+;
+; I numeri: 1 se il salto e' preso (o il confronto e' vero), 0 se no. Con
+; a = 1, m = -1 (cioe' 0xFFFF...FFFF, il massimo senza segno), z = 0.
+;   bge  a,a  1   l'uguale: e' il caso che lo scambio di blt NON da' (da' bgt)
+;   bge  m,a  0
+;   bge  a,m  1
+;   bltu a,m  1   senza segno m e' il massimo; blt col segno direbbe 0
+;   bltu m,a  0
+;   bgeu m,a  1
+;   bgeu a,a  1
+;   bgeu a,m  0
+;   bgt  a,a  0   pseudo: blt a,a
+;   bgt  a,m  1
+;   ble  a,a  1   pseudo: bge a,a
+;   ble  a,m  0
+;   bgtu m,a  1   pseudo: bltu a,m
+;   bleu m,a  0   pseudo: bgeu a,m
+;   slt  m,a  1   sltu m,a  0
+;   slt  a,m  0   sltu a,m  1
+;   slt  a,a  0
+;   1             il carry di m + 2 (= 1): sltu sulla somma e un addendo
+;   1 0           x != 0 come sltu rd, r0, x: per 5 e per 0
+;   77            una .proc che scrive r9 con slt lo restituisce: il prologo
+;                 vede slt come scrittura di registro
+;
+; Visto rosso con l'assembler di prima: "unknown mnemonic 'bge'". E coi
+; mutanti: bge come blt scambiata (cioe' bgt), bltu e sltu col segno, slt
+; fuori dalla lista di .proc.
+
+  .data
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+main:
+  li r14, stack_top
+  li r5, 1                       ; a
+  li r6, -1                      ; m
+  li r7, 0                       ; z
+
+  li r2, 1
+  bge r5, r5, s1
+  li r2, 0
+s1:
+  dumps r2                       ; 1
+  li r2, 1
+  bge r6, r5, s2
+  li r2, 0
+s2:
+  dumps r2                       ; 0
+  li r2, 1
+  bge r5, r6, s3
+  li r2, 0
+s3:
+  dumps r2                       ; 1
+
+  li r2, 1
+  bltu r5, r6, s4
+  li r2, 0
+s4:
+  dumps r2                       ; 1
+  li r2, 1
+  bltu r6, r5, s5
+  li r2, 0
+s5:
+  dumps r2                       ; 0
+
+  li r2, 1
+  bgeu r6, r5, s6
+  li r2, 0
+s6:
+  dumps r2                       ; 1
+  li r2, 1
+  bgeu r5, r5, s7
+  li r2, 0
+s7:
+  dumps r2                       ; 1
+  li r2, 1
+  bgeu r5, r6, s8
+  li r2, 0
+s8:
+  dumps r2                       ; 0
+
+  li r2, 1
+  bgt r5, r5, s9
+  li r2, 0
+s9:
+  dumps r2                       ; 0
+  li r2, 1
+  bgt r5, r6, s10
+  li r2, 0
+s10:
+  dumps r2                       ; 1
+  li r2, 1
+  ble r5, r5, s11
+  li r2, 0
+s11:
+  dumps r2                       ; 1
+  li r2, 1
+  ble r5, r6, s12
+  li r2, 0
+s12:
+  dumps r2                       ; 0
+  li r2, 1
+  bgtu r6, r5, s13
+  li r2, 0
+s13:
+  dumps r2                       ; 1
+  li r2, 1
+  bleu r6, r5, s14
+  li r2, 0
+s14:
+  dumps r2                       ; 0
+
+  slt r2, r6, r5
+  dumps r2                       ; 1
+  sltu r2, r6, r5
+  dumps r2                       ; 0
+  slt r2, r5, r6
+  dumps r2                       ; 0
+  sltu r2, r5, r6
+  dumps r2                       ; 1
+  slt r2, r5, r5
+  dumps r2                       ; 0
+
+  li r3, 2
+  add r4, r6, r3                 ; m + 2 = 1, col riporto
+  sltu r2, r4, r3
+  dumps r2                       ; 1
+
+  li r3, 5
+  sltu r2, r0, r3
+  dumps r2                       ; 1
+  sltu r2, r0, r7
+  dumps r2                       ; 0
+
+  li r9, 77
+  call sporca
+  dumps r9                       ; 77
+  halt
+
+  .proc sporca
+  li r5, 1
+  slt r9, r0, r5
+  .endproc sporca
