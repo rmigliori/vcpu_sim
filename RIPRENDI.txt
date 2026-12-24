@@ -1,10 +1,17 @@
-LA FRASE PER RIPRENDERE (dopo il 24/12/2026, sera):
+LA FRASE PER RIPRENDERE (dopo il 24/12/2026, notte):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.113, §3.112, §3.111 e §3.110.
-  Rispondo ai punti 6-12 (salti, confronti, shift per registro), poi il
-  commit della prima famiglia, con un test visto rosso.
+  Leggi docs/stato-lavori.md, §0 e poi §3.114 e §3.112. Il commit di
+  divu e remu (punto 9), poi gli shift per registro (10), ognuno con un
+  test visto rosso.
 
-Dove eravamo rimasti (24/12/2026, sera):
+Dove eravamo rimasti (24/12/2026, notte):
+
+- §3.114: l'utente ha approvato i punti 6-12. Fatti salti e confronti
+  (bge bltu bgeu, pseudo bgt ble bgtu bleu, slt sltu): ctest 152/152,
+  pulito con UBSan, equiv.py identico al ciclo. Restano divu/remu (9) e
+  gli shift per registro (10).
+- Il banco della Pico e' di nuovo aperto: l'utente valuta una Pi Zero 2 W
+  dedicata (con OTG e hub alimentato) invece della Pi 1 B+ del terminale.
 
 - §3.111 (1f4e9a0): aritmetica intera modulo 2^64, la divisione per zero
   ferma la macchina con rc 4 (decisione di Roberto), shift fuori da 0..63
@@ -17,10 +24,9 @@ Dove eravamo rimasti (24/12/2026, sera):
   separati e' RIMANDATA alla Pico (l'RP2350 puo' usare insieme un M33 e un
   Hazard3: la nostra macchina in piccolo). vcpu_sim resta uno studio, non il
   modello del SoC del lavoro; nel repo niente dettagli di quel prodotto.
-- Aspettano Roberto: i punti 6-18 dell'elenco (salti blt bge bltu bgeu,
-  slt/sltu, immediati, divu/remu, shift per registro, carry, mul, char e
-  boolean, float64, fdiv per zero, promozioni intere, VC nuova, i vecchi di
-  §3.108/§3.102) e l'indice float di vloadx/vstorex (NaN, fuori range).
+- Aspettano Roberto: i punti 13-18 dell'elenco (char e boolean, float64,
+  fdiv per zero, promozioni intere, VC nuova, i vecchi di §3.108/§3.102) e
+  l'indice float di vloadx/vstorex (NaN, fuori range).
 - equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
   RAM): due corse fanno ~900 MB. Cancellarle dopo.
 - PUSH: la Pi aggiornata il 24/12 fino a §3.112 (ls-remote). GitHub a

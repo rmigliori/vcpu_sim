@@ -164,7 +164,22 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
-> ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, sera)
+> ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, notte)
+>
+> **Il 24/12, notte (§3.114): SALTI E CONFRONTI FATTI.** L'utente ha
+> approvato i punti 6–12. Il primo dei tre commit: `bge bltu bgeu`, le
+> pseudo `bgt ble bgtu bleu`, `slt sltu`. Test visto rosso e con cinque
+> mutanti; `ctest` **152/152**, pulito con UBSan, `equiv.py` identico al
+> ciclo. **Il banco della Pico è di nuovo aperto:** l'utente valuta una Pi
+> Zero 2 W dedicata.
+>
+> **LA FORMULA PER RIPRENDERE (dopo il 24/12, notte):**
+>
+> ```
+> Leggi docs/stato-lavori.md, §0 e poi §3.114 e §3.112. Il commit di
+> divu e remu (punto 9), poi gli shift per registro (10), ognuno con un
+> test visto rosso.
+> ```
 >
 > **E poi (§3.113), sola discussione:** l'utente ha proposto un'architettura
 > con lo scalare e il vettoriale separati. **Rimandata alla Pico**: l'RP2350
@@ -4285,6 +4300,65 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.114 SALTI E CONFRONTI: bge bltu bgeu, slt sltu (24/12/2026)
+
+**Approvati dall'utente** («approvo tutto»): i punti 6–12 dell'elenco di
+§3.112, nella forma proposta. Il piano: tre commit, uno per famiglia, ognuno
+con un test visto rosso. **Questo è il primo, i punti 6 e 7.** I punti 8
+(immediati dopo una misura), 11 (carry senza flag) e 12 (`mul` basta) non
+chiedono codice.
+
+#### Cosa è cambiato
+
+```
+vcpu.h        OP_BGE OP_BLTU OP_BGEU OP_SLT OP_SLTU, in coda all'enum: le
+              immagini di prima non cambiano
+vcpu.c        i salti al costo di blt, slt/sltu al costo dell'ALU; il
+              disassemblato
+assembler.c   branch_op(): la tabella dei salti condizionati, con le
+              pseudo-istruzioni bgt ble bgtu bleu (gli operandi scambiati);
+              i salti nuovi rilocabili (is_branch_op); slt/sltu nella lista
+              dei registri scritti per .proc
+manual.md     le righe nuove, e slt/sltu nella lista di .proc
+```
+
+**Una cosa in più dell'elenco:** `bgtu` e `bleu`, le versioni senza segno di
+`bgt` e `ble`, dette all'utente. Sono solo zucchero dell'assemblatore.
+
+#### Il test (`test_confronti`, due strade)
+
+23 numeri: ogni salto preso o no (l'uguale per `bge`, `-1` come massimo
+senza segno), le pseudo-istruzioni, `slt`/`sltu` nei due sensi, il carry di
+`-1 + 2` con `sltu`, `x != 0` come `sltu rd, r0, x`, una `.proc` che
+restituisce `r9` scritto con `slt`. **Visto rosso** ("unknown mnemonic
+'bge'"), e coi **cinque mutanti**, uno alla volta: `bge` come `bgt`, `bltu`
+col segno, `sltu` col segno, `slt` fuori dalla lista di `.proc` → rossi i due
+test; `bge` fuori da `is_branch_op` → rosso `confronti_obj` ("R_DATA
+relocation on non-data symbol").
+
+#### Le verifiche
+
+- `ctest` **152/152**; il build con UBSan (`halt_on_error=1`): 152/152.
+- **`equiv.py`** contro HEAD (`51fc0e5`), le uscite in `out/equiv/` e
+  cancellate dopo (909 MB): differiscono solo i test nuovi e `tetto` (come
+  sempre, §3.112). Tutti i programmi di prima identici al ciclo.
+
+#### Il banco della Pico, ancora aperto
+
+La sera del 24/12 l'utente ha prima deciso di non comprare niente (il banco
+sulla Pi che usa da terminale, una Pi 1 B+ del 2014), poi ci ha ripensato:
+**valuta una Pi Zero 2 W dedicata**, con l'adattatore OTG e un hub USB
+alimentato. §3.113 resta com'è finché non decide.
+
+#### Aperti
+
+- i commit di `divu`/`remu` (9) e degli shift per registro (10);
+- i punti 13–18 e l'indice float di `vloadx` (§3.112);
+- il banco: Zero 2 W o la Pi del terminale (sopra);
+- **Pushato:** niente di nuovo; la Pi fino a §3.112, GitHub a `8e3a7d6`.
 
 ---
 
