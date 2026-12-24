@@ -4366,6 +4366,38 @@ Fonti: il product brief dell'RP2350
 raspberrypi.com/products/rp2350, element14 (forum 54918), CNX Software
 (08/08/2024), la documentazione di Apache NuttX per rp23xx.
 
+#### Il banco della Pico: da decidere quando si arriva lì
+
+L'utente ha chiesto se, con la Pico attaccata a un suo laptop raggiungibile
+via ssh, il lavoro si possa fare da qui. **Sì**, così (proposto da Claude, non
+deciso):
+
+```
+build      sul VPS: arm-none-eabi-gcc, poi riscv*-gcc, e il pico-sdk (6,7 GB
+           liberi); l'immagine al banco con scp
+caricare   solo USB: serve BOOTSEL, cioe' il pulsante; picotool lo fa da remoto
+           solo se il programma che gira lo permette, e un kernel piantato
+           chiede una mano al banco. Con una SONDA SWD (la Raspberry Pi Debug
+           Probe, o una seconda Pico come sonda): caricare, resettare, gdb da
+           remoto, e una UART, senza toccare niente. CONSIGLIATA. OpenOCD
+           sull'RP2350 anche sul lato RISC-V: a memoria, da verificare
+uscita     la seriale (/dev/ttyACM0 o la UART della sonda) attraverso ssh; i
+           tempi li misura la Pico col suo contatore di cicli, la rete non
+           entra nelle misure
+```
+
+- **Raggiungere il laptop:** sta dietro un NAT; o ZeroTier anche lì (c'è già
+  per la Pi), o un tunnel inverso aperto dal laptop (`ssh -R` verso il VPS).
+  Il banco c'è solo quando il laptop è acceso.
+- **L'alternativa preferita da Claude: la Pi**, sempre accesa e già
+  raggiungibile. Verificato il 24/12: l'accesso di Claude lì è **solo git**
+  (append-only), un comando viene rifiutato. Servirebbe un utente separato.
+- **In ogni caso:** un utente dedicato, coi gruppi `dialout` e `plugdev`,
+  senza sudo; la chiave la crea l'utente.
+
+**Rimandato con la Pico** (decisione dell'utente): il banco si prepara quando
+si arriva lì, dopo VC.
+
 #### Decisione (dell'utente: «sì»)
 
 **L'architettura separata è RIMANDATA alla Pico**, dove il caso misto le dà un
