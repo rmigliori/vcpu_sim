@@ -4394,6 +4394,10 @@ uscita     la seriale (/dev/ttyACM0 o la UART della sonda) attraverso ssh; i
   (append-only), un comando viene rifiutato. Servirebbe un utente separato.
 - **In ogni caso:** un utente dedicato, coi gruppi `dialout` e `plugdev`,
   senza sudo; la chiave la crea l'utente.
+- **L'utente ha la Raspberry Pi Debug Probe** (24/12): la sonda SWD c'è.
+  Caricare e resettare senza BOOTSEL, `gdb` da remoto, la UART dalla sonda.
+  Al banco servono `openocd` (il fork di Raspberry Pi per l'RP2350, a
+  memoria) e `gdb-multiarch`.
 
 **Rimandato con la Pico** (decisione dell'utente): il banco si prepara quando
 si arriva lì, dopo VC.
