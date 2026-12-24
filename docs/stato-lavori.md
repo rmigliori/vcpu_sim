@@ -166,6 +166,15 @@
 
 > ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, notte)
 >
+> **E infine (§3.116): gli shift per registro `sll srl sra` FATTI, i punti
+> 6–12 sono CHIUSI.** `ctest` **158/158**, pulito con UBSan, `equiv.py`
+> identico al ciclo. Restano i punti 13–18, che servono a VC:
+>
+> ```
+> Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Rispondo ai punti
+> 13-18 e all'indice float di vloadx, poi la proposta di VC nuova.
+> ```
+>
 > **Poi (§3.115): `divu` e `remu` FATTI**, il punto 9. Il divisore zero
 > ferma la macchina con rc 4, come `div`. `ctest` **156/156**, pulito con
 > UBSan, `equiv.py` identico al ciclo. Resta il punto 10, gli shift per
@@ -4311,6 +4320,52 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.116 GLI SHIFT PER REGISTRO: sll srl sra, e i punti 6–12 chiusi (24/12/2026)
+
+Il terzo e ultimo commit dei punti 6–12: **il punto 10**, approvato
+dall'utente. `sll`, `srl`, `sra` con la quantità in un registro: contano i
+suoi **6 bit bassi**, come RV64 (64 fa 0, −1 fa 63). Lo shift per immediato
+resta com'è: l'assemblatore rifiuta ciò che è fuori da 0..63 (§3.111); qui
+la quantità è un dato, e la macchina deve dare un numero comunque.
+
+```
+vcpu.h        OP_SLL OP_SRL OP_SRA, in coda all'enum
+vcpu.c        come slli/srli/srai, con r[rs2] & 63; sra usa floor_shift
+assembler.c   nel gruppo a tre registri; nella lista di .proc
+manual.md     una riga per i tre, e la lista di .proc
+```
+
+**Il test, visto rosso** ("unknown mnemonic 'sll'"): `shift_reg` e
+`shift_reg_obj`, 12 numeri da Python (63, 64, −1 e 68 come quantità, il segno
+di `sra`, il floor di −65, una `.proc` con `sra`). **E coi mutanti**, uno alla
+volta: `sra` come `srl`, `srl` come `sra`, lo shift di 64 o più che satura a
+0 (come Arm), `sra` fuori dalla lista di `.proc`: rossi tutti.
+
+**Le verifiche:** `ctest` **158/158**; con UBSan 158/158. `equiv.py` contro
+`182b42c`: differiscono solo `shift_reg` e `tetto`; uscite cancellate.
+
+#### I punti 6–12, chiusi
+
+```
+6  salti blt bge bltu bgeu, bgt ble bgtu bleu pseudo   fe2d166 (§3.114)
+7  slt sltu                                            fe2d166 (§3.114)
+8  gli immediati (slti, andi...)                       dopo una misura
+9  divu remu                                           3b1fa3e (§3.115)
+10 sll srl sra, i 6 bit bassi                          questo commit
+11 il carry senza flag (sltu dopo la somma)            nessun codice
+12 mul basta, mulh/mulhu fuori                         nessun codice
+```
+
+#### Aperti
+
+- **i punti 13–18** (§3.112): `char` e `boolean` distinti, `float64`
+  rifiutato, `fdiv` per zero, le promozioni intere, la proposta di VC nuova,
+  i vecchi di §3.108 e §3.102; e **l'indice float di `vloadx`/`vstorex`**;
+- il banco della Pico (§3.114): una Zero 2 W dedicata o la Pi del terminale;
+- **Pushato:** la Pi fino a §3.114; GitHub a `139ea89`.
 
 ---
 

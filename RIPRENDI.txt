@@ -1,9 +1,12 @@
 LA FRASE PER RIPRENDERE (dopo il 24/12/2026, notte):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.115, §3.114 e §3.112. Il commit
-  degli shift per registro (punto 10), con un test visto rosso.
+  Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Rispondo ai punti
+  13-18 e all'indice float di vloadx, poi la proposta di VC nuova.
 
 Dove eravamo rimasti (24/12/2026, notte):
+
+- §3.116: sll srl sra fatti (punto 10). I PUNTI 6-12 SONO CHIUSI (la
+  tabella in §3.116). ctest 158/158, pulito con UBSan, equiv.py identico.
 
 - §3.115: divu e remu fatti (punto 9), il divisore zero ferma con rc 4.
   ctest 156/156, pulito con UBSan, equiv.py identico al ciclo.
