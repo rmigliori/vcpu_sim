@@ -1,0 +1,38 @@
+; tests/test_byte_current.vasm — sb E sh DENTRO `current` (24/12/2026, §3.112).
+;
+; Il canale MARK_EXEC annota ogni CAMBIO della parola `current` (machine.c,
+; guarda_current). Fino a oggi la scrivevano sw e sd, intere. Una sb o una sh
+; ne cambiano un pezzo: il guardiano deve guardare la parola RICOMPOSTA, se no
+; un cambio di possesso fatto a byte si perde.
+;
+; current vale 5; le scritture, e la parola che ne esce:
+;   sb 9 nel byte 0                   9           marca
+;   sb 9 nel byte 0, di nuovo         9           NESSUNA: non cambia
+;   sb 1 nel byte 1                   0x109       265, marca
+;   sh 0x0201 nei byte 3-4            0x01000109  16777481: la sh tocca
+;                                                 current solo col byte basso
+;   sh 0x0700 nei byte -1..0          0x01000107  16777479: e col byte alto
+; Quattro marche: il test `byte_current` le legge nella registrazione.
+;
+; Visto rosso con l'assembler di prima: "unknown mnemonic 'sb'". E col
+; mutante: sb e sh senza il guardiano, "marche: 0".
+
+  .data
+prima:   .word 0
+current: .word 5
+dopo:    .word 0
+
+  .text
+  .global main
+main:
+  li r1, current
+  li r2, 9
+  sb r2, 0(r1)
+  sb r2, 0(r1)
+  li r2, 1
+  sb r2, 1(r1)
+  li r2, 0x0201
+  sh r2, 3(r1)
+  li r2, 0x0700
+  sh r2, -1(r1)
+  halt

@@ -537,6 +537,49 @@ vasm_object(t_ld_sd SOURCE ${CMAKE_SOURCE_DIR}/tests/test_ld_sd.vasm)
 vasm_program(test_ld_sd OBJECTS t_ld_sd)
 vasm_check(ld_sd_obj MODE DUMPS EXPECT "${_ld_sd}"
            PROGRAM test_ld_sd)
+# test_byte — GLI ACCESSI A BYTE (24/12/2026, §3.112). La forma approvata
+# dall'utente: lb lbu lh lhu lwu sb sh, little endian, senza allineamento, al
+# costo di lw. I numeri, da Python, sono spiegati nel sorgente; due volte, come
+# test_ld_sd. Visto rosso con l'assembler di prima ("unknown mnemonic 'lb'") e
+# coi due mutanti di §3.109: lbu che estende il segno, sb che scrive 4 byte.
+set(_byte "-128 128 -1 255 -128 65408 511 -32767 32769 -2147352704 2147614592 2147516417 127 32767 286340113 2459565876509146658 77")
+vasm_check(byte     MODE DUMPS EXPECT "${_byte}"
+           SOURCE ${CMAKE_SOURCE_DIR}/tests/test_byte.vasm)
+vasm_object(t_byte SOURCE ${CMAKE_SOURCE_DIR}/tests/test_byte.vasm)
+vasm_program(test_byte OBJECTS t_byte)
+vasm_check(byte_obj MODE DUMPS EXPECT "${_byte}"
+           PROGRAM test_byte)
+# Nell'MMIO lb, lh, sb e sh fermano la macchina (i registri sono a 32 bit),
+# lwu no. Una variante per istruzione. Il messaggio con l'istruzione 6 prova
+# anche che lwu (la 3) e' passata: il primo guasto vince, e si dice una volta.
+foreach(v LB LH SB SH)
+  string(TOLOWER ${v} _mn)
+  if(_mn MATCHES "^l")
+    set(_cosa "load")
+  else()
+    set(_cosa "store")
+  endif()
+  if(_mn MATCHES "b$")
+    set(_cosa "byte ${_cosa}")
+  else()
+    set(_cosa "halfword ${_cosa}")
+  endif()
+  add_test(NAME byte_mmio_${_mn}
+           COMMAND vcpu_sim -D ${v} -I ${CMAKE_SOURCE_DIR}/hal/interface
+                   ${CMAKE_SOURCE_DIR}/tests/test_byte_mmio.vasm)
+  set_tests_properties(byte_mmio_${_mn} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${_cosa} nell'MMIO a 0x100030, istruzione 6"
+    FAIL_REGULAR_EXPRESSION "r1 = 3;istruzione 3")
+endforeach()
+# sb e sh dentro `current`: il canale MARK_EXEC guarda la parola ricomposta.
+# Quattro marche, nella registrazione (ciclo canale valore current ...).
+add_test(NAME byte_current
+         COMMAND sh -c "\"$0\" --marks \"$1\" \"$2\" && cat \"$1\""
+                 $<TARGET_FILE:vcpu_sim> ${CMAKE_BINARY_DIR}/byte_current.txt
+                 ${CMAKE_SOURCE_DIR}/tests/test_byte_current.vasm)
+set_tests_properties(byte_current PROPERTIES PASS_REGULAR_EXPRESSION
+  "marche: 4 in .*\n[0-9]+ 0 9 9 0 0 0\n[0-9]+ 0 265 265 0 0 0\n[0-9]+ 0 16777481 16777481 0 0 0\n[0-9]+ 0 16777479 16777479 0 0 0\n")
+
 # test_proc64 — .proc RESTITUISCE I REGISTRI INTERI (26/10/2026, §3.106): il
 # prologo salva con sd. Visto rosso col .proc di prima, che salvava con sw:
 # "-1698898192 -705032704", le parole basse col loro segno.

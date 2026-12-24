@@ -312,7 +312,20 @@ typedef enum
   // come srai: gli opcode di prima non si spostano, e i .vo nemmeno. Costano
   // quanto lw/sw, e il bus resta quello: nessun allineamento richiesto.
   OP_LD,     // a=rd, b=rs1, imm=disp         -> r[rd] = mem_int64[r[rs1] + disp]
-  OP_SD      // a=rs, b=rs1, imm=disp         -> mem_int64[r[rs1] + disp] = r[rs]
+  OP_SD,     // a=rs, b=rs1, imm=disp         -> mem_int64[r[rs1] + disp] = r[rs]
+
+  // Gli accessi a byte (24/12/2026, §3.112): la macchina indirizzava gia' i
+  // byte, mancavano le larghezze che servono ai tipi di VC (uint8, sint16,
+  // uint32...). La forma, approvata dall'utente, e' quella di RV64. Le store
+  // non hanno la variante senza segno: stringere e' uguale per tutti e due, il
+  // segno conta solo allargando. In coda, come ld/sd; costano quanto lw.
+  OP_LB,     // a=rd, b=rs1, imm=disp         -> r[rd] = mem_int8[...]    (col segno)
+  OP_LBU,    // a=rd, b=rs1, imm=disp         -> r[rd] = mem_uint8[...]   (con lo zero)
+  OP_LH,     // a=rd, b=rs1, imm=disp         -> r[rd] = mem_int16[...]
+  OP_LHU,    // a=rd, b=rs1, imm=disp         -> r[rd] = mem_uint16[...]
+  OP_LWU,    // a=rd, b=rs1, imm=disp         -> r[rd] = mem_uint32[...]
+  OP_SB,     // a=rs, b=rs1, imm=disp         -> mem_int8[...]  = gli 8 bit bassi di r[rs]
+  OP_SH      // a=rs, b=rs1, imm=disp         -> mem_int16[...] = i 16 bit bassi di r[rs]
 } OpCode;
 
 typedef struct

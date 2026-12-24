@@ -86,6 +86,10 @@ int32_t machine_load32(VMachine* m, VCpu* cpu, int64_t addr);
 void    machine_store32(VMachine* m, VCpu* cpu, int64_t addr, int32_t value);
 int64_t machine_load64(VMachine* m, VCpu* cpu, int64_t addr);    // ld/sd (§3.106)
 void    machine_store64(VMachine* m, VCpu* cpu, int64_t addr, int64_t value);
+// lb lbu lh lhu (n = 1, 2) e lwu (n = 4, senza segno) (§3.112)
+int64_t machine_load_stretto(VMachine* m, VCpu* cpu, int64_t addr, int n, int con_segno);
+// sb sh (n = 1, 2): gli n byte bassi di value
+void    machine_store_stretto(VMachine* m, VCpu* cpu, int64_t addr, int n, int64_t value);
 float   machine_loadf(const VMachine* m, const VCpu* cpu, int64_t addr);
 void    machine_storef(VMachine* m, const VCpu* cpu, int64_t addr, float value);
 

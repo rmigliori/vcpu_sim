@@ -1022,8 +1022,9 @@ leaf/non-foglia: r15 viene sempre salvato, incondizionatamente.
 **Salvataggio automatico degli scalari usati.** Oltre a r15, il prologo salva
 — e l'epilogo ripristina — solo gli scalari **r1..r13 che il corpo scrive
 davvero**, cioè quelli che compaiono come destinazione di un'istruzione
-"semplice" (`li`, `mov`, `add`, `sub`, `mul`, `addi`, `slli`, `srli`, `and`,
-`or`, `xor`, `div`, `rem`, `lw`, `setvl`, `mfpsw`, `mfepc`). `.endproc`
+"semplice" (`li`, `mov`, `add`, `sub`, `mul`, `addi`, `slli`, `srli`, `srai`,
+`and`, `or`, `xor`, `div`, `rem`, i load interi `lw`, `ld`, `lb`, `lbu`, `lh`,
+`lhu`, `lwu`, e `setvl`, `mfpsw`, `mfepc`, `mfepsw`, `mfvl`, `mfvmask`). `.endproc`
 scansiona l'intero corpo prima di generare il prologo — per questo il corpo
 tra `.proc` e `.endproc` non può contenere etichette né direttive, solo
 istruzioni semplici (coerente con la forma "corpo lineare" già richiesta):
@@ -1496,6 +1497,10 @@ segno, `sw` tronca a 32 bit. I dati interi si inizializzano con la direttiva
 | `sw` | `rs, rs1` &nbsp;/&nbsp; `rs, disp(rs1)` | `mem_int32[rs1 + disp] = (int32) rs` | 4 |
 | `ld` | `rd, rs1` &nbsp;/&nbsp; `rd, disp(rs1)` | `rd = mem_int64[rs1 + disp]`: il registro **intero**, 64 bit. Little endian: la parola bassa all'indirizzo, l'alta a `+4`. Nessun allineamento richiesto. Nell'MMIO è un errore che ferma la macchina: i registri dei device sono a 32 bit | 4 |
 | `sd` | `rs, rs1` &nbsp;/&nbsp; `rs, disp(rs1)` | `mem_int64[rs1 + disp] = rs`, come `ld` all'incontrario. Dal 26/10/2026 (§3.106): prima nessuna istruzione salvava un registro intero, e il contesto e `.proc` troncavano a 32 bit | 4 |
+| `lb` / `lbu` | `rd, rs1` &nbsp;/&nbsp; `rd, disp(rs1)` | `rd` = il byte a `rs1 + disp`, esteso in segno (`lb`) o con lo zero (`lbu`): `0x80` dà `-128` o `128`. Dal 24/12/2026 (§3.112), come le altre larghezze strette: little endian, nessun allineamento richiesto. Nell'MMIO `lb`, `lh`, `sb` e `sh` fermano la macchina (i registri dei device sono a 32 bit) | 4 |
+| `lh` / `lhu` | `rd, rs1` &nbsp;/&nbsp; `rd, disp(rs1)` | `rd` = i 2 byte a `rs1 + disp`, col segno (`lh`) o con lo zero (`lhu`) | 4 |
+| `lwu` | `rd, rs1` &nbsp;/&nbsp; `rd, disp(rs1)` | come `lw`, con lo zero al posto del segno: `0x80000000` dà `2147483648`. Nell'MMIO è ammessa | 4 |
+| `sb` / `sh` | `rs, rs1` &nbsp;/&nbsp; `rs, disp(rs1)` | scrive gli 8 (`sb`) o i 16 (`sh`) bit bassi di `rs`, e solo quelli: i byte vicini restano. Non c'è la variante senza segno: stringere è uguale per tutti e due. Una `sb`/`sh` dentro `current` dà la marca `MARK_EXEC` sulla parola ricomposta | 4 |
 
 **Indirizzamento base+displacement.** Le quattro load/store scalari (`lw`, `sw`,
 `flw`, `fsw`) accettano un operando di memoria in due forme:

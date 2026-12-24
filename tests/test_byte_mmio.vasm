@@ -1,0 +1,40 @@
+; tests/test_byte_mmio.vasm — GLI ACCESSI A BYTE NELL'MMIO (24/12/2026, §3.112).
+; I registri dei device sono a 32 bit: lb, lh, sb e sh li' fermano la
+; macchina come un bus fault, e come ld (test_ld_mmio). lwu invece e' a 32
+; bit, ed e' ammessa: legge il registro come lw, con lo zero al posto del
+; segno.
+;
+; Quattro varianti dello stesso sorgente: lb, e lh / sb / sh con -D LH, -D SB,
+; -D SH. Ognuna vuole il messaggio con l'istruzione 6, e niente "r1 = 3". Il
+; messaggio prova anche che lwu, l'istruzione 3, e' passata: se avesse fermato
+; la macchina, il messaggio sarebbe il suo, una volta sola.
+;
+; Visto rosso con l'assembler di prima: "unknown mnemonic 'lwu'".
+
+.include "hal/clock.vinc"
+
+  .text
+  .global main
+main:
+  li r1, 1
+  dumps r1
+  li r2, CLOCK_CYCLES
+  lwu r3, 0(r2)                  ; ammessa
+  li r1, 2
+  dumps r1                       ; deve uscire
+.ifdef LH
+  lh r3, 0(r2)                   ; l'istruzione 6
+.else
+.ifdef SB
+  sb r1, 0(r2)
+.else
+.ifdef SH
+  sh r1, 0(r2)
+.else
+  lb r3, 0(r2)
+.endif
+.endif
+.endif
+  li r1, 3
+  dumps r1                       ; non deve uscire
+  halt

@@ -833,6 +833,20 @@ static int shift_imm(const char* mn, int64_t imm, char* err, size_t errsz)
   return -1;
 }
 
+// Gli accessi interi alla memoria: tutti "r, disp(base)". Le larghezze strette
+// dal 24/12/2026 (§3.112). -1 se mn non e' uno di loro.
+static int mem_op(const char* mn)
+{
+  static const struct { const char* mn; OpCode op; } t[] = {
+    { "lw", OP_LW }, { "sw", OP_SW }, { "ld", OP_LD }, { "sd", OP_SD },
+    { "lb", OP_LB }, { "lbu", OP_LBU }, { "lh", OP_LH }, { "lhu", OP_LHU },
+    { "lwu", OP_LWU }, { "sb", OP_SB }, { "sh", OP_SH },
+  };
+  for (size_t i = 0; i < sizeof t / sizeof t[0]; ++i)
+    if (strcmp(mn, t[i].mn) == 0) return (int) t[i].op;
+  return -1;
+}
+
 static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
 {
   const char* mn = toks[0];
@@ -955,15 +969,13 @@ static int encode(char** toks, int n, Instr* out, char* err, size_t errsz)
     R('f', NUM_FLOAT); out->b = reg;
     out->op = (strcmp(mn, "fneg") == 0) ? OP_FNEG : OP_FSQRT;
   }
-  else if (strcmp(mn, "lw") == 0 || strcmp(mn, "sw") == 0 ||
-           strcmp(mn, "ld") == 0 || strcmp(mn, "sd") == 0)
+  else if (mem_op(mn) >= 0)
   {
     if (need(ARGS, 2, mn, err, errsz)) return -1;
     R('r', NUM_SCALAR); out->a = reg;
     if (parse_mem(toks[k++], &imm, &reg, err, errsz)) return -1;
     out->b = reg; out->imm = imm;
-    out->op = (mn[0] == 'l') ? ((mn[1] == 'w') ? OP_LW : OP_LD)
-                             : ((mn[1] == 'w') ? OP_SW : OP_SD);
+    out->op = (OpCode) mem_op(mn);
   }
   else if (strcmp(mn, "setvl") == 0)
   {
@@ -1529,7 +1541,8 @@ static int scalar_dest_reg(char** toks, int n)
 {
   static const char* dest1[] = {
     "li", "mov", "add", "sub", "mul", "addi", "slli", "srli", "srai",
-    "and", "or", "xor", "div", "rem", "lw", "ld", "setvl", "mfpsw", "mfepc",
+    "and", "or", "xor", "div", "rem", "lw", "ld", "lb", "lbu", "lh", "lhu",
+    "lwu", "setvl", "mfpsw", "mfepc",
     "mfepsw", "mfvl", "mfvmask", NULL
   };
   if (n < 2) return -1;

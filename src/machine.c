@@ -324,10 +324,12 @@ void machine_store32(VMachine* m, VCpu* cpu, int64_t addr, int32_t value)
 // silenzio. E' il modello di RV64 (ld/sd). Little endian come il resto: la
 // parola bassa all'indirizzo, l'alta a +4. Nessun allineamento richiesto, come
 // per lw: uno stack allineato a 4 resta valido. I registri dei device sono a
-// 32 bit: un accesso a 64 bit nell'MMIO ferma la macchina, come un bus fault.
-static int mmio_a_64(VMachine* m, const VCpu* cpu, const char* cosa, int64_t addr)
+// 32 bit: un accesso di un'altra larghezza nell'MMIO -- 8 byte, e dal 24/12
+// anche 1 e 2 (§3.112) -- ferma la macchina, come un bus fault. Si guarda il
+// primo e l'ultimo byte dell'accesso.
+static int mmio_non_32(VMachine* m, const VCpu* cpu, const char* cosa, int64_t addr, int n)
 {
-  if (!is_mmio(addr) && !is_mmio(addr + 4)) return 0;
+  if (!is_mmio(addr) && !is_mmio(addr + n - 1)) return 0;
   if (!m->guasto)
     fprintf(stderr, "%sruntime error: %s nell'MMIO a 0x%llx, istruzione %lld: i "
                     "registri dei device sono a 32 bit, la macchina si ferma\n",
@@ -339,7 +341,7 @@ static int mmio_a_64(VMachine* m, const VCpu* cpu, const char* cosa, int64_t add
 int64_t machine_load64(VMachine* m, VCpu* cpu, int64_t addr)
 {
   int64_t value = 0;
-  if (mmio_a_64(m, cpu, "doubleword load", addr)) return 0;
+  if (mmio_non_32(m, cpu, "doubleword load", addr, 8)) return 0;
   const uint8_t* p = read_ptr(m, cpu, addr, sizeof(value));
   if (!p)
   {
@@ -352,7 +354,7 @@ int64_t machine_load64(VMachine* m, VCpu* cpu, int64_t addr)
 
 void machine_store64(VMachine* m, VCpu* cpu, int64_t addr, int64_t value)
 {
-  if (mmio_a_64(m, cpu, "doubleword store", addr)) return;
+  if (mmio_non_32(m, cpu, "doubleword store", addr, 8)) return;
   if (adc_buf_scritto(m, addr, sizeof(value))) return;
   uint8_t* p = ram_ptr(m, cpu, addr, sizeof(value));
   if (!p)
@@ -363,6 +365,57 @@ void machine_store64(VMachine* m, VCpu* cpu, int64_t addr, int64_t value)
   memcpy(p, &value, sizeof(value));
   guarda_current(m, cpu, addr, (int32_t) (uint32_t) value);
   guarda_current(m, cpu, addr + 4, (int32_t) (uint32_t) ((uint64_t) value >> 32));
+}
+
+// GLI ACCESSI A BYTE (24/12/2026, §3.112): lb lbu lh lhu lwu sb sh, la forma
+// di RV64 approvata dall'utente. Little endian e senza allineamento, come
+// ld/sd. lwu e' lw con lo zero al posto del segno, anche nell'MMIO: i
+// registri dei device sono a 32 bit, e leggerne uno intero e' lecito. 1 e 2
+// byte nell'MMIO invece fermano la macchina (mmio_non_32).
+int64_t machine_load_stretto(VMachine* m, VCpu* cpu, int64_t addr, int n, int con_segno)
+{
+  if (n == 4) return (int64_t) (uint32_t) machine_load32(m, cpu, addr);
+  const char* cosa = (n == 1) ? "byte load" : "halfword load";
+  if (mmio_non_32(m, cpu, cosa, addr, n)) return 0;
+  const uint8_t* p = read_ptr(m, cpu, addr, n);
+  if (!p)
+  {
+    fuori_memoria(m, cpu, cosa, addr);
+    return 0;
+  }
+  uint64_t v = 0;
+  for (int i = n - 1; i >= 0; --i) v = (v << 8) | p[i];
+  if (con_segno && ((v >> (8 * n - 1)) & 1)) v |= ~(uint64_t) 0 << (8 * n);
+  return (int64_t) v;
+}
+
+// Una store stretta cambia un PEZZO di `current`: il guardiano guarda la
+// parola ricomposta, se la store ne tocca almeno un byte. Senza, un cambio di
+// possesso scritto a byte non darebbe la marca.
+static void guarda_current_pezzo(VMachine* m, VCpu* cpu, int64_t addr, int n)
+{
+  int64_t cur = cpu->mark_current_addr;
+  if (!m->marker[cpu->id].on || addr + n <= cur || addr >= cur + 4) return;
+  const uint8_t* p = ram_ptr(m, cpu, cur, 4);
+  if (!p) return;
+  int32_t parola;
+  memcpy(&parola, p, sizeof(parola));
+  guarda_current(m, cpu, cur, parola);
+}
+
+void machine_store_stretto(VMachine* m, VCpu* cpu, int64_t addr, int n, int64_t value)
+{
+  const char* cosa = (n == 1) ? "byte store" : "halfword store";
+  if (mmio_non_32(m, cpu, cosa, addr, n)) return;
+  if (adc_buf_scritto(m, addr, n)) return;
+  uint8_t* p = ram_ptr(m, cpu, addr, n);
+  if (!p)
+  {
+    fuori_memoria(m, cpu, cosa, addr);
+    return;
+  }
+  for (int i = 0; i < n; ++i) p[i] = (uint8_t) ((uint64_t) value >> (8 * i));
+  guarda_current_pezzo(m, cpu, addr, n);
 }
 
 // LA SONDA (`mark`). Il porto e' un indirizzo, lo stesso che la sw usava.

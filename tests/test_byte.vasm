@@ -1,0 +1,101 @@
+; tests/test_byte.vasm — GLI ACCESSI A BYTE (24/12/2026, §3.112).
+;
+; La macchina indirizza gia' i byte, mancavano le LARGHEZZE: c'erano solo lw
+; (32 bit, col segno), sw, ld, sd. Servono ai tipi di VC (uint8, sint16,
+; uint32...). La forma, approvata dall'utente (§3.109, §3.110):
+;   lb lbu lh lhu lwu   lettura di 1/2/4 byte, col segno / con lo zero
+;   sb sh               scrittura degli 8/16 bit bassi
+; Little endian, senza allineamento, al costo di lw. Due volte, come
+; test_ld_sd: a file singolo e linkato.
+;
+; I dati: due parole, cioe' i byte  80 FF 01 80  00 80 FF 7F.
+;
+; --- I NUMERI (calcolati con Python) ---
+;   -128 128        lb / lbu del byte 0 (0x80): il segno, e lo zero
+;   -1 255          lb / lbu del byte 1 (0xFF)
+;   -128 65408      lh / lhu dei byte 0-1 (0xFF80)
+;   511             lh dei byte 1-2 (0x01FF): senza allineamento
+;   -32767 32769    lh / lhu dei byte 2-3 (0x8001)
+;   -2147352704     lw della parola 0 (0x8001FF80): col segno, come sempre
+;   2147614592      lwu della stessa: con lo zero
+;   2147516417      lwu dei byte 2-5 (0x80008001): senza allineamento
+;   127 32767       lb -1 e lh -2 da dopo la fine: lo spiazzamento negativo
+;   286340113       sb di 0x1234 nel byte 1 di 0x11111111: scrive SOLO 0x34
+;                   (0x11113411); una sb che scrivesse 4 byte darebbe 0x123411
+;   2459565876509146658
+;                   sh di -2 nei byte 1-2 di otto 0x22: SOLO FE FF
+;                   (22 FE FF 22 22 22 22 22, letto con ld)
+;   77              una .proc che scrive r9 con lbu lo restituisce: il
+;                   prologo vede lbu come scrittura di registro
+;
+; Visto rosso con l'assembler di prima: "unknown mnemonic 'lb'". E coi due
+; mutanti di §3.109: lbu che estende il segno, sb che scrive 4 byte.
+
+  .data
+dati:   .word 0x8001FF80, 0x7FFF8000
+fine:
+parola: .word 0x11111111
+doppia: .word 0x22222222, 0x22222222
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+main:
+  li r14, stack_top
+  li r1, dati
+
+  lb r2, 0(r1)
+  dumps r2                       ; -128
+  lbu r2, 0(r1)
+  dumps r2                       ; 128
+  lb r2, 1(r1)
+  dumps r2                       ; -1
+  lbu r2, 1(r1)
+  dumps r2                       ; 255
+
+  lh r2, 0(r1)
+  dumps r2                       ; -128
+  lhu r2, 0(r1)
+  dumps r2                       ; 65408
+  lh r2, 1(r1)
+  dumps r2                       ; 511
+  lh r2, 2(r1)
+  dumps r2                       ; -32767
+  lhu r2, 2(r1)
+  dumps r2                       ; 32769
+
+  lw r2, 0(r1)
+  dumps r2                       ; -2147352704
+  lwu r2, 0(r1)
+  dumps r2                       ; 2147614592
+  lwu r2, 2(r1)
+  dumps r2                       ; 2147516417
+
+  li r3, fine
+  lb r2, -1(r3)
+  dumps r2                       ; 127
+  lh r2, -2(r3)
+  dumps r2                       ; 32767
+
+  li r3, parola
+  li r4, 0x1234
+  sb r4, 1(r3)
+  lw r2, 0(r3)
+  dumps r2                       ; 286340113
+
+  li r3, doppia
+  li r4, -2
+  sh r4, 1(r3)
+  ld r2, 0(r3)
+  dumps r2                       ; 2459565876509146658
+
+  li r9, 77
+  call sporca
+  dumps r9                       ; 77
+  halt
+
+  .proc sporca
+  li r5, dati
+  lbu r9, 0(r5)
+  .endproc sporca
