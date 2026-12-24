@@ -166,6 +166,12 @@
 
 > ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, sera)
 >
+> **E poi (§3.113), sola discussione:** l'utente ha proposto un'architettura
+> con lo scalare e il vettoriale separati. **Rimandata alla Pico**: l'RP2350
+> può usare insieme un M33 (FPU e DSP) e un Hazard3 (RISC-V senza FPU), che è
+> la nostra macchina in piccolo. vcpu_sim resta uno studio, non il modello del
+> SoC del lavoro. Si riparte dai punti 6–12, la formula qui sotto non cambia.
+>
 > **Il 24/12 (§3.112): GLI ACCESSI A BYTE FATTI** (`2d39ead`), la forma
 > approvata dall'utente: `lb lbu lh lhu lwu sb sh`. **E gli indirizzi modulo
 > 2⁶⁴** (`bc82666`): vicino a `INT64_MAX` il simulatore moriva di
@@ -178,9 +184,9 @@
 > **LA FORMULA PER RIPRENDERE (dopo il 24/12, sera):**
 >
 > ```
-> Leggi docs/stato-lavori.md, §0 e poi §3.112, §3.111 e §3.110. Rispondo
-> ai punti 6-12 (salti, confronti, shift per registro), poi il commit della
-> prima famiglia, con un test visto rosso.
+> Leggi docs/stato-lavori.md, §0 e poi §3.113, §3.112, §3.111 e §3.110.
+> Rispondo ai punti 6-12 (salti, confronti, shift per registro), poi il
+> commit della prima famiglia, con un test visto rosso.
 > ```
 >
 > **Il 24/12 (§3.111): IL PRIMO COMMIT DELLA SERIE è FATTO** (`1f4e9a0`).
@@ -4279,6 +4285,94 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.113 L'ARCHITETTURA CON SCALARE E VETTORIALE SEPARATI: rimandata alla Pico (24/12/2026)
+
+**Sessione di sola discussione, nessun codice.** Prima di rispondere ai punti
+6–12, l'utente ha proposto di cambiare l'architettura: **un SoC con un
+processore scalare e un processore vettoriale separati**.
+
+#### Cosa c'è oggi (verificato)
+
+Ogni CPU ha la sua unità vettoriale. La CPU 1 è già il prodotto: fa la FFT
+(`fft64`), senza kernel (§3.102). Ma la CPU 0, quella col kernel, esegue anche
+codice vettoriale: `fronte`, `barker_acc` e `barker_dec`
+(`altimetro/src/altimetro.vasm:482-550`). È per questo che l'HAL ha VDIRTY, il
+banco, la via veloce e il frame da 2192 byte coi vettori. La proposta, quindi,
+non riparte da zero: **specializza le due CPU che ci sono**.
+
+```
+a favore   il kernel perde i vettori dal contesto: e' il disaccoppiamento
+           dall'hw di §3.109, e il kernel che va sulla Pico sarebbe gia'
+           quello giusto; il DSP run-to-completion, deterministico; VC solo
+           scalare (la seconda fase senza intrinseche vettoriali)
+contro     fronte e il Barker vanno sulla CPU 1: una richiesta e un'attesa al
+           posto di una call, la catena di TRACK (3.900 cicli) e i budget da
+           rimisurare; il DSP ha comunque bisogno del suo controllo scalare;
+           test_vectors, test_banco, le misure del banco da ritirare
+le scelte  (proposte) il DSP ha un programma suo; comandi per mailbox e RAM
+           condivisa, il DMA dopo una misura; non preemptibile; la CPU
+           scalare tiene la FPU
+```
+
+#### Il contesto dell'utente, e lo scopo di vcpu_sim
+
+Al lavoro l'utente usa un **SoC eterogeneo** (un host Linux, un lato di
+controllo con FreeRTOS, più DSP vettoriali che tutti possono comandare) e ha
+già costruito dal vero OSAL, HAL, l'instradamento delle richieste ai DSP e uno
+strumento di misura. **Qui non si scrivono dettagli di quel prodotto**: il repo
+va su GitHub.
+
+La conseguenza, detta all'utente: **vcpu_sim non deve diventare un modello di
+quel SoC**, sarebbe rifare peggio ciò che esiste già. Il suo valore è ciò che
+il lavoro non mostra: lo scheduler dall'interno (al lavoro FreeRTOS si usa,
+qui si scrive), la macchina (ISA, bus, trap, costi), il compilatore (VC), il
+ferro (la Pico, forse l'FPGA). L'ordine di §3.109 resta.
+
+Un'idea per dopo: sulla Pico, **FreeRTOS come oracolo** (a memoria, gira
+sull'RP2040 in SMP): lo stesso scenario, per misurare il nostro kernel, non
+per sostituirlo.
+
+#### La Pico 2: verificato in rete (il 24/12)
+
+L'utente pensava che la Pico avesse «due DSP, non usabili insieme agli
+scalari». Non è così:
+
+- l'RP2350 ha **due posti per un core**; in ognuno un **Cortex-M33**
+  (Armv8-M, **FPU a singola precisione e istruzioni DSP**: SIMD impacchettato
+  nei registri a 32 bit, non un processore a parte) o un **Hazard3**
+  (RISC-V **RV32IMAC**: niente F, quindi niente FPU; niente V). Il «DSP»
+  della Pico è dentro l'M33;
+- il registro `ARCHSEL` ha **un bit per posto**: **un M33 e un Hazard3
+  insieme si possono usare** (citazione del datasheet su element14, e CNX
+  Software in un articolo successivo; quello del lancio diceva «un cluster
+  alla volta»). Sempre **due core al massimo**. Vincoli nella OTP: alcuni
+  flag permettono solo RISC-V, il secure boot solo Arm. **Da verificare sul
+  datasheet prima di toccare la OTP**, che non si cancella;
+- **da verificare:** se il pico-sdk supporta il caso misto, o se il secondo
+  core va avviato a mano con l'immagine dell'altra architettura; le FIFO fra
+  i core e gli spinlock hardware (lo ricordo dall'RP2040).
+
+Il parallelo: **il caso misto è la nostra macchina in piccolo**, l'Hazard3
+come controllo (il kernel senza contesto float) e l'M33 come prodotto. Con due
+toolchain (`riscv*-gcc`, `arm-none-eabi-gcc`): lo schema «un sorgente, tanti
+compilatori» di §3.109 con un bersaglio in più. E il *lazy stacking* della FPU
+del Cortex-M (a memoria) è l'idea del nostro FDIRTY, fatta dal ferro.
+
+Fonti: il product brief dell'RP2350
+(datasheets.raspberrypi.com/rp2350/rp2350-product-brief.pdf), la pagina
+raspberrypi.com/products/rp2350, element14 (forum 54918), CNX Software
+(08/08/2024), la documentazione di Apache NuttX per rp23xx.
+
+#### Decisione (dell'utente: «sì»)
+
+**L'architettura separata è RIMANDATA alla Pico**, dove il caso misto le dà un
+corrispondente vero; per ora resta un'idea scritta, qui. Si riprende dai punti
+6–12 (§3.112), poi VC.
+
+**Nessun codice cambiato.** `ctest` 150/150 dal 24/12 (§3.112).
 
 ---
 

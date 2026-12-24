@@ -1,8 +1,8 @@
 LA FRASE PER RIPRENDERE (dopo il 24/12/2026, sera):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.112, §3.111 e §3.110. Rispondo
-  ai punti 6-12 (salti, confronti, shift per registro), poi il commit della
-  prima famiglia, con un test visto rosso.
+  Leggi docs/stato-lavori.md, §0 e poi §3.113, §3.112, §3.111 e §3.110.
+  Rispondo ai punti 6-12 (salti, confronti, shift per registro), poi il
+  commit della prima famiglia, con un test visto rosso.
 
 Dove eravamo rimasti (24/12/2026, sera):
 
@@ -13,6 +13,10 @@ Dove eravamo rimasti (24/12/2026, sera):
   approvata da Roberto (punti 1-5). (bc82666): gli indirizzi modulo 2^64;
   vicino a INT64_MAX il simulatore moriva di SEGFAULT, ora e' un bus fault.
   ctest 150/150, pulito con UBSan, equiv.py identico al ciclo.
+- §3.113, sola discussione: l'architettura con scalare e vettoriale
+  separati e' RIMANDATA alla Pico (l'RP2350 puo' usare insieme un M33 e un
+  Hazard3: la nostra macchina in piccolo). vcpu_sim resta uno studio, non il
+  modello del SoC del lavoro; nel repo niente dettagli di quel prodotto.
 - Aspettano Roberto: i punti 6-18 dell'elenco (salti blt bge bltu bgeu,
   slt/sltu, immediati, divu/remu, shift per registro, carry, mul, char e
   boolean, float64, fdiv per zero, promozioni intere, VC nuova, i vecchi di
