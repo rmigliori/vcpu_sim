@@ -168,7 +168,8 @@
 >
 > **E infine (§3.116): gli shift per registro `sll srl sra` FATTI, i punti
 > 6–12 sono CHIUSI.** `ctest` **158/158**, pulito con UBSan, `equiv.py`
-> identico al ciclo. Restano i punti 13–18, che servono a VC:
+> identico al ciclo. **Pushato sulla Pi** fino a §3.116 (`ls-remote`);
+> GitHub a `139ea89`. Restano i punti 13–18, che servono a VC:
 >
 > ```
 > Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Rispondo ai punti
@@ -4365,7 +4366,8 @@ volta: `sra` come `srl`, `srl` come `sra`, lo shift di 64 o più che satura a
   rifiutato, `fdiv` per zero, le promozioni intere, la proposta di VC nuova,
   i vecchi di §3.108 e §3.102; e **l'indice float di `vloadx`/`vstorex`**;
 - il banco della Pico (§3.114): una Zero 2 W dedicata o la Pi del terminale;
-- **Pushato:** la Pi fino a §3.114; GitHub a `139ea89`.
+- **Pushato:** la Pi fino a §3.116 (24/12, `ls-remote`); GitHub a
+  `139ea89`, i commit dopo li pusha l'utente.
 
 ---
 
