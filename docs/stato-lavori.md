@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, notte)
+>
+> **§3.121: l'interfaccia CPU–SoC scritta** in `docs/interfaccia-cpu-soc.md`,
+> nessun codice. Il simulatore del SoC c'è già nello stesso processo
+> (`machine.c`); il processo separato costerebbe 6–10 sessioni, rimandato a
+> quando serve GHDL. Corretti due errori di Claude (§3.119 la mailbox,
+> §3.120 il conteggio) e precisata la fase A del ramo scalare. L'ordine dei
+> lavori resta da confermare.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, sera)
 >
 > **§3.120: `fdiv` per zero dà il risultato IEEE, FATTO** (`0d4581d`).
@@ -4345,6 +4354,82 @@ il contratto scritto.
 
 ---
 
+### 3.121 L'INTERFACCIA CPU–SOC SCRITTA, e due correzioni (27/12/2026)
+
+**Nessun codice cambiato.** Un documento nuovo,
+**`docs/interfaccia-cpu-soc.md`**, scritto su richiesta dell'utente dal
+codice com'è (`1ac4b8c`).
+
+#### La domanda
+
+L'utente: quanto costa introdurre il simulatore del SoC, così che il program
+counter della CPU scalare sia guidato dal SoC? **Risposta, verificata nel
+codice: c'è già, nello stesso processo, dal 29/09** (§3.78, §3.79). `vcpu.c`
+è la CPU; `machine.c` è la scheda, cioè il SoC: sceglie la CPU più indietro
+nel tempo, porta i dispositivi al suo istante, consegna le interruzioni e la
+fa avanzare di **una** istruzione (`vcpu_step`). Ogni accesso alla memoria
+passa dal bus della scheda (`machine_load32`...). I dispositivi del SoC che
+ci sono: la mailbox hardware (FIFO per CPU con interrupt, nei due sensi), il
+distributore degli interrupt, lo spinlock hardware, la DMA dell'ADC nella RAM
+condivisa, comparatori e timer per CPU.
+
+**Nuovo sarebbe il SoC in un processo separato: 6–10 sessioni, a occhio**
+(ogni accesso al condiviso un messaggio, i tratti di N cicli, i tempi fra le
+CPU che cambiano, `ctest` e la traccia da rifare). **Consiglio di Claude:** il SoC
+resta nello stesso processo; prima si scrive l'interfaccia. L'utente ha
+chiesto di scriverla. Il processo separato quando un blocco diventa il suo VHDL in
+GHDL.
+
+#### Il documento
+
+```
+1 le due parti        la CPU (vcpu.c) esegue, il SoC (machine.c) comanda;
+                      il mondo (§3.84) e' gia' un processo in lockstep
+2 dal SoC alla CPU    vcpu_step e vcpu_trap; il programma non sta sul bus
+                      (Harvard)
+3 dalla CPU al SoC    le chiamate del bus, per larghezza; le corsie
+                      vettoriali passano una per una
+4 il tempo            machine_now; la CPU piu' indietro; l'approssimazione
+                      dichiarata
+5 le interruzioni     al confine, una per passo: comparatori, timer,
+                      tastiera, mailbox
+6 la mappa            RAM locale, MMIO, RAM condivisa, la finestra ADC; i
+                      dispositivi per CPU e quelli unici
+7 i guasti            rc 3, 4, 1
+8 dove il confine     il SoC legge e scrive dentro VCpu in sei punti (IE, il
+  perde               timer, halted, cycles, il marcatore, la traccia): da
+                      trasformare in segnali prima di separare i processi
+9 verso piu' processi il costo, e quando
+```
+
+Trovati scrivendolo, **non corretti** (non sono difetti decisi, sono da
+sapere): un load MMIO da un registro che non esiste stampa e torna 0, uno
+store su un registro di sola lettura stampa e prosegue, nessuno dei due è un
+bus fault (`machine.c:129`, `:183`).
+
+#### Due correzioni (errori di Claude)
+
+- **§3.119, la mailbox:** avevo scritto «mancano una mailbox hardware vera
+  e la direzione dalla CPU vettoriale alla scalare», senza guardare il
+  codice. La mailbox c'è dal 29/09 ed è nei due sensi. Corretto sul posto.
+- **§3.120, il conteggio:** «30 sorgenti vettoriali» erano 25; la ricerca
+  prendeva per istruzioni cinque etichette (`vicino:`, `valuta:`,
+  `verdetto:`). Non usano i vettori `test_adc_at`, `test_tx_at`,
+  `test_msg1` e l'altimetro. Corretto sul posto.
+
+#### La fase A, precisata
+
+Ricontando: nella fase A il simulatore resta com'è, con l'unità vettoriale,
+quindi tutto ciò che **prova la macchina** resta (i test di `tests/` coi
+vettori, gli esempi, il contesto dell'HAL con `test_vectors` e
+`test_banco`): esce nella fase B. Nella fase A esce solo il **software** che
+usa i vettori: **`dsp/` e `altimetro/`** (cancellati nel ramo, restano su
+`master`), i loro ~13 test di `ctest`, e le due misure che usano `dsp/`
+(`m_attivita`, `m_taratura`). Meno di una sessione. L'ordine non è ancora
+confermato.
+
+---
+
 ### 3.120 FDIV PER ZERO: IL RISULTATO IEEE, FATTO (27/12/2026)
 
 **Il punto 15 di §3.118, commit `0d4581d`.** L'ordine consigliato da
@@ -4377,17 +4462,20 @@ il NaN                     il segno lo sceglie l'host: x86 stampa "-nan",
 
 **La stima del ramo scalare** (detta in sessione, prima della scelta
 dell'ordine). Creare il ramo non costa niente; il costo è togliere il
-vettoriale. Usano istruzioni vettoriali 30 sorgenti: tutto `dsp/` e
-`altimetro/`, il contesto in `hal/impl/src/machine.vasm`, `test_vectors` e
-`test_banco`, `m_attivita`, `m_banco`, `m_attivazione_v`, gli esempi di
-`standalone/` e `linked/multi/`, e sette test di `tests/` (`test_vcvt`,
-`test_fdirty`, `test_adc_pp`, `test_adc_at`, `test_tx_at`, `test_guasto`,
-`test_indirizzi`).
+vettoriale. ~~Usano istruzioni vettoriali 30 sorgenti~~ **25** (corretto
+in §3.121: cinque erano etichette come `vicino:` e `valuta:`, prese per
+istruzioni): in `dsp/` `fronte`, `barker`, `fft` e i loro due test; il
+contesto in `hal/impl/src/machine.vasm`; `test_vectors` e `test_banco`;
+`m_attivita`, `m_banco`, `m_attivazione_v`; gli esempi di `standalone/` (8) e
+`linked/multi/saxpy.vasm`; e cinque test di `tests/` (`test_vcvt`,
+`test_fdirty`, `test_adc_pp`, `test_guasto`, `test_indirizzi`).
+`altimetro/` non usa istruzioni vettoriali: chiama `dsp/`.
 
 ```
 fase A   1 sessione    il ramo che compila e passa ctest: il vettoriale fuori
                        dalla build (tranne l'HAL); i test misti caso per caso;
-                       il simulatore com'e'
+                       il simulatore com'e'. PRECISATA in §3.121: meno di una
+                       sessione, escono solo dsp/ e altimetro/
 fase B   1-2 sessioni  il kernel scalare davvero: l'HAL senza VDIRTY, banco e
                        frame da 2192; una CPU senza unita' vettoriale nel
                        simulatore (un'istruzione vettoriale e' una trap); il
@@ -4467,8 +4555,11 @@ nel repo niente dettagli del prodotto del lavoro.
   §3.118 lo cancellava).
 - **Cosa c'è già in vcpu_sim:** il distributore degli interrupt (INTD,
   `test_intd0`/`test_intd1`), il ping-pong dell'ADC in hardware (§3.102), la
-  RAM condivisa col seqlock di MSG. Mancano una mailbox hardware vera e la
-  direzione dalla CPU vettoriale alla scalare, che oggi è solo abbozzata.
+  RAM condivisa col seqlock di MSG. ~~Mancano una mailbox hardware vera e la
+  direzione dalla CPU vettoriale alla scalare, che oggi è solo abbozzata.~~
+  **Corretto in §3.121: sbagliato, scritto senza guardare il codice.** La
+  mailbox hardware c'è dal 29/09 (§3.79, `devices.h:524`): una FIFO di parole
+  per CPU con il suo interrupt, nei due sensi. E c'è lo spinlock hardware.
 - **La Pico serve anche a questo:** l'RP2350 ha FIFO hardware fra i due
   core, nei due sensi, con interrupt, e dei *doorbell* (a memoria, da
   verificare nel datasheet). Il lato scalare dei meccanismi (driver,

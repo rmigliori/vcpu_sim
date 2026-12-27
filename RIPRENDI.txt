@@ -1,14 +1,14 @@
 LA FRASE PER RIPRENDERE (dopo il 27/12/2026, sera):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.120 e §3.119. Il ramo scalare,
-  fase A, se Roberto conferma l'ordine.
+  Leggi docs/stato-lavori.md, §0 e poi §3.121, §3.120 e §3.119. Il ramo
+  scalare, fase A, se Roberto conferma l'ordine.
 
 IL PROSSIMO PASSO, esattamente:
 
   Chiedere a Roberto se l'ordine consigliato va bene (non e' ancora
-  confermato): il ramo scalare, fase A (§3.120: il vettoriale fuori dalla
-  build, i test misti caso per caso, ctest verde), poi la fase B; il punto
-  e resta su master. Prima di toccare qualcosa Claude propone il nome del
+  confermato): il ramo scalare, fase A (§3.121: escono solo dsp/ e
+  altimetro/ e le due misure che li usano, ctest verde), poi la fase B; il
+  punto e resta su master. Prima di toccare qualcosa Claude propone il nome del
   ramo e l'elenco di cosa esce, e aspetta.
   Un passo alla volta, una strada consigliata.
 
@@ -39,7 +39,10 @@ Lo stato (27/12/2026):
   (niente double), 16 (le promozioni come il C), 18 (debiti per l'altimetro
   in VC).
 - §3.113: l'architettura scalare/vettoriale separata era RIMANDATA alla
-  Pico; §3.119 la precisa (l'architettura dell'utente, due rami). vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
+  Pico; §3.119 la precisa (l'architettura dell'utente, due rami).
+- §3.121: docs/interfaccia-cpu-soc.md, il contratto fra CPU e SoC com'e'
+  oggi. Il SoC c'e' gia' nello stesso processo (machine.c); separarlo in
+  un processo e' rimandato a quando serve GHDL. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
   repo niente dettagli di quel prodotto.
 - IL BANCO DELLA PICO, DECISO (27/12): la Pi 1 Model B+, niente acquisti;
   Roberto ora lavora da un laptop. Gia' pronti: ssh (utente hostpi),
@@ -48,8 +51,8 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 0d4581d; manca il
-  commit di questo diario (§3.120). GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 1ac4b8c (§3.120);
+  §3.121 e docs/interfaccia-cpu-soc.md non ancora committati. GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad
