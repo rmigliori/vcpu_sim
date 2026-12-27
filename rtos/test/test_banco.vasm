@@ -21,7 +21,10 @@
 ;   H   un task ordinario al livello 1, titolare di wH. Sporca anche lui tutto,
 ;       ma nel banco 0: e' il caso che costringe a materializzare
 ;
-; --- I SETTE NUMERI, tutti DERIVABILI: nessuno dipende dai cicli ---
+;   Il passo 4 di oggi e' un altro: uno sforamento con i FLOAT di T sporchi
+; (27/12/2026, §3.124), per il mutante R6 in fondo al file.
+;
+; --- GLI OTTO NUMERI, tutti DERIVABILI: nessuno dipende dai cicli ---
 ;   -1  passo 1: alla prima sveglia il frame dell'idle e' CTX_BANCO. La via
 ;       veloce e' stata presa davvero
 ;    1  passo 2, lo SFORAMENTO: la trap arriva mentre T gira, gia' nel banco
@@ -30,11 +33,13 @@
 ;    1  passo 3: H ha girato una volta
 ;    4  ...e quando gira, il frame dell'idle e' stato MATERIALIZZATO: PSW_FDIRTY,
 ;       cioe' un frame canonico col blocco float, allo stesso indirizzo
+;    1  passo 4, lo sforamento COI FLOAT: il frame di T ha il blocco float e il
+;       banco alternativo, e T ritrova r2..r5, r9, f0 e f15
 ;    1  l'idle ritrova r2..r13 e r15
 ;    1  ...e i sedici float
 ;
-; --- ROSSO, quattro volte (tre dal 27/12): le mutazioni e le uscite sono in
-;     fondo al file ---
+; --- ROSSO, cinque mutazioni (quattro vive dal 27/12): le mutazioni e le
+;     uscite sono in fondo al file ---
 ;
 ; --- IL CANE DA GUARDIA, come in test_wait ---
 ; Il canale 1, sui millisecondi, a +20 ms: se qualcuno dorme per sempre stampa
@@ -60,6 +65,7 @@ r_flag1:    .word 0
 r_integro:  .word 0
 r_persa:    .word 0
 r_flagH:    .word 0
+r_integro4: .word 0
 
   .supertask tcbT
 tcbI:       .res TCB
@@ -247,9 +253,65 @@ p2_esito:
   call sveglia             ; qui gira H, poi l'idle, poi la sveglia di T
   call sporca
 
-  ; --- fine: l'idle verifica. T aspetta per sempre ---
+  ; --- passo 4: lo SFORAMENTO COI FLOAT (27/12/2026, §3.124) -----------------
+  ; Come il passo 2, ma T ha i float sporchi: il suo frame e' quello canonico
+  ; col blocco float, e la sua psw ha il banco alternativo. ctx_restore deve
+  ; leggerla 64 byte piu' in la' che in un frame senza float, e solo un frame
+  ; cosi' lo verifica: in tutti gli altri frame coi float del test il banco e'
+  ; lo 0, e leggere un float al posto della psw dava per caso lo 0 (R6).
   li r1, passo
   li r2, 4
+  sw r2, 0(r1)
+  li r1, PSW_IE_BANK
+  mtpsw r1                 ; i bit sporchi giu': li rialza fli, qui sotto
+  fli f0, 0.25
+  fli f15, 15.25
+  li r2, 222
+  li r3, 333
+  li r4, 444
+  li r5, 555
+  li r9, 999
+  li r6, CLOCK_CYCLES
+  lw r7, 0(r6)
+  addi r7, r7, -1
+  li r6, CMP0
+  sw r7, 0(r6)
+  li r6, CMP_CTRL
+  li r7, CMP_ARM0_CYC
+  li r8, CMP_ARM1
+  or r7, r7, r8
+  sw r7, 0(r6)             ; la trap scatta QUI
+  li r6, 0
+  li r7, 222
+  bne r2, r7, p4_esito
+  li r7, 333
+  bne r3, r7, p4_esito
+  li r7, 444
+  bne r4, r7, p4_esito
+  li r7, 555
+  bne r5, r7, p4_esito
+  li r7, 999
+  bne r9, r7, p4_esito
+  li r10, buf              ; i float, letti come bit
+  fsw f0, 0(r10)
+  fsw f15, 4(r10)
+  li r11, attesi4
+  lw r7, 0(r10)
+  lw r8, 0(r11)
+  bne r7, r8, p4_esito
+  lw r7, 4(r10)
+  lw r8, 4(r11)
+  bne r7, r8, p4_esito
+  li r6, 1
+p4_esito:
+  li r1, r_integro4
+  sw r6, 0(r1)
+  li r1, wT
+  call wait                ; subito, come al passo 2: se no, il cane
+
+  ; --- fine: l'idle verifica. T aspetta per sempre ---
+  li r1, passo
+  li r2, 5
   sw r2, 0(r1)
   li r1, fine
   li r2, 1
@@ -455,6 +517,9 @@ ver_f_ok:
   li r1, r_flagH
   lw r5, 0(r1)
   dumps r5
+  li r1, r_integro4
+  lw r5, 0(r1)
+  dumps r5
   dumps r15                ; gli interi
   dumps r9                 ; i float
   halt
@@ -486,12 +551,14 @@ isr_guardia:
   .data
 attesi: .float 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5
         .float 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5
+attesi4: .float 0.25, 15.25        ; f0 e f15 di T al passo 4
 
 ; ==========================================================================
 ;  ROSSO, quattro mutazioni di lib_hal_banco (08/10/2026), con l'uscita
 ;  prevista PRIMA di lanciarle. Le uscite sono quelle di allora, coi nove
 ;  numeri; dal 27/12/2026 i numeri sono sette (via il flag del passo 4 e v0),
-;  e R1 e R2 sono stati rifatti: vedi §3.123.
+;  e R1 e R2 sono stati rifatti: vedi §3.123. Poi otto, col passo 4 nuovo
+;  (§3.124): R1 da' "4 1 1 1 4 1 1 1", R2 il crash di sempre.
 ;
 ;  R1  irq_arm_banco registra la causa 0: la via veloce non combacia mai, ogni
 ;      sveglia passa per teb_torna e per la via canonica
@@ -512,6 +579,16 @@ attesi: .float 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5
 ;                              dell'idle e' perso. RITIRATO il 27/12/2026
 ;                              (§3.123): il controllo e il passo 4 non ci
 ;                              sono piu'
+;
+;  R6  ctx_restore, CONFIG banco: la psw di un frame coi float letta senza il
+;      +64 del blocco float, cioe' dentro i float (27/12/2026, §3.124)
+;        -1 1 1 1 4 0 1 1      previsto 0 al passo 4, ed e' uscito: il frame
+;                              di T ha il banco alternativo, ma f13 letto come
+;                              psw dice banco 0. T e' ripreso nel banco 0, e
+;                              nel suo ritrova i registri dell'ISR.
+;      ERA VERDE fino al passo 4 nuovo, anche con l'HAL di prima di §3.123:
+;      tutti gli altri frame coi float del test sono del banco 0, e il bit del
+;      banco dei loro float (99.0, k + 0.5) e' 0 per caso
 ;
 ;  E R3 E' STATO VERDE DUE VOLTE prima di diventare rosso: allo sforamento T
 ;  aveva VDIRTY alto, e il controllo dei vettori copriva quello del banco. Il

@@ -589,10 +589,12 @@ vasm_check(wait MODE DUMPS PROGRAM test_wait
 #  La via veloce del super task, e i casi in cui non si puo' prendere: lo
 #  SFORAMENTO (la trap arriva col super task gia' nel banco alternativo), la
 #  MATERIALIZZAZIONE (un task del banco 0 deve girare prima che l'idle
-#  riparta). Sette numeri, tutti derivabili: i flag del frame dell'idle (-1 via
-#  veloce, 4 materializzato) e l'idle che ritrova interi e float. Le mutazioni
-#  viste rosse sono in fondo al sorgente. Fino al 27/12/2026 (§3.123) c'era
-#  anche l'idle coi VETTORI vivi: nove numeri, col 6 e v0.
+#  riparta), lo sforamento COI FLOAT (il frame di T ha il blocco float e il
+#  banco alternativo, §3.124). Otto numeri, tutti derivabili: i flag del frame
+#  dell'idle (-1 via veloce, 4 materializzato) e l'idle che ritrova interi e
+#  float. Le mutazioni viste rosse sono in fondo al sorgente. Fino al
+#  27/12/2026 (§3.123) c'era anche l'idle coi VETTORI vivi: nove numeri, col 6
+#  e v0.
 #
 #  CONFIG banco: lib_hal diventa lib_hal_banco, il resto della chiusura no.
 # ---------------------------------------------------------------------------
@@ -602,4 +604,4 @@ vasm_object(t_banco SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/test_banco.vasm
 vasm_program(test_banco OBJECTS t_banco LINK lib_wait lib_kernel CONFIG banco)
 
 vasm_check(banco MODE DUMPS PROGRAM test_banco
-           EXPECT "-1 1 1 1 4 1 1")
+           EXPECT "-1 1 1 1 4 1 1 1")
