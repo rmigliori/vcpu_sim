@@ -1,6 +1,11 @@
 // ---------------------------------------------------------------------------
 //  backend.c — la fase 4 di vc: dall'IR al .vasm (27/12/2026, §3.126; i salti
-//  e le locali §3.127).
+//  e le locali §3.127; sint32 §3.128).
+//
+//  Nei registri a 64 bit un uint32 sta esteso con zeri e un sint32 esteso col
+//  segno: zext32 e sext32 sono due shift (slli 32, poi srli o srai 32), e i
+//  confronti a 64 bit danno quelli a 32 -- sltu e i salti senza segno per
+//  uint32, slt e quelli col segno per sint32.
 //
 //  Il SOLO file di vc che conosce la macchina. La convenzione di chiamata
 //  (docs/proposta-vc.md, sezione 8):
@@ -115,8 +120,8 @@ static void emit_sub(Gen* g, int rd, Val a, Val b)
     fprintf(g->out, "  sub r%d, r%d, r%d\n", rd, reg_of(g, a), reg_of(g, b));
 }
 
-// rd = (ra cmp rb), 0 o 1. La macchina ha sltu; gli altri si fanno da li':
-// ugt scambia gli operandi, uge e ule sono 1 - il contrario, ne e' 0 < a-b.
+// rd = (ra cmp rb), 0 o 1. La macchina ha slt e sltu; gli altri si fanno da
+// li': gt scambia gli operandi, ge e le sono 1 - il contrario, ne e' 0 < a-b.
 static void emit_set(Gen* g, int rd, Cmp cmp, int ra, int rb)
 {
   FILE* out = g->out;
@@ -126,6 +131,10 @@ static void emit_set(Gen* g, int rd, Cmp cmp, int ra, int rb)
     case CMP_UGT: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, rb, ra); return;
     case CMP_UGE: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, ra, rb); break;
     case CMP_ULE: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, rb, ra); break;
+    case CMP_SLT: fprintf(out, "  slt r%d, r%d, r%d\n", rd, ra, rb); return;
+    case CMP_SGT: fprintf(out, "  slt r%d, r%d, r%d\n", rd, rb, ra); return;
+    case CMP_SGE: fprintf(out, "  slt r%d, r%d, r%d\n", rd, ra, rb); break;
+    case CMP_SLE: fprintf(out, "  slt r%d, r%d, r%d\n", rd, rb, ra); break;
     case CMP_NE:
     case CMP_EQ:
       fprintf(out, "  sub r%d, r%d, r%d\n", rd, ra, rb);
@@ -146,7 +155,11 @@ static const char* branch_mn(Cmp cmp)
     case CMP_ULT: return "bltu";
     case CMP_ULE: return "bleu";
     case CMP_UGT: return "bgtu";
-    default:      return "bgeu";
+    case CMP_UGE: return "bgeu";
+    case CMP_SLT: return "blt";
+    case CMP_SLE: return "ble";
+    case CMP_SGT: return "bgt";
+    default:      return "bge";
   }
 }
 
@@ -232,9 +245,20 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
         emit_sub(&g, rd, o->a, o->b);
         break;
       case IR_ZEXT32:
-        // i due shift della regola 16 (§3.118)
-        fprintf(out, "  slli r%d, r%d, 32\n", rd, ra);
-        fprintf(out, "  srli r%d, r%d, 32\n", rd, rd);
+      case IR_SEXT32:
+        // i due shift della regola 16 (§3.118). Una costante, (sint32)5u, si
+        // converte qui: il registro la riceve gia' estesa.
+        if (o->a.kind == VA_CONST)
+        {
+          uint64_t v = o->a.value & 0xFFFFFFFFu;
+          if (o->op == IR_SEXT32 && (v & 0x80000000u)) v |= 0xFFFFFFFF00000000u;
+          fprintf(out, "  li r%d, %lld\n", rd, (long long)v);
+        }
+        else
+        {
+          fprintf(out, "  slli r%d, r%d, 32\n", rd, ra);
+          fprintf(out, "  %s r%d, r%d, 32\n", o->op == IR_ZEXT32 ? "srli" : "srai", rd, rd);
+        }
         break;
       case IR_SET:
         emit_set(&g, rd, o->cmp, ra, rb);

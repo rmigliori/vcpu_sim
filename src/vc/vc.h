@@ -21,9 +21,10 @@
 //  Il primo passo (§3.126): funzioni foglia, parametri uint32, return,
 //  costanti col suffisso u, + e -. Il secondo (§3.127): il corpo di una
 //  funzione -- le locali, l'assegnamento, if/else, while, il return
-//  anticipato, i confronti, && || ! e boolean. Le funzioni restano foglie, e
-//  l'intero resta uint32. Tutto il resto e' un errore con file e riga, mai un
-//  silenzio.
+//  anticipato, i confronti, && || ! e boolean. Il terzo (§3.128): sint32, le
+//  costanti con segno, il meno, (uint32) e (sint32), i confronti con segno.
+//  Le funzioni restano foglie. Tutto il resto e' un errore con file e riga,
+//  mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -79,27 +80,30 @@ int vc_lex(const char* src, TokList* out);
 typedef enum
 {
   TY_UINT32,
+  TY_SINT32,
   TY_BOOL
 } Type;
 
 typedef enum
 {
   EX_VAR,
-  EX_CONST,                 // un numero (uint32), o TRUE e FALSE (boolean)
+  EX_CONST,                 // un numero (1 sint32, 1u uint32), TRUE, FALSE
   EX_ADD, EX_SUB,
   EX_EQ, EX_NE, EX_LT, EX_LE, EX_GT, EX_GE,
-  EX_AND, EX_OR, EX_NOT
+  EX_AND, EX_OR, EX_NOT,
+  EX_NEG,                   // -l
+  EX_CAST                   // (type)l
 } ExprKind;
 
 typedef struct Expr
 {
   ExprKind     kind;
   int          line;
-  Type         type;        // EX_CONST: dal parser; il resto: da types.c
+  Type         type;        // EX_CONST, EX_CAST: dal parser; il resto: da types.c
   int          var;         // EX_VAR: l'indice in Func.vars
   uint64_t     value;       // EX_CONST
   struct Expr* l;
-  struct Expr* r;           // EX_NOT: solo l
+  struct Expr* r;           // EX_NOT, EX_NEG, EX_CAST: solo l
 } Expr;
 
 typedef enum
@@ -182,10 +186,12 @@ typedef struct
   uint64_t value;           // VA_CONST
 } Val;
 
-// I confronti dell'IR dicono il segno: oggi c'e' solo uint32, quindi senza.
+// I confronti dell'IR dicono il segno: e' una regola del C, non della CPU.
 typedef enum
 {
-  CMP_EQ, CMP_NE, CMP_ULT, CMP_ULE, CMP_UGT, CMP_UGE
+  CMP_EQ, CMP_NE,
+  CMP_ULT, CMP_ULE, CMP_UGT, CMP_UGE,
+  CMP_SLT, CMP_SLE, CMP_SGT, CMP_SGE
 } Cmp;
 
 typedef enum
@@ -193,6 +199,7 @@ typedef enum
   IR_ADD,                   // d = a + b, su tutto il registro
   IR_SUB,                   // d = a - b
   IR_ZEXT32,                // d = a riportato a 32 bit, senza segno
+  IR_SEXT32,                // d = a riportato a 32 bit, col segno
   IR_SET,                   // d = (a cmp b), 0 o 1
   IR_MOV,                   // d = a
   IR_LABEL,                 // Llabel:

@@ -1,0 +1,72 @@
+; tests/test_vc_segno.vasm — SINT32 (27/12/2026, §3.128).
+;
+; Il chiamante, in assembly, di tests/vc/segno.c compilato da vc: il terzo
+; passo di vc. Un sint32 sta nel registro esteso col segno (li r1, -5), un
+; uint32 esteso con zeri: e' il patto con chi chiama, e vale anche per il
+; valore restituito.
+;
+; --- I NUMERI (e i mutanti, calcolati con Python prima del codice) ---
+;   -1            paga(0). sext32 con srli invece di srai, o zext32 al
+;                 posto di sext32: 4294967295
+;   2147483647    paga(-2147483648): il giro modulo 2^32, come gcc -fwrapv
+;   1             in_attesa(-1). Coi confronti senza segno: 0
+;   0             in_attesa(0)
+;   3             massimo(-5, 3). Coi confronti senza segno: -5
+;   -5            opposto(5)
+;   -2147483648   opposto(-2147483648): INT32_MIN e' il suo opposto. Il meno
+;                 senza sext32: 2147483648
+;   4294967295    come_uint(-1). (uint32) senza zext32: -1
+;   -1            come_sint(0xFFFFFFFF). (sint32) senza sext32: 4294967295
+
+  .data
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+  .extern paga
+  .extern in_attesa
+  .extern massimo
+  .extern opposto
+  .extern come_uint
+  .extern come_sint
+main:
+  li r14, stack_top
+
+  li r1, 0
+  call paga
+  dumps r1                       ; -1
+
+  li r1, -2147483648
+  call paga
+  dumps r1                       ; 2147483647
+
+  li r1, -1
+  call in_attesa
+  dumps r1                       ; 1
+
+  li r1, 0
+  call in_attesa
+  dumps r1                       ; 0
+
+  li r1, -5
+  li r2, 3
+  call massimo
+  dumps r1                       ; 3
+
+  li r1, 5
+  call opposto
+  dumps r1                       ; -5
+
+  li r1, -2147483648
+  call opposto
+  dumps r1                       ; -2147483648
+
+  li r1, -1
+  call come_uint
+  dumps r1                       ; 4294967295
+
+  li r1, 0xFFFFFFFF
+  call come_sint
+  dumps r1                       ; -1
+  halt

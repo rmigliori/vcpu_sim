@@ -745,6 +745,16 @@ vasm_object(t_vc_controllo_main
 vasm_program(test_vc_controllo OBJECTS t_vc_controllo_main t_vc_controllo)
 vasm_check(vc_controllo MODE DUMPS EXPECT "21 7 1 0 1 4 10"
            PROGRAM test_vc_controllo)
+# vc_segno — SINT32 (27/12/2026, §3.128). Il terzo passo di vc: le costanti
+# con segno, il meno, (uint32) e (sint32), i confronti con segno. I numeri, e
+# quelli dei mutanti calcolati prima del codice, sono nel chiamante.
+vc_object(t_vc_segno SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/segno.c)
+vasm_object(t_vc_segno_main
+            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_segno.vasm)
+vasm_program(test_vc_segno OBJECTS t_vc_segno_main t_vc_segno)
+vasm_check(vc_segno MODE DUMPS
+           EXPECT "-1 2147483647 1 0 3 -5 -2147483648 4294967295 -1"
+           PROGRAM test_vc_segno)
 # vc --check si ferma dopo i tipi: niente da dire, niente scritto.
 add_test(NAME vc_check
          COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
@@ -753,8 +763,9 @@ set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
 
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
-# quattro decise il 27/12 (§3.127) e il return mancante. cond_intera passa
-# anche da --check, che deve fermarsi sugli stessi errori.
+# quattro decise il 27/12 (§3.127) e il return mancante; dal terzo le quattro
+# di sint32 (§3.128). cond_intera passa anche da --check, che deve fermarsi
+# sugli stessi errori.
 set(_vc_err_int "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32")
 set(_vc_err_cond_intera "cond_intera[.]c:4: la condizione di 'if' non e' boolean: si confronta, per esempio n != 0u")
 set(_vc_err_boolean_intero "boolean_intero[.]c:4: 'ok' e' boolean: ci vanno solo confronti, && [|][|] !, TRUE e FALSE")
@@ -764,9 +775,16 @@ set(_vc_err_nome_nascosto "nome_nascosto[.]c:6: 'x' nasconde la locale della rig
 set(_vc_err_if_senza_graffe "if_senza_graffe[.]c:5: dopo 'if [(][.][.][.][)]' ci vuole '{': le graffe sono obbligatorie")
 set(_vc_err_assegnamento_espressione "assegnamento_espressione[.]c:6: '=': l'assegnamento e' un'istruzione, non un'espressione")
 set(_vc_err_senza_return "senza_return[.]c:7: 'f' puo' arrivare in fondo senza return")
+set(_vc_err_mescola_confronto "mescola_confronto[.]c:5: '<' fra un sint32 e un uint32: si converte con [(]uint32[)] o [(]sint32[)]")
+set(_vc_err_mescola_valore "mescola_valore[.]c:5: 'u' e' uint32 e il valore e' sint32: la costante si scrive 0u")
+set(_vc_err_meno_uint "meno_uint[.]c:4: '-' su un uint32: non e' VC [(]MISRA 10.1[)]")
+set(_vc_err_costante_grande "costante_grande[.]c:4: '0x80000000' non sta in sint32: si scrive 0x80000000u")
+set(_vc_err_cast_boolean "cast_boolean[.]c:5: '[(]uint32[)]' su un boolean: un boolean non diventa un numero")
 foreach(caso int cond_intera boolean_intero boolean_aritmetica
              locale_senza_valore nome_nascosto if_senza_graffe
-             assegnamento_espressione senza_return)
+             assegnamento_espressione senza_return
+             mescola_confronto mescola_valore meno_uint costante_grande
+             cast_boolean)
   add_test(NAME vc_errore_${caso}
            COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/${caso}.c

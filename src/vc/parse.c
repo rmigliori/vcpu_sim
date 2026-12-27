@@ -7,7 +7,7 @@
 //      unita'     := funzione* EOF
 //      funzione   := tipo NOME '(' parametri ')' blocco
 //      parametri  := 'void' | tipo NOME (',' tipo NOME)*          al massimo 4
-//      tipo       := 'uint32' | 'boolean'
+//      tipo       := 'uint32' | 'sint32' | 'boolean'
 //      blocco     := '{' istruzione* '}'
 //      istruzione := tipo NOME '=' espr ';'                        la locale
 //                  | NOME '=' espr ';'
@@ -20,8 +20,11 @@
 //      uguale     := relaz (('==' | '!=') relaz)*
 //      relaz      := somma (('<' | '<=' | '>' | '>=') somma)*
 //      somma      := unario (('+' | '-') unario)*
-//      unario     := '!' unario | primario
+//      unario     := '!' unario | '-' unario | '(' tipo ')' unario | primario
 //      primario   := NOME | COSTANTE | 'TRUE' | 'FALSE' | '(' espr ')'
+//
+//  Una COSTANTE senza suffisso e' sint32 e deve starci; con u e' uint32
+//  (deciso il 27/12, §3.128: e' il C con int a 32 bit, e MISRA 7.2).
 //
 //  La precedenza e' quella del C. I tipi li controlla types.c: qui a < b < c
 //  si legge, e la' si rifiuta.
@@ -55,7 +58,7 @@ static const char* g_c_types[] = {
 
 // I tipi di VC che vc non ha ancora.
 static const char* g_vc_types_later[] = {
-  "uint8", "uint16", "uint64", "sint8", "sint16", "sint32", "sint64",
+  "uint8", "uint16", "uint64", "sint8", "sint16", "sint64",
   "float32", "char", "void", "float", NULL
 };
 
@@ -71,7 +74,7 @@ static const char* g_keywords[] = {
   "int", "long", "register", "restrict", "return", "short", "signed",
   "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned",
   "void", "volatile", "while", "_Bool", "_Noreturn", "_Static_assert",
-  "uint32", "boolean", "TRUE", "FALSE", NULL
+  "uint32", "sint32", "boolean", "TRUE", "FALSE", NULL
 };
 
 static int in_list(const char* s, const char** list)
@@ -144,7 +147,7 @@ static int expr_end(Parser* p, const char* term)
 static int is_type_name(const Tok* t)
 {
   return t->kind == TK_IDENT &&
-         (is_ident(t, "uint32") || is_ident(t, "boolean") ||
+         (is_ident(t, "uint32") || is_ident(t, "sint32") || is_ident(t, "boolean") ||
           in_list(t->text, g_c_types) || in_list(t->text, g_vc_types_later));
 }
 
@@ -152,6 +155,7 @@ static int parse_type(Parser* p, Type* out)
 {
   const Tok* t = next(p);
   if (is_ident(t, "uint32"))  { *out = TY_UINT32; return 0; }
+  if (is_ident(t, "sint32"))  { *out = TY_SINT32; return 0; }
   if (is_ident(t, "boolean")) { *out = TY_BOOL;   return 0; }
   if (t->kind == TK_IDENT && in_list(t->text, g_c_types))
     return vc_fail(t->line, "'%s' non e' un tipo di VC: si scrive uint32 o sint32", t->text);
@@ -266,21 +270,21 @@ static Expr* parse_primary(Parser* p)
   }
   if (t->kind == TK_NUM)
   {
-    // Senza u la costante e' un int del C (docs/proposta-vc.md, 4.3 b).
-    if (!t->has_u)
-    {
-      vc_fail(t->line, "'%s': in VC una costante intera ha il suffisso u (%su)",
-              t->text, t->text);
-      return NULL;
-    }
-    if (t->value > 0xFFFFFFFFu)
+    // Senza u la costante e' un int del C, cioe' un sint32; con u un uint32.
+    // -1 e' il meno applicato a 1: una costante non e' mai negativa.
+    if (t->has_u && t->value > 0xFFFFFFFFu)
     {
       vc_fail(t->line, "'%s' non sta in 32 bit", t->text);
       return NULL;
     }
+    if (!t->has_u && t->value > 0x7FFFFFFFu)
+    {
+      vc_fail(t->line, "'%s' non sta in sint32: si scrive %su", t->text, t->text);
+      return NULL;
+    }
     Expr* e = new_expr(p, EX_CONST, t->line);
     if (!e) return NULL;
-    e->type  = TY_UINT32;
+    e->type  = t->has_u ? TY_UINT32 : TY_SINT32;
     e->value = t->value;
     return e;
   }
@@ -297,15 +301,29 @@ static Expr* parse_primary(Parser* p)
   return NULL;
 }
 
+// ! e - si applicano a un unario, come la conversione (C11 6.5.3, 6.5.4).
 static Expr* parse_unary(Parser* p)
 {
   const Tok* t = peek(p);
-  if (!is_punct(t, "!")) return parse_primary(p);
-  next(p);
+  Type to = TY_UINT32;
+  ExprKind kind;
+  if (is_punct(t, "!"))      kind = EX_NOT;
+  else if (is_punct(t, "-")) kind = EX_NEG;
+  else if (is_punct(t, "(") && is_type_name(peek2(p)))
+  {
+    kind = EX_CAST;
+    next(p);
+    if (parse_type(p, &to) || expect(p, ")")) return NULL;
+  }
+  else
+    return parse_primary(p);
+  if (kind != EX_CAST) next(p);
   Expr* l = parse_unary(p);
   if (!l) return NULL;
-  Expr* e = new_expr(p, EX_NOT, t->line);
-  if (e) e->l = l;
+  Expr* e = new_expr(p, kind, t->line);
+  if (!e) return NULL;
+  e->l = l;
+  if (kind == EX_CAST) e->type = to;
   return e;
 }
 

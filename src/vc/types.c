@@ -1,14 +1,21 @@
 // ---------------------------------------------------------------------------
-//  types.c — la fase 2 di vc: i tipi (27/12/2026, §3.127). vc --check si
-//  ferma qui.
+//  types.c — la fase 2 di vc: i tipi (27/12/2026, §3.127; sint32 §3.128).
+//  vc --check si ferma qui.
 //
-//  Le regole della sezione 3 di docs/proposta-vc.md che il secondo passo
-//  tocca, gia' decise:
+//  Le regole della sezione 3 di docs/proposta-vc.md, gia' decise:
 //
 //    la condizione di if e while e' boolean        if (n) e' rifiutato
 //    in un boolean vanno solo confronti, && || !, TRUE e FALSE
 //                                                  boolean ok = 5u e' rifiutato
 //    niente aritmetica sui boolean                 ok + 1u e' rifiutato
+//
+//  Quelle di sint32, decise il 27/12 (§3.128). Il C converte in silenzio un
+//  int in unsigned quando li si mescola (-1 < 1u e' falso): VC no.
+//
+//    i due operandi di + - e dei confronti hanno lo stesso tipo   MISRA 10.4
+//    un valore va in una variabile (o in un return) del suo tipo  MISRA 10.3
+//    si converte con (uint32) e (sint32), e solo fra loro due
+//    il meno solo su sint32                                        MISRA 10.1
 //
 //  E una del C (6.9.1, 6.8.6.4): una funzione che restituisce un valore non
 //  arriva in fondo senza return. Il controllo e' prudente: conta solo un
@@ -32,13 +39,25 @@ static const char* op_name(ExprKind k)
     case EX_AND: return "&&";
     case EX_OR:  return "||";
     case EX_NOT: return "!";
+    case EX_NEG: return "-";
     default:     return "?";
   }
 }
 
 static const char* type_name(Type t)
 {
-  return t == TY_BOOL ? "boolean" : "uint32";
+  switch (t)
+  {
+    case TY_UINT32: return "uint32";
+    case TY_SINT32: return "sint32";
+    default:        return "boolean";
+  }
+}
+
+// Lo zero di un tipo intero, come si scrive: 0u o 0.
+static const char* zero_of(Type t)
+{
+  return t == TY_SINT32 ? "0" : "0u";
 }
 
 // Il nome da mettere nell'esempio di un messaggio: la variabile, se e' una.
@@ -59,9 +78,25 @@ static int check_expr(const Func* f, Expr* e)
     case EX_NOT:
       if (check_expr(f, e->l)) return -1;
       if (e->l->type != TY_BOOL)
-        return vc_fail(e->line, "'!' vuole un boolean: si confronta, per esempio %s == 0u",
-                       example(f, e->l));
+        return vc_fail(e->line, "'!' vuole un boolean: si confronta, per esempio %s == %s",
+                       example(f, e->l), zero_of(e->l->type));
       e->type = TY_BOOL;
+      return 0;
+    case EX_NEG:
+      if (check_expr(f, e->l)) return -1;
+      if (e->l->type == TY_BOOL)
+        return vc_fail(e->line, "'-' su un boolean: non e' VC");
+      if (e->l->type == TY_UINT32)
+        return vc_fail(e->line, "'-' su un uint32: non e' VC (MISRA 10.1)");
+      e->type = TY_SINT32;
+      return 0;
+    case EX_CAST:                           // e->type e' la destinazione
+      if (check_expr(f, e->l)) return -1;
+      if (e->l->type == TY_BOOL)
+        return vc_fail(e->line, "'(%s)' su un boolean: un boolean non diventa un numero",
+                       type_name(e->type));
+      if (e->type == TY_BOOL)
+        return vc_fail(e->line, "'(boolean)': si converte solo fra uint32 e sint32");
       return 0;
     default:
       break;
@@ -74,9 +109,15 @@ static int check_expr(const Func* f, Expr* e)
     case EX_LT: case EX_LE: case EX_GT: case EX_GE:
       if (a == TY_BOOL || b == TY_BOOL)
         return vc_fail(e->line, "'%s' su un boolean: non e' VC", op_name(e->kind));
-      e->type = (e->kind == EX_ADD || e->kind == EX_SUB) ? TY_UINT32 : TY_BOOL;
+      if (a != b)
+        return vc_fail(e->line, "'%s' fra un %s e un %s: si converte con (uint32) o (sint32)",
+                       op_name(e->kind), type_name(a), type_name(b));
+      e->type = (e->kind == EX_ADD || e->kind == EX_SUB) ? a : TY_BOOL;
       return 0;
     case EX_EQ: case EX_NE:
+      if (a != b && a != TY_BOOL && b != TY_BOOL)
+        return vc_fail(e->line, "'%s' fra un %s e un %s: si converte con (uint32) o (sint32)",
+                       op_name(e->kind), type_name(a), type_name(b));
       if (a != b)
         return vc_fail(e->line, "'%s' fra un %s e un %s", op_name(e->kind),
                        type_name(a), type_name(b));
@@ -84,8 +125,11 @@ static int check_expr(const Func* f, Expr* e)
       return 0;
     case EX_AND: case EX_OR:
       if (a != TY_BOOL || b != TY_BOOL)
-        return vc_fail(e->line, "'%s' vuole due boolean: si confronta, per esempio %s != 0u",
-                       op_name(e->kind), example(f, a != TY_BOOL ? e->l : e->r));
+      {
+        const Expr* x = a != TY_BOOL ? e->l : e->r;
+        return vc_fail(e->line, "'%s' vuole due boolean: si confronta, per esempio %s != %s",
+                       op_name(e->kind), example(f, x), zero_of(x->type));
+      }
       e->type = TY_BOOL;
       return 0;
     default:
@@ -103,16 +147,25 @@ static int check_value(const Func* f, Expr* e, Type want, const char* who,
   if (want == TY_BOOL)
     return vc_fail(line, "'%s' %s boolean: ci vanno solo confronti, && || !, TRUE e FALSE",
                    who, verb);
-  return vc_fail(line, "'%s' %s %s: un boolean non diventa un numero", who, verb,
-                 type_name(want));
+  if (e->type == TY_BOOL)
+    return vc_fail(line, "'%s' %s %s: un boolean non diventa un numero", who, verb,
+                   type_name(want));
+  // un uint32 dove serve un sint32, o il contrario. Per una costante che
+  // sta in tutti e due i tipi si dice come si scrive.
+  if (e->kind == EX_CONST && e->value <= 0x7FFFFFFFu)
+    return vc_fail(line, "'%s' %s %s e il valore e' %s: la costante si scrive %llu%s",
+                   who, verb, type_name(want), type_name(e->type),
+                   (unsigned long long)e->value, want == TY_UINT32 ? "u" : "");
+  return vc_fail(line, "'%s' %s %s e il valore e' %s: si converte con (%s)",
+                 who, verb, type_name(want), type_name(e->type), type_name(want));
 }
 
 static int check_cond(const Func* f, Expr* e, const char* what, int line)
 {
   if (check_expr(f, e)) return -1;
   if (e->type != TY_BOOL)
-    return vc_fail(line, "la condizione di '%s' non e' boolean: si confronta, per esempio %s != 0u",
-                   what, example(f, e));
+    return vc_fail(line, "la condizione di '%s' non e' boolean: si confronta, per esempio %s != %s",
+                   what, example(f, e), zero_of(e->type));
   return 0;
 }
 

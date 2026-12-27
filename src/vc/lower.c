@@ -1,17 +1,24 @@
 // ---------------------------------------------------------------------------
 //  lower.c — la fase 3 di vc: dall'albero all'IR (27/12/2026, §3.126; i
-//  salti §3.127).
+//  salti §3.127; sint32 §3.128).
 //
-//  Qui vivono le regole del C, non quelle della macchina. Un conto su uint32
+//  Qui vivono le regole del C, non quelle della macchina. Un conto a 32 bit
 //  si riporta a 32 bit dopo ogni operazione (la regola 16 di §3.118). L'IR
 //  lavora su registri piu' larghi di 32 bit -- la misura e' del backend --
-//  quindi ogni + e ogni - e' seguito da un zext32:
+//  quindi ogni + e ogni - e' seguito da un zext32 (uint32) o da un sext32
+//  (sint32, che trabocca modulo 2^32 come gcc -fwrapv):
 //
-//      a + 1u    ->    t1 = add a, 1
-//                      t2 = zext32 t1
+//      a + 1u    ->    t1 = add a, 1           s - 1    ->    t1 = sub s, 1
+//                      t2 = zext32 t1                         t2 = sext32 t1
 //
-//  Un parametro uint32 arriva gia' riportato a 32 bit: lo garantisce chi
-//  chiama, come qui lo garantisce il valore restituito. Un boolean vale 0 o 1.
+//  Un parametro arriva gia' riportato a 32 bit -- uint32 esteso con zeri,
+//  sint32 col segno: lo garantisce chi chiama, come qui lo garantisce il
+//  valore restituito. Un boolean vale 0 o 1.
+//
+//  -x e' 0 - x, poi sext32. Le conversioni (uint32) e (sint32) non hanno
+//  un'operazione propria: sono un zext32 o un sext32. (sint32) di un uint32
+//  oltre 0x7FFFFFFF da' il valore modulo 2^32, come gcc (deciso il 27/12,
+//  §3.128: il C lo lascia all'implementazione, 6.3.1.3).
 //
 //  LE CONDIZIONI DIVENTANO SALTI. Una condizione di if o while non si calcola
 //  come valore: lower_branch() salta all'etichetta quando la condizione vale
@@ -102,17 +109,19 @@ static int is_compare(ExprKind k)
   return k == EX_EQ || k == EX_NE || k == EX_LT || k == EX_LE || k == EX_GT || k == EX_GE;
 }
 
-// Oggi gli interi sono tutti uint32: i confronti sono senza segno.
-static Cmp cmp_of(ExprKind k)
+// Il confronto di e: col segno se gli operandi sono sint32 (types.c li vuole
+// dello stesso tipo).
+static Cmp cmp_of(const Expr* e)
 {
-  switch (k)
+  int s = e->l->type == TY_SINT32;
+  switch (e->kind)
   {
     case EX_EQ: return CMP_EQ;
     case EX_NE: return CMP_NE;
-    case EX_LT: return CMP_ULT;
-    case EX_LE: return CMP_ULE;
-    case EX_GT: return CMP_UGT;
-    default:    return CMP_UGE;
+    case EX_LT: return s ? CMP_SLT : CMP_ULT;
+    case EX_LE: return s ? CMP_SLE : CMP_ULE;
+    case EX_GT: return s ? CMP_SGT : CMP_UGT;
+    default:    return s ? CMP_SGE : CMP_UGE;
   }
 }
 
@@ -125,11 +134,27 @@ static Cmp negate(Cmp c)
     case CMP_ULT: return CMP_UGE;
     case CMP_UGE: return CMP_ULT;
     case CMP_UGT: return CMP_ULE;
-    default:      return CMP_UGT;
+    case CMP_ULE: return CMP_UGT;
+    case CMP_SLT: return CMP_SGE;
+    case CMP_SGE: return CMP_SLT;
+    case CMP_SGT: return CMP_SLE;
+    default:      return CMP_SGT;
   }
 }
 
 static int lower_branch(Lower* c, const Expr* e, int when, int label);
+
+// Riporta a 32 bit un valore di tipo `type`: zext32 per uint32, sext32 per
+// sint32.
+static int extend(Lower* c, Type type, Val a, int line, Val* out)
+{
+  IrOp* z = emit(c, type == TY_SINT32 ? IR_SEXT32 : IR_ZEXT32, line);
+  if (!z) return -1;
+  z->d = temp(++c->f->ntemps);
+  z->a = a;
+  *out = z->d;
+  return 0;
+}
 
 static int lower_value(Lower* c, const Expr* e, Val* out)
 {
@@ -143,20 +168,32 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       return 0;
     case EX_ADD:
     case EX_SUB:
+    case EX_NEG:
     {
-      Val a = g_none, b = g_none;
-      if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b)) return -1;
+      Val a = konst(0), b = g_none;
+      if (e->kind == EX_NEG)
+      {
+        if (lower_value(c, e->l, &b)) return -1;
+      }
+      else if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b))
+        return -1;
       IrOp* o = emit(c, e->kind == EX_ADD ? IR_ADD : IR_SUB, e->line);
       if (!o) return -1;
       o->d = temp(++c->f->ntemps);
       o->a = a;
       o->b = b;
-      IrOp* z = emit(c, IR_ZEXT32, e->line);
-      if (!z) return -1;
-      z->d = temp(++c->f->ntemps);
-      z->a = o->d;
-      *out = z->d;
-      return 0;
+      return extend(c, e->type, o->d, e->line, out);
+    }
+    case EX_CAST:
+    {
+      Val a = g_none;
+      if (lower_value(c, e->l, &a)) return -1;
+      if (e->type == e->l->type)
+      {
+        *out = a;
+        return 0;
+      }
+      return extend(c, e->type, a, e->line, out);
     }
     case EX_NOT:
     {
@@ -194,7 +231,7 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
   IrOp* o = emit(c, IR_SET, e->line);
   if (!o) return -1;
   o->d   = temp(++c->f->ntemps);
-  o->cmp = cmp_of(e->kind);
+  o->cmp = cmp_of(e);
   o->a   = a;
   o->b   = b;
   *out = o->d;
@@ -248,7 +285,7 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
   if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b)) return -1;
   IrOp* o = emit(c, IR_BR, e->line);
   if (!o) return -1;
-  o->cmp   = when ? cmp_of(e->kind) : negate(cmp_of(e->kind));
+  o->cmp   = when ? cmp_of(e) : negate(cmp_of(e));
   o->a     = a;
   o->b     = b;
   o->label = label;
@@ -337,7 +374,11 @@ static const char* cmp_text(Cmp c)
     case CMP_ULT: return "<u";
     case CMP_ULE: return "<=u";
     case CMP_UGT: return ">u";
-    default:      return ">=u";
+    case CMP_UGE: return ">=u";
+    case CMP_SLT: return "<s";
+    case CMP_SLE: return "<=s";
+    case CMP_SGT: return ">s";
+    default:      return ">=s";
   }
 }
 
@@ -399,7 +440,8 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
           print_val(f, o->b, out);
           break;
         case IR_ZEXT32:
-          fprintf(out, "zext32 ");
+        case IR_SEXT32:
+          fprintf(out, "%s ", o->op == IR_ZEXT32 ? "zext32" : "sext32");
           print_val(f, o->a, out);
           break;
         case IR_SET:
