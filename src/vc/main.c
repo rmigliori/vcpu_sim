@@ -3,6 +3,9 @@
 //
 //      vc <in.c> -o <out.vasm> [--emit-ir <file>]
 //      vc --check <in.c>          la sintassi e i tipi, e niente altro
+//      vc --firme <in.c>          dopo i tipi, una riga per funzione su
+//                                 stdout: "sint32 paga(sint32)". Le legge
+//                                 tools/oracolo.py (§3.129)
 //
 //  Come `vcpu_sim asm`: 0 se va bene, 1 se il sorgente ha un errore (il primo,
 //  con file e riga), 2 se la riga di comando e' sbagliata. Con un errore il
@@ -85,19 +88,21 @@ int main(int argc, char** argv)
   const char* in = NULL;
   const char* out = NULL;
   const char* ir_out = NULL;
-  int check = 0;
+  int check = 0, firme = 0;
   for (int i = 1; i < argc; ++i)
   {
     if (strcmp(argv[i], "--check") == 0)                          check = 1;
+    else if (strcmp(argv[i], "--firme") == 0)                     firme = 1;
     else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)          out = argv[++i];
     else if (strcmp(argv[i], "--emit-ir") == 0 && i + 1 < argc)   ir_out = argv[++i];
     else if (argv[i][0] != '-' && !in)                            in = argv[i];
     else { in = NULL; break; }
   }
-  if (!in || (check ? (out || ir_out) : !out))
+  if (!in || check + firme > 1 || ((check || firme) ? (out || ir_out) : !out))
   {
     fprintf(stderr, "usage: %s <in.c> -o <out.vasm> [--emit-ir <file>]\n"
-                    "       %s --check <in.c>\n", argv[0], argv[0]);
+                    "       %s --check <in.c>\n"
+                    "       %s --firme <in.c>\n", argv[0], argv[0], argv[0]);
     return 2;
   }
 
@@ -107,6 +112,18 @@ int main(int argc, char** argv)
   if (vc_parse(&g_toks, &g_unit)) return 1;
   if (vc_types(&g_unit)) return 1;
   if (check) return 0;
+  if (firme)
+  {
+    for (int i = 0; i < g_unit.nfunc; ++i)
+    {
+      const Func* f = &g_unit.func[i];
+      printf("%s %s(", vc_type_name(f->ret), f->name);
+      for (int k = 0; k < f->nparams; ++k)
+        printf("%s%s", k ? ", " : "", vc_type_name(f->vars[k].type));
+      printf("%s)\n", f->nparams ? "" : "void");
+    }
+    return 0;
+  }
   if (vc_lower(&g_unit, &g_ir)) return 1;
 
   if (ir_out)

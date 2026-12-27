@@ -1,0 +1,29 @@
+# tests/vc/segno.casi — i casi dell'oracolo per segno.c (§3.129).
+# Il formato e' scritto in tests/vc/aritmetica.casi.
+
+# le chiamate di test_vc_segno.vasm
+paga(0)
+paga(-2147483648)
+in_attesa(-1)
+in_attesa(0)
+massimo(-5, 3)
+opposto(5)
+opposto(-2147483648)
+come_uint(-1)
+come_sint(0xFFFFFFFFu)
+
+# i bordi
+paga(1)
+paga(2147483647)
+in_attesa(-2147483648)
+in_attesa(2147483647)
+massimo(-2147483648, 2147483647)
+massimo(2147483647, -2147483648)
+massimo(-1, -1)
+opposto(0)
+opposto(2147483647)
+come_uint(-2147483648)
+come_uint(2147483647)
+come_sint(0x80000000u)
+come_sint(0x7FFFFFFFu)
+come_sint(0u)

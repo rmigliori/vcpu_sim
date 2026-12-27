@@ -1,0 +1,24 @@
+# tests/vc/controllo.casi — i casi dell'oracolo per controllo.c (§3.129).
+# Il formato e' scritto in tests/vc/aritmetica.casi. Niente mcd con uno zero:
+# per sottrazioni non finisce, ne' con vc ne' con gcc.
+
+# le chiamate di test_vc_controllo.vasm
+mcd(1071u, 462u)
+mcd(7u, 7u)
+dentro(5u, 1u, 9u)
+dentro(0u, 1u, 9u)
+dentro(9u, 1u, 9u)
+primo_sopra(10u, 3u)
+primo_sopra(10u, 20u)
+
+# i bordi
+mcd(1u, 1u)
+mcd(12u, 18u)
+mcd(0xFFFFFFFFu, 0xFFFFFFFFu)
+mcd(0x80000000u, 0x40000000u)
+dentro(0xFFFFFFFFu, 0u, 0xFFFFFFFFu)
+dentro(0x80000000u, 0x7FFFFFFFu, 0x80000000u)
+dentro(5u, 9u, 1u)                  # l'intervallo vuoto
+primo_sopra(0u, 0u)
+primo_sopra(1000u, 999u)
+primo_sopra(0xFFFFFFFFu, 0u)

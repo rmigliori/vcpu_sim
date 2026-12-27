@@ -44,7 +44,7 @@ static const char* op_name(ExprKind k)
   }
 }
 
-static const char* type_name(Type t)
+const char* vc_type_name(Type t)
 {
   switch (t)
   {
@@ -94,7 +94,7 @@ static int check_expr(const Func* f, Expr* e)
       if (check_expr(f, e->l)) return -1;
       if (e->l->type == TY_BOOL)
         return vc_fail(e->line, "'(%s)' su un boolean: un boolean non diventa un numero",
-                       type_name(e->type));
+                       vc_type_name(e->type));
       if (e->type == TY_BOOL)
         return vc_fail(e->line, "'(boolean)': si converte solo fra uint32 e sint32");
       return 0;
@@ -111,16 +111,16 @@ static int check_expr(const Func* f, Expr* e)
         return vc_fail(e->line, "'%s' su un boolean: non e' VC", op_name(e->kind));
       if (a != b)
         return vc_fail(e->line, "'%s' fra un %s e un %s: si converte con (uint32) o (sint32)",
-                       op_name(e->kind), type_name(a), type_name(b));
+                       op_name(e->kind), vc_type_name(a), vc_type_name(b));
       e->type = (e->kind == EX_ADD || e->kind == EX_SUB) ? a : TY_BOOL;
       return 0;
     case EX_EQ: case EX_NE:
       if (a != b && a != TY_BOOL && b != TY_BOOL)
         return vc_fail(e->line, "'%s' fra un %s e un %s: si converte con (uint32) o (sint32)",
-                       op_name(e->kind), type_name(a), type_name(b));
+                       op_name(e->kind), vc_type_name(a), vc_type_name(b));
       if (a != b)
         return vc_fail(e->line, "'%s' fra un %s e un %s", op_name(e->kind),
-                       type_name(a), type_name(b));
+                       vc_type_name(a), vc_type_name(b));
       e->type = TY_BOOL;
       return 0;
     case EX_AND: case EX_OR:
@@ -149,15 +149,15 @@ static int check_value(const Func* f, Expr* e, Type want, const char* who,
                    who, verb);
   if (e->type == TY_BOOL)
     return vc_fail(line, "'%s' %s %s: un boolean non diventa un numero", who, verb,
-                   type_name(want));
+                   vc_type_name(want));
   // un uint32 dove serve un sint32, o il contrario. Per una costante che
   // sta in tutti e due i tipi si dice come si scrive.
   if (e->kind == EX_CONST && e->value <= 0x7FFFFFFFu)
     return vc_fail(line, "'%s' %s %s e il valore e' %s: la costante si scrive %llu%s",
-                   who, verb, type_name(want), type_name(e->type),
+                   who, verb, vc_type_name(want), vc_type_name(e->type),
                    (unsigned long long)e->value, want == TY_UINT32 ? "u" : "");
   return vc_fail(line, "'%s' %s %s e il valore e' %s: si converte con (%s)",
-                 who, verb, type_name(want), type_name(e->type), type_name(want));
+                 who, verb, vc_type_name(want), vc_type_name(e->type), vc_type_name(want));
 }
 
 static int check_cond(const Func* f, Expr* e, const char* what, int line)

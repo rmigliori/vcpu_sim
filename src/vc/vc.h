@@ -161,7 +161,8 @@ typedef struct
 int vc_parse(const TokList* toks, Unit* u);
 
 // --- 3. i tipi --------------------------------------------------------------
-int vc_types(Unit* u);
+int         vc_types(Unit* u);
+const char* vc_type_name(Type t);     // "uint32", "sint32", "boolean"
 
 // --- 4. l'IR ----------------------------------------------------------------
 //

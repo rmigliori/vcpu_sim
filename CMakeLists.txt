@@ -797,6 +797,19 @@ add_test(NAME vc_check_errore
                  $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/cond_intera.c)
 set_tests_properties(vc_check_errore PROPERTIES
   PASS_REGULAR_EXPRESSION "${_vc_err_cond_intera}\nrc=1\n")
+
+# L'ORACOLO (27/12/2026, §3.129): i tre sorgenti VC compilati anche da gcc
+# -m32, chiamati coi casi del loro .casi, e i risultati confrontati uno per
+# uno con quelli di vc su vcpu_sim (cmake/vc.cmake). Si aggiunge ai test coi
+# numeri scritti a mano, non li sostituisce. Visto rosso senza il generatore,
+# e coi mutanti: uno per passo di vc (niente zext32, && come ||, confronti
+# senza segno) e uno del generatore (gli argomenti sint32 estesi con zeri).
+vc_oracolo(aritmetica SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/aritmetica.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/aritmetica.casi)
+vc_oracolo(controllo  SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/controllo.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/controllo.casi)
+vc_oracolo(segno      SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/segno.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/segno.casi)
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES

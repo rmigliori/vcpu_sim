@@ -1,0 +1,20 @@
+# tests/vc/aritmetica.casi — i casi dell'oracolo per aritmetica.c (§3.129).
+#
+# Una chiamata per riga, con argomenti costanti: un uint32 col suffisso u,
+# un sint32 senza (anche negativo), un boolean TRUE o FALSE. Il valore atteso
+# lo da' gcc -m32 sullo stesso sorgente; vcpu_sim da' l'ottenuto.
+
+# le chiamate di test_vc_aritmetica.vasm
+piu_uno(5u)
+piu_uno(0xFFFFFFFFu)
+differenza(7u, 2u)
+differenza(2u, 5u)
+
+# i bordi
+piu_uno(0u)
+piu_uno(0x7FFFFFFFu)
+piu_uno(0x80000000u)
+differenza(0u, 1u)
+differenza(0u, 0xFFFFFFFFu)
+differenza(0xFFFFFFFFu, 0u)
+differenza(0x80000000u, 1u)
