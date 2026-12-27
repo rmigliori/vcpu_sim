@@ -1,0 +1,44 @@
+; tests/test_vc_aritmetica.vasm — IL PRIMO PROGRAMMA VC (27/12/2026, §3.126).
+;
+; Il chiamante, in assembly, di tests/vc/aritmetica.c compilato da vc: il
+; primo passo di vc (docs/proposta-vc.md, sezione 8). Gli argomenti in r1 e
+; r2, il ritorno in r1: la convenzione di chiamata. Un uint32 vive in un
+; registro a 64 bit, e dopo ogni conto vc lo riporta a 32 bit (zext32, la
+; regola 16 di §3.118).
+;
+; --- I NUMERI ---
+;   6            piu_uno(5)
+;   0            piu_uno(0xFFFFFFFF): l'esempio della sezione 3, x + 1u.
+;                Senza zext32: 4294967296
+;   5            differenza(7, 2). Con gli argomenti scambiati: 4294967291
+;   4294967293   differenza(2, 5): 2^32 - 3. Senza zext32: -3
+
+  .data
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+  .extern piu_uno
+  .extern differenza
+main:
+  li r14, stack_top
+
+  li r1, 5
+  call piu_uno
+  dumps r1                       ; 6
+
+  li r1, 0xFFFFFFFF
+  call piu_uno
+  dumps r1                       ; 0
+
+  li r1, 7
+  li r2, 2
+  call differenza
+  dumps r1                       ; 5
+
+  li r1, 2
+  li r2, 5
+  call differenza
+  dumps r1                       ; 4294967293
+  halt

@@ -41,7 +41,18 @@ add_executable(vcpu_sim
 target_include_directories(vcpu_sim PRIVATE include)
 target_link_libraries(vcpu_sim PRIVATE m)
 
+# vc, il compilatore di VC (27/12/2026, §3.126; docs/proposta-vc.md). Un
+# eseguibile a parte: non ha bisogno della macchina, e scrive un .vasm che poi
+# passa da `vcpu_sim asm` come gli altri (cmake/vc.cmake). Un file per fase.
+add_executable(vc
+  src/vc/lex.c
+  src/vc/parse.c
+  src/vc/lower.c
+  src/vc/backend.c
+  src/vc/main.c)
+
 include(cmake/vasm.cmake)
+include(cmake/vc.cmake)
 enable_testing()
 
 # ---------------------------------------------------------------------------
@@ -707,6 +718,25 @@ vasm_object(t_proc64 SOURCE ${CMAKE_SOURCE_DIR}/tests/test_proc64.vasm)
 vasm_program(test_proc64 OBJECTS t_proc64)
 vasm_check(proc64_obj MODE DUMPS EXPECT "1311768467463790320 -5000000000"
            PROGRAM test_proc64)
+
+# vc_aritmetica — IL PRIMO PROGRAMMA VC (27/12/2026, §3.126). Il primo passo
+# di vc (docs/proposta-vc.md): tests/vc/aritmetica.c compilato da vc, linkato
+# col chiamante in assembly. I numeri sono spiegati nel chiamante. Visto rosso
+# senza vc, e coi mutanti: niente zext32, gli argomenti scambiati, il ritorno
+# in r2, la costante ignorata.
+vc_object(t_vc_aritmetica SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/aritmetica.c)
+vasm_object(t_vc_aritmetica_main
+            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_aritmetica.vasm)
+vasm_program(test_vc_aritmetica OBJECTS t_vc_aritmetica_main t_vc_aritmetica)
+vasm_check(vc_aritmetica MODE DUMPS EXPECT "6 0 5 4294967293"
+           PROGRAM test_vc_aritmetica)
+# E int, rifiutato per nome (sezione 3): vc si ferma con rc 1 e dice dove.
+add_test(NAME vc_errore_int
+         COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
+                 $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/int.c
+                 ${CMAKE_BINARY_DIR}/vc_errore_int.vasm)
+set_tests_properties(vc_errore_int PROPERTIES
+  PASS_REGULAR_EXPRESSION "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32.*rc=1\n")
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES
