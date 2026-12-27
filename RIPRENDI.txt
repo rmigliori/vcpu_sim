@@ -7,8 +7,9 @@ LA FRASE PER RIPRENDERE (dopo il 27/12/2026):
   ATTENZIONE (§3.119): l'utente ha un'architettura per il futuro (CPU
   scalare, CPU vettoriale con un VC proprio, un simulatore del SoC fra
   loro). L'ordine dei lavori NON e' deciso: prima di partire col punto 15,
-  chiedere a Roberto se l'ordine resta questo, e se il punto 17 tiene
-  docs/proposta-linguaggio-alto-livello.md (seme del VC vettoriale).
+  chiedere a Roberto se l'ordine resta questo. Deciso invece: la vecchia
+  docs/proposta-linguaggio-alto-livello.md si tiene, seme del VC
+  vettoriale.
 
 IL PROSSIMO PASSO, esattamente:
 
@@ -36,9 +37,10 @@ Lo stato (27/12/2026):
     15  fdiv per zero: il risultato IEEE                 un commit
     e   vloadx/vstorex: indice NaN, +-inf, fuori da
         +-2^31 -> bus fault; il resto troncato           un commit
-    17  docs/proposta-vc.md al posto di
-        docs/proposta-linguaggio-alto-livello.md (che si cancella);
-        Roberto la legge prima del commit
+    17  docs/proposta-vc.md, il VC scalare; accanto resta
+        docs/proposta-linguaggio-alto-livello.md, seme del VC
+        vettoriale (deciso 27/12, §3.119). Roberto la legge prima
+        del commit
   Solo regole di VC, gia' scritte in §3.118: 13 (char e boolean), 14
   (niente double), 16 (le promozioni come il C), 18 (debiti per l'altimetro
   in VC).

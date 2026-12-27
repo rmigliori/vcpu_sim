@@ -4401,8 +4401,8 @@ nel repo niente dettagli del prodotto del lavoro.
   non serve. Il candidato è **NumPy**: il linguaggio «centrato sugli array»
   di `docs/proposta-linguaggio-alto-livello.md` (`y[:] = a*x[:] + y[:]`,
   `where`) viene da lì. **Quel documento diventa il seme del VC vettoriale.**
-  Va rivisto il punto 17 di §3.118, che lo cancellava: proposta di
-  tenerlo, da decidere.
+  **Deciso dall'utente lo stesso giorno: si tiene** (il punto 17 di
+  §3.118 lo cancellava).
 - **Cosa c'è già in vcpu_sim:** il distributore degli interrupt (INTD,
   `test_intd0`/`test_intd1`), il ping-pong dell'ADC in hardware (§3.102), la
   RAM condivisa col seqlock di MSG. Mancano una mailbox hardware vera e la
@@ -4417,9 +4417,11 @@ nel repo niente dettagli del prodotto del lavoro.
 
 #### Aperto
 
-- l'ordine dei lavori, e se e quando creare i due rami;
-- il punto 17: tenere `docs/proposta-linguaggio-alto-livello.md` per il VC
-  vettoriale invece di cancellarlo.
+- l'ordine dei lavori, e se e quando creare i due rami.
+
+**Deciso (dell'utente, 27/12):** `docs/proposta-linguaggio-alto-livello.md`
+**si tiene, come seme del VC vettoriale**. `docs/proposta-vc.md` (punto 17)
+resta la proposta del VC scalare, e gli sta accanto.
 
 ---
 
@@ -4533,6 +4535,9 @@ posto un documento che raccoglie le decisioni sparse:
 
 Si scrive dopo il punto 18 e il punto e (che entra nella sezione 7);
 l'utente lo legge prima del commit.
+
+**Cambiato il 27/12 (§3.119):** il documento vecchio **non si cancella**,
+è il seme del VC vettoriale. `docs/proposta-vc.md` gli sta accanto.
 
 #### 18. I vecchi aperti dell'altimetro: niente assembly nuovo. APPROVATO
 
