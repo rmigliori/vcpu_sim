@@ -22,8 +22,7 @@ esac
 mkdir -p "$O"
 $S asm -I$R/generic/queue/interface -I$R/rtos/scheduler/interface \
        -I$R/rtos/services/wait/interface -I$R/hal/interface \
-       -I$R/dsp/fft/interface -I$R/dsp/eco/interface \
        $M/$N.vasm -o $O/$N.vo
-$S ld $O/$N.vo $V/lib_fft.va $V/lib_wait.va $V/lib_kernel.va \
+$S ld $O/$N.vo $V/lib_wait.va $V/lib_kernel.va \
       $V/lib_queue.va $V/$HAL.va -o $O/$N.vx
 timeout 60 $S run $O/$N.vx "$@" 2>&1 | head -c 20000
