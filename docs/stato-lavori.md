@@ -4325,6 +4325,70 @@ il contratto scritto.
 
 ---
 
+### 3.117 LA PICO: un M33 e un Hazard3 insieme, verificato sulla carta (27/12/2026)
+
+**Sessione di sola lettura, nessun codice.** Il caso misto di §3.113 era
+verificato solo su fonti secondarie. L'utente ha chiesto come si verifica;
+il piano: (1) il datasheet, (2) il pico-sdk, (3) un programma di prova al
+banco quando arriva la Pico. Fatti qui i primi due.
+
+#### 1. Il datasheet (RP2350, build 19/11/2026, `f6dffdf503a8`)
+
+- **§3.9.2 "Mixed architecture combinations": il caso misto è previsto.**
+  `ARCHSEL` ha un bit per posto: core 0 Arm e core 1 RISC-V, o il contrario.
+  I due core interoperano, anche con le esclusive: `ldrex`/`strex` su un M33
+  e `amoadd.w` su un Hazard3 sulla stessa variabile (il monitor globale è
+  condiviso). Il datasheet lo chiama di uso pratico "limitato" perché
+  servono due immagini separate: per noi è proprio il punto.
+- **La OTP non si tocca.** `ARCHSEL` (offset `0x158` nel blocco di
+  *controllo* della OTP) è un registro RW, non un fusibile: riparte da 0
+  (Arm) a ogni accensione. Il core lo campiona al **warm reset**; i flag
+  critici della OTP decidono solo quali valori sono permessi, e di fabbrica
+  nessuno è scritto (entrambe le architetture, Arm di default). Chiude il
+  "da verificare sul datasheet prima di toccare la OTP" di §3.113.
+- `ARCHSEL_STATUS` (`0x15c`) dice con che architettura è ripartito ogni core:
+  la prova da leggere al banco.
+- **Il reset del solo core 1:** `PSM.FRCE_OFF.PROC1`. Poi il core 0 lo
+  lancia con lo scambio sulle FIFO di §5.3: `0, 0, 1, vettori, sp, entry`.
+- **Il debug:** il ferro lo supporta misto, "può essere difficile dal lato
+  host". Quando un core passa a RISC-V il suo Mem-AP Arm viene spento: si
+  passa dal Debug Module RISC-V (`rp2350-riscv.cfg`).
+
+#### 2. Il pico-sdk (2.3.1, 04/09/2026) e il bootrom
+
+- **Il pico-sdk non ha il caso misto.** Una build è di una sola
+  architettura (`__riscv` a compile-time) e nessun file scrive `ARCHSEL`.
+- **Ma i pezzi ci sono** (`pico_multicore/multicore.c`):
+  `multicore_reset_core1()` fa proprio `FRCE_OFF.PROC1` e aspetta lo 0 dal
+  core 1; `multicore_launch_core1_raw(entry, sp, vector_table)` fa lo
+  scambio. Sono gli stessi per le due architetture.
+- **Il bootrom RISC-V** (`pico-bootrom-rp2350`, `riscv_bootrom_rt0.S`,
+  `c6cdb17`) fa lo stesso scambio del lato Arm: il quarto valore va in
+  **`mtvec`** (al posto di `VTOR`), il quinto in `sp`, poi `jalr` sul sesto.
+  Il bootrom **non** inizializza `gp`: lo fa l'`entry`.
+
+La ricetta, da provare al banco:
+
+```
+core 0 (Arm)   scrive ARCHSEL.CORE1 = 1 (RISC-V)
+               multicore_reset_core1()          warm reset: campiona ARCHSEL
+               multicore_launch_core1_raw(entry, sp, mtvec)
+                 i tre valori vengono dall'immagine RISC-V, linkata a
+                 indirizzi suoi (niente sovrapposizioni con quella Arm);
+                 entry SENZA bit thumb
+core 1 (RISC-V) entry: imposta gp, poi il suo codice
+prova          ARCHSEL_STATUS = 0b10; ogni core scrive "chi sono" in RAM
+               condivisa (CPUID sull'M33, misa sull'Hazard3), il core 0 lo
+               stampa sulla UART della sonda (/dev/ttyACM0 sulla Pi)
+```
+
+**Da vedere al banco:** se openocd regge i due target insieme, o uno alla
+volta.
+
+**Nessun codice cambiato.**
+
+---
+
 ### 3.116 GLI SHIFT PER REGISTRO: sll srl sra, e i punti 6–12 chiusi (24/12/2026)
 
 Il terzo e ultimo commit dei punti 6–12: **il punto 10**, approvato
@@ -4530,7 +4594,9 @@ scalari». Non è così:
   datasheet prima di toccare la OTP**, che non si cancella;
 - **da verificare:** se il pico-sdk supporta il caso misto, o se il secondo
   core va avviato a mano con l'immagine dell'altra architettura; le FIFO fra
-  i core e gli spinlock hardware (lo ricordo dall'RP2040).
+  i core e gli spinlock hardware (lo ricordo dall'RP2040). **→ §3.117
+  (27/12):** il datasheet conferma il caso misto senza toccare la OTP; il
+  pico-sdk non lo supporta, il core 1 si avvia a mano coi suoi pezzi.
 
 Il parallelo: **il caso misto è la nostra macchina in piccolo**, l'Hazard3
 come controllo (il kernel senza contesto float) e l'M33 come prodotto. Con due
