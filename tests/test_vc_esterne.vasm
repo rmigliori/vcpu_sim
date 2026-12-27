@@ -1,0 +1,85 @@
+; tests/test_vc_esterne.vasm — LE CHIAMATE VERSO L'ASSEMBLY (27/12/2026, §3.130).
+;
+; Il chiamante di tests/vc/esterne.c, e le due funzioni in assembly che quel
+; sorgente chiama. Tutte e due, finito il lavoro, sporcano r1..r9 (a -1): la
+; convenzione li lascia al chiamato, e due_volte non deve contarci. Prima
+; della chiamata main mette valori noti in r10..r13, che due_volte deve
+; rimettere com'erano, e si segna r14, che deve tornare uguale.
+;
+; --- I NUMERI (e i mutanti, scritti prima del codice) ---
+;   7 9 8        i tre registra: a, b, c = incrementa(a)
+;   16           due_volte(7, 9) = a + b, sopravvissuti alle chiamate
+;   1010 1111 1212 1313   r10..r13 dopo la chiamata
+;   0            r14 dopo meno r14 prima
+; I mutanti:
+;   il prologo non salva r10        7 9 8 16 7 1111 1212 1313 0
+;                                   (a vive in r10: resta 7)
+;   i parametri restano in r1..r4   7 -1 0 4294967294 1010 1111 1212 1313 0
+;                                   (registra ha sporcato r1 e r2)
+;   r15 ne' salvato ne' rimesso     bus fault, rc 3. Avevo previsto un
+;                                   TIMEOUT: invece ret torna dopo l'ultima
+;                                   chiamata, rifa' l'epilogo, e ogni giro
+;                                   alza r14 di 32 finche' le ld escono
+;                                   dalla memoria (misurato)
+;   l'epilogo non rimette r14       7 9 8 16 1010 1111 1212 1313 -32
+;                                   (il frame: r15 e r10..r12, 4 x 8 byte)
+
+  .data
+stack:  .space 256
+stack_top:
+sp_prima: .space 8
+
+  .text
+  .global main
+  .global registra
+  .global incrementa
+  .extern due_volte
+main:
+  li r14, stack_top
+  li r10, 1010
+  li r11, 1111
+  li r12, 1212
+  li r13, 1313
+  li r8, sp_prima
+  sd r14, 0(r8)
+
+  li r1, 7
+  li r2, 9
+  call due_volte
+  dumps r1                       ; 16
+  dumps r10                      ; 1010
+  dumps r11                      ; 1111
+  dumps r12                      ; 1212
+  dumps r13                      ; 1313
+  li r8, sp_prima
+  ld r7, 0(r8)
+  sub r7, r14, r7
+  dumps r7                       ; 0
+  halt
+
+; registra(x): stampa x, poi sporca r1..r9
+registra:
+  dumps r1
+  li r1, -1
+  li r2, -1
+  li r3, -1
+  li r4, -1
+  li r5, -1
+  li r6, -1
+  li r7, -1
+  li r8, -1
+  li r9, -1
+  ret
+
+; incrementa(x) = x + 1, poi sporca r2..r9
+incrementa:
+  addi r1, r1, 1
+  li r2, -1
+  li r3, -1
+  li r4, -1
+  li r5, -1
+  li r6, -1
+  li r7, -1
+  li r8, -1
+  li r9, -1
+  ret

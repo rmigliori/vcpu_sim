@@ -23,8 +23,9 @@
 //  funzione -- le locali, l'assegnamento, if/else, while, il return
 //  anticipato, i confronti, && || ! e boolean. Il terzo (§3.128): sint32, le
 //  costanti con segno, il meno, (uint32) e (sint32), i confronti con segno.
-//  Le funzioni restano foglie. Tutto il resto e' un errore con file e riga,
-//  mai un silenzio.
+//  Il quinto (§3.130): le chiamate -- le dichiarazioni, void, (void)f(x), il
+//  frame sullo stack. Tutto il resto e' un errore con file e riga, mai un
+//  silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -81,7 +82,8 @@ typedef enum
 {
   TY_UINT32,
   TY_SINT32,
-  TY_BOOL
+  TY_BOOL,
+  TY_VOID                   // solo come tipo restituito da una funzione
 } Type;
 
 typedef enum
@@ -92,7 +94,8 @@ typedef enum
   EX_EQ, EX_NE, EX_LT, EX_LE, EX_GT, EX_GE,
   EX_AND, EX_OR, EX_NOT,
   EX_NEG,                   // -l
-  EX_CAST                   // (type)l
+  EX_CAST,                  // (type)l
+  EX_CALL                   // callee(args...)
 } ExprKind;
 
 typedef struct Expr
@@ -104,6 +107,9 @@ typedef struct Expr
   uint64_t     value;       // EX_CONST
   struct Expr* l;
   struct Expr* r;           // EX_NOT, EX_NEG, EX_CAST: solo l
+  int          callee;      // EX_CALL: l'indice in Unit.func
+  int          nargs;
+  struct Expr* args[VC_MAX_PARAM];
 } Expr;
 
 typedef enum
@@ -112,7 +118,8 @@ typedef enum
   ST_ASSIGN,                // vars[var] = e
   ST_IF,                    // if (e) body else els
   ST_WHILE,                 // while (e) body
-  ST_RETURN                 // return e
+  ST_RETURN,                // return e; e NULL in una funzione void
+  ST_CALL                   // e, una chiamata da sola; (void)e se discard
 } StmtKind;
 
 typedef struct Stmt
@@ -120,6 +127,7 @@ typedef struct Stmt
   StmtKind     kind;
   int          line;
   int          var;
+  int          discard;     // ST_CALL: scritta (void)f(...)
   Expr*        e;
   struct Stmt* body;
   struct Stmt* els;         // ST_IF: NULL se non c'e' else
@@ -136,11 +144,15 @@ typedef struct
   int  line;
 } Var;
 
+// Una funzione dichiarata e non definita nel file e' esterna: in VC o in
+// assembly altrove, e il .vasm la nomina con .extern.
 typedef struct
 {
   char  name[VC_NAME];
-  int   line;
+  int   line;               // la definizione, o la prima dichiarazione
+  int   decl_line;          // la prima volta che il nome compare
   int   end_line;           // la riga della '}' finale
+  int   has_body;
   Type  ret;
   int   nparams;
   Var   vars[VC_MAX_VARS];
@@ -162,7 +174,7 @@ int vc_parse(const TokList* toks, Unit* u);
 
 // --- 3. i tipi --------------------------------------------------------------
 int         vc_types(Unit* u);
-const char* vc_type_name(Type t);     // "uint32", "sint32", "boolean"
+const char* vc_type_name(Type t);     // "uint32", "sint32", "boolean", "void"
 
 // --- 4. l'IR ----------------------------------------------------------------
 //
@@ -171,8 +183,9 @@ const char* vc_type_name(Type t);     // "uint32", "sint32", "boolean"
 // vcpu_sim. Un operando e' un temporaneo, una variabile o una costante.
 //
 // I temporanei vivono dentro UNA istruzione di VC: non attraversano mai il
-// salto all'indietro di un while. Le variabili si', e il backend le tiene in un
-// registro fisso.
+// salto all'indietro di un while, ne' una chiamata (una chiamata per
+// istruzione, §3.130). Le variabili si', e il backend da' a ognuna una casa
+// fissa: un registro o una cella del frame.
 typedef enum
 {
   VA_TEMP,
@@ -206,7 +219,9 @@ typedef enum
   IR_LABEL,                 // Llabel:
   IR_JMP,                   // goto Llabel
   IR_BR,                    // if (a cmp b) goto Llabel
-  IR_RET                    // ret a
+  IR_CALL,                  // d = callee(args...); d nessuno se void o scartato
+  IR_RET,                   // ret a
+  IR_RET_VOID               // ret
 } IrOpKind;
 
 typedef struct
@@ -216,6 +231,9 @@ typedef struct
   Val      a, b;
   Cmp      cmp;             // IR_SET, IR_BR
   int      label;           // IR_LABEL, IR_JMP, IR_BR
+  int      callee;          // IR_CALL: l'indice in IrUnit.fname
+  int      nargs;
+  Val      args[VC_MAX_PARAM];
   int      line;            // la riga di VC da cui viene
 } IrOp;
 
@@ -237,6 +255,9 @@ typedef struct
   IrOp   op[VC_MAX_IR];
   int    nops;
   int    nlabels;           // L1..Lnlabels, unici nel file
+  char   fname[VC_MAX_FUNC][VC_NAME];   // le funzioni di Unit, nello stesso
+  int    fbody[VC_MAX_FUNC];            // ordine: chi chiama le nomina cosi'
+  int    nfname;
 } IrUnit;
 
 int  vc_lower(const Unit* u, IrUnit* ir);

@@ -20,6 +20,12 @@
 //  oltre 0x7FFFFFFF da' il valore modulo 2^32, come gcc (deciso il 27/12,
 //  §3.128: il C lo lascia all'implementazione, 6.3.1.3).
 //
+//  UNA CHIAMATA (§3.130) e' un'operazione sola, t = call f(a, b): gli
+//  argomenti sono valori dell'IR, e in quali registri vanno lo decide il
+//  backend. types.c garantisce che una chiamata stia da sola nella sua
+//  istruzione: nessun temporaneo la attraversa. Una funzione void che arriva
+//  in fondo ha il suo ret implicito.
+//
 //  LE CONDIZIONI DIVENTANO SALTI. Una condizione di if o while non si calcola
 //  come valore: lower_branch() salta all'etichetta quando la condizione vale
 //  `when`, e se no prosegue. && e || saltano oltre il secondo operando, come
@@ -143,6 +149,23 @@ static Cmp negate(Cmp c)
 }
 
 static int lower_branch(Lower* c, const Expr* e, int when, int label);
+static int lower_value(Lower* c, const Expr* e, Val* out);
+
+// Gli argomenti, poi la chiamata; *out e' l'operazione, perche' chi chiama
+// ne scelga la destinazione (nessuna, per void o per (void)f(x)).
+static int lower_call(Lower* c, const Expr* e, IrOp** out)
+{
+  Val args[VC_MAX_PARAM];
+  for (int i = 0; i < e->nargs; ++i)
+    if (lower_value(c, e->args[i], &args[i])) return -1;
+  IrOp* o = emit(c, IR_CALL, e->line);
+  if (!o) return -1;
+  o->callee = e->callee;
+  o->nargs  = e->nargs;
+  for (int i = 0; i < e->nargs; ++i) o->args[i] = args[i];
+  *out = o;
+  return 0;
+}
 
 // Riporta a 32 bit un valore di tipo `type`: zext32 per uint32, sext32 per
 // sint32.
@@ -183,6 +206,14 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       o->a = a;
       o->b = b;
       return extend(c, e->type, o->d, e->line, out);
+    }
+    case EX_CALL:
+    {
+      IrOp* o;
+      if (lower_call(c, e, &o)) return -1;
+      o->d = temp(++c->f->ntemps);
+      *out = o->d;
+      return 0;
     }
     case EX_CAST:
     {
@@ -265,6 +296,18 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
       }
     case EX_CONST:                          // TRUE, FALSE
       return (e->value != 0) == (when != 0) ? emit_jmp(c, label, e->line) : 0;
+    case EX_CALL:                           // un boolean restituito: 0 o 1
+    {
+      Val t = g_none;
+      if (lower_value(c, e, &t)) return -1;
+      IrOp* o = emit(c, IR_BR, e->line);
+      if (!o) return -1;
+      o->cmp   = when ? CMP_NE : CMP_EQ;
+      o->a     = t;
+      o->b     = konst(0);
+      o->label = label;
+      return 0;
+    }
     case EX_VAR:                            // un boolean: 0 o 1
     {
       IrOp* o = emit(c, IR_BR, e->line);
@@ -307,11 +350,22 @@ static int lower_stmts(Lower* c, const Stmt* s)
       }
       case ST_RETURN:
       {
+        if (!s->e)
+        {
+          if (!emit(c, IR_RET_VOID, s->line)) return -1;
+          break;
+        }
         Val v = g_none;
         if (lower_value(c, s->e, &v)) return -1;
         IrOp* o = emit(c, IR_RET, s->line);
         if (!o) return -1;
         o->a = v;
+        break;
+      }
+      case ST_CALL:
+      {
+        IrOp* o;
+        if (lower_call(c, s->e, &o)) return -1;
         break;
       }
       case ST_IF:
@@ -346,9 +400,16 @@ int vc_lower(const Unit* u, IrUnit* ir)
   ir->nfunc   = 0;
   ir->nops    = 0;
   ir->nlabels = 0;
+  ir->nfname  = u->nfunc;
+  for (int i = 0; i < u->nfunc; ++i)
+  {
+    memcpy(ir->fname[i], u->func[i].name, VC_NAME);
+    ir->fbody[i] = u->func[i].has_body;
+  }
   for (int i = 0; i < u->nfunc; ++i)
   {
     const Func* src = &u->func[i];
+    if (!src->has_body) continue;           // esterna: la nomina chi la chiama
     IrFunc* f = &ir->func[ir->nfunc++];
     memset(f, 0, sizeof *f);
     memcpy(f->name, src->name, VC_NAME);
@@ -359,6 +420,12 @@ int vc_lower(const Unit* u, IrUnit* ir)
 
     Lower c = { ir, f };
     if (lower_stmts(&c, src->body)) return -1;
+    // una void che arriva in fondo: il ret che il sorgente non scrive
+    const Stmt* last = src->body;
+    while (last && last->next) last = last->next;
+    if (src->ret == TY_VOID && (!last || last->kind != ST_RETURN) &&
+        !emit(&c, IR_RET_VOID, src->end_line))
+      return -1;
   }
   return 0;
 }
@@ -425,7 +492,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
         continue;
       }
       fprintf(out, "  ");
-      if (o->op != IR_JMP && o->op != IR_BR && o->op != IR_RET)
+      if (o->d.kind != VA_CONST)                    // ha una destinazione
       {
         print_val(f, o->d, out);
         fprintf(out, " = ");
@@ -462,9 +529,21 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
           print_val(f, o->b, out);
           fprintf(out, " goto L%d", o->label);
           break;
+        case IR_CALL:
+          fprintf(out, "call %s(", ir->fname[o->callee]);
+          for (int i = 0; i < o->nargs; ++i)
+          {
+            if (i) fprintf(out, ", ");
+            print_val(f, o->args[i], out);
+          }
+          fprintf(out, ")");
+          break;
         case IR_RET:
           fprintf(out, "ret ");
           print_val(f, o->a, out);
+          break;
+        case IR_RET_VOID:
+          fprintf(out, "ret");
           break;
         case IR_LABEL:
           break;

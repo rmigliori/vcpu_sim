@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 //  backend.c — la fase 4 di vc: dall'IR al .vasm (27/12/2026, §3.126; i salti
-//  e le locali §3.127; sint32 §3.128).
+//  e le locali §3.127; sint32 §3.128; le chiamate e il frame §3.130).
 //
 //  Nei registri a 64 bit un uint32 sta esteso con zeri e un sint32 esteso col
 //  segno: zext32 e sext32 sono due shift (slli 32, poi srli o srai 32), e i
@@ -16,21 +16,39 @@
 //      r10..r13   del chiamato: chi li usa li salva
 //      r14 sp, r15 ra, r0 zero
 //
-//  I REGISTRI, NEL SECONDO PASSO. Le funzioni sono foglie.
-//    - Un parametro resta nel suo registro, r1..r4, per tutta la funzione.
-//    - Una locale ha un registro FISSO per tutta la funzione, da r5 in su,
-//      nell'ordine in cui nasce: cosi' attraversa i salti, anche quello
-//      all'indietro di un while, senza calcolare niente sul grafo.
-//    - I temporanei prendono i registri che restano fino a r9. Vivono dentro
-//      una istruzione di VC (lower.c), dove i salti vanno solo in avanti:
-//      basta l'ordine delle righe. Un temporaneo prende il registro alla prima
-//      scrittura e lo libera all'ultimo uso, PRIMA che la stessa operazione
-//      scelga quello del risultato: le sequenze qui sotto leggono gli
-//      operandi prima di scrivere la destinazione.
-//    - Una costante che serve in un registro (un confronto) ne prende uno
-//      di passaggio; lo zero e' r0.
-//  Se i registri non bastano e' un errore: lo spill sullo stack e r10..r13
-//  vengono con le chiamate.
+//  LA CASA DI UNA VARIABILE (deciso il 27/12, §3.130). Ogni variabile ha una
+//  casa fissa per tutta la funzione, cosi' attraversa i salti -- anche quello
+//  all'indietro di un while -- senza calcolare niente sul grafo:
+//
+//    una foglia     i parametri restano in r1..r4; le locali, nell'ordine in
+//                   cui nascono, in r5..r7, poi in r10..r13, poi nelle celle
+//    chi chiama     r1..r9 li sporca il chiamato: tutte le variabili, prima i
+//                   parametri, in r10..r13 e poi nelle celle. All'ingresso i
+//                   parametri si spostano da r1..r4 alla loro casa
+//
+//  La casa si sceglie per ordine di nascita, non per quante volte si usa: e'
+//  un limite, da misurare.
+//
+//  I TEMPORANEI prendono i registri liberi fra r5 e r9. Vivono dentro una
+//  istruzione di VC (lower.c), dove i salti vanno solo in avanti e nessuna
+//  chiamata li attraversa: basta l'ordine delle righe. Un temporaneo prende il
+//  registro alla prima scrittura e lo libera all'ultimo uso; un registro di
+//  passaggio (una costante in un confronto, una variabile da caricare da una
+//  cella) vive solo dentro un'operazione. Tutti e due si liberano PRIMA che
+//  la stessa operazione scelga quello del risultato: le sequenze qui sotto
+//  leggono gli operandi prima di scrivere la destinazione. Se i registri non
+//  bastano e' un errore.
+//
+//  IL FRAME. Serve a chi chiama (r15), a chi usa r10..r13, a chi ha celle:
+//
+//      +0          r15, se la funzione chiama
+//      poi         r10..r13 usati, nell'ordine
+//      poi         le celle, una per variabile
+//
+//  8 byte ciascuno: sd e ld salvano il registro intero, e la macchina non
+//  chiede allineamento (machine.c). Il prologo apre il frame e salva; ogni
+//  return rimette i registri, chiude il frame e torna. La misura e' scritta
+//  in un commento: lo stack e' del programmatore.
 //
 //  Le etichette sono _L1, _L2...: un nome _X e' dell'implementazione (C11
 //  7.1.3), e vc lo rifiuta nei sorgenti.
@@ -42,50 +60,194 @@
 
 #include <string.h>
 
-#define FIRST_LOCAL_REG  5
+#define FIRST_TEMP_REG   5
 #define LAST_TEMP_REG    9
+#define LAST_LEAF_LOCAL  7      // una foglia tiene le locali in r5..r7
+#define FIRST_SAVED_REG  10
+#define LAST_SAVED_REG   13
 
 static int g_last_use[VC_MAX_IR + 1];   // per temporaneo: l'ultima operazione che lo legge
 static int g_reg_of[VC_MAX_IR + 1];     // per temporaneo: il suo registro, 0 se non ne ha
 
 typedef struct
 {
+  const IrUnit* ir;
   const IrFunc* f;
   FILE*         out;
+  int           leaf;
   int           busy[16];
-  int           line;                   // la riga dell'ultimo errore
+  int           home_reg[VC_MAX_VARS];  // la casa: un registro...
+  int           home_off[VC_MAX_VARS];  // ...o, se home_reg e' 0, una cella
+  int           saved[LAST_SAVED_REG - FIRST_SAVED_REG + 1];
+  int           nsaved;
+  int           ncells;
+  int           frame;                  // byte; 0 se non c'e'
+  int           scratch[4];             // i registri di passaggio dell'operazione
+  int           nscratch;
+  int           line;                   // la riga dell'operazione, per gli errori
 } Gen;
-
-static int reg_of(const Gen* g, Val v)
-{
-  if (v.kind == VA_VAR)
-    return v.n < g->f->nparams ? v.n + 1 : FIRST_LOCAL_REG + (v.n - g->f->nparams);
-  return g_reg_of[v.n];
-}
 
 static int alloc_reg(Gen* g)
 {
-  for (int r = FIRST_LOCAL_REG; r <= LAST_TEMP_REG; ++r)
+  for (int r = FIRST_TEMP_REG; r <= LAST_TEMP_REG; ++r)
     if (!g->busy[r]) { g->busy[r] = 1; return r; }
   return vc_fail(g->line, "l'espressione chiede piu' registri di quanti ne restano "
-                 "(r%d..r%d, tolte le locali): lo spill sullo stack non c'e' ancora",
-                 FIRST_LOCAL_REG, LAST_TEMP_REG);
+                 "fra r%d e r%d", FIRST_TEMP_REG, LAST_TEMP_REG);
 }
 
-// Un operando in un registro: il suo, r0 per lo zero, o uno di passaggio per
-// una costante (*scratch, da liberare dopo l'operazione).
-static int operand_reg(Gen* g, Val v, int* scratch)
+static int scratch_reg(Gen* g)
 {
-  if (v.kind != VA_CONST) return reg_of(g, v);
-  if (v.value == 0) return 0;
   int r = alloc_reg(g);
-  if (r < 0) return -1;
-  fprintf(g->out, "  li r%d, %llu\n", r, (unsigned long long)v.value);
-  *scratch = r;
+  if (r > 0) g->scratch[g->nscratch++] = r;
   return r;
 }
 
-static void emit_add(Gen* g, int rd, Val a, Val b)
+// Un valore in un registro, per leggerlo: un temporaneo e' gia' nel suo, una
+// variabile nella sua casa o caricata dalla cella, una costante in un registro
+// di passaggio (lo zero e' r0).
+static int use_reg(Gen* g, Val v)
+{
+  if (v.kind == VA_TEMP) return g_reg_of[v.n];
+  if (v.kind == VA_VAR)
+  {
+    if (g->home_reg[v.n]) return g->home_reg[v.n];
+    int r = scratch_reg(g);
+    if (r > 0) fprintf(g->out, "  ld r%d, %d(r14)\n", r, g->home_off[v.n]);
+    return r;
+  }
+  if (v.value == 0) return 0;
+  int r = scratch_reg(g);
+  if (r > 0) fprintf(g->out, "  li r%d, %llu\n", r, (unsigned long long)v.value);
+  return r;
+}
+
+// Le case delle variabili, e la forma del frame.
+static void plan_frame(Gen* g)
+{
+  const IrFunc* f = g->f;
+  int next_local = FIRST_TEMP_REG, next_saved = FIRST_SAVED_REG;
+  for (int v = 0; v < f->nvars; ++v)
+  {
+    g->home_reg[v] = 0;
+    if (g->leaf && v < f->nparams)
+      g->home_reg[v] = v + 1;
+    else if (g->leaf && next_local <= LAST_LEAF_LOCAL)
+      g->home_reg[v] = next_local++;
+    else if (next_saved <= LAST_SAVED_REG)
+    {
+      g->home_reg[v] = next_saved;
+      g->saved[g->nsaved++] = next_saved++;
+    }
+    else
+      g->home_off[v] = -1 - g->ncells++;  // la cella: lo spiazzamento dopo
+  }
+  int base = 8 * ((g->leaf ? 0 : 1) + g->nsaved);
+  for (int v = 0; v < f->nvars; ++v)
+    if (!g->home_reg[v]) g->home_off[v] = base + 8 * (-1 - g->home_off[v]);
+  g->frame = base + 8 * g->ncells;
+  for (int v = 0; v < f->nvars; ++v)
+    if (g->home_reg[v] >= FIRST_TEMP_REG && g->home_reg[v] <= LAST_TEMP_REG)
+      g->busy[g->home_reg[v]] = 1;
+}
+
+// Salva (sd) o rimette (ld) r15 e i registri r10..r13 usati.
+static void save_restore(Gen* g, const char* mn)
+{
+  if (!g->leaf) fprintf(g->out, "  %s r15, 0(r14)\n", mn);
+  for (int i = 0; i < g->nsaved; ++i)
+    fprintf(g->out, "  %s r%d, %d(r14)\n", mn, g->saved[i], 8 * ((g->leaf ? 0 : 1) + i));
+}
+
+static void emit_prologue(Gen* g)
+{
+  const IrFunc* f = g->f;
+  if (!g->frame)
+  {
+    fprintf(g->out, "; foglia, senza frame\n");
+    return;
+  }
+  fprintf(g->out, "; frame di %d byte:%s", g->frame, g->leaf ? "" : " r15");
+  for (int i = 0; i < g->nsaved; ++i) fprintf(g->out, " r%d", g->saved[i]);
+  if (g->ncells) fprintf(g->out, ", %d cell%s", g->ncells, g->ncells == 1 ? "a" : "e");
+  fprintf(g->out, "\n  addi r14, r14, -%d\n", g->frame);
+  save_restore(g, "sd");
+  if (g->leaf) return;
+  for (int v = 0; v < f->nparams; ++v)
+  {
+    if (g->home_reg[v])
+      fprintf(g->out, "  mov r%d, r%d\n", g->home_reg[v], v + 1);
+    else
+      fprintf(g->out, "  sd r%d, %d(r14)\n", v + 1, g->home_off[v]);
+  }
+}
+
+// Il ritorno: il valore in r1 (prima di rimettere r10..r13, dove puo'
+// abitare), poi l'epilogo e ret.
+static int emit_return(Gen* g, const Val* v)
+{
+  if (v && v->kind == VA_CONST)
+    fprintf(g->out, "  li r1, %llu\n", (unsigned long long)v->value);
+  else if (v && v->kind == VA_VAR && !g->home_reg[v->n])
+    fprintf(g->out, "  ld r1, %d(r14)\n", g->home_off[v->n]);
+  else if (v)
+  {
+    int r = use_reg(g, *v);
+    if (r != 1) fprintf(g->out, "  mov r1, r%d\n", r);
+  }
+  if (g->frame)
+  {
+    save_restore(g, "ld");
+    fprintf(g->out, "  addi r14, r14, %d\n", g->frame);
+  }
+  fprintf(g->out, "  ret\n");
+  return 0;
+}
+
+// Una chiamata: gli argomenti in r1..r4, call, il risultato da r1 alla
+// destinazione. Chi chiama non ha variabili in r1..r9 (sono tutte in
+// r10..r13 o nelle celle), e i temporanei degli argomenti muoiono qui: si
+// scrivono r1..r4 senza pestare niente.
+static int emit_call(Gen* g, const IrOp* o, int k)
+{
+  for (int i = 0; i < o->nargs; ++i)
+  {
+    Val a = o->args[i];
+    int r = i + 1;
+    if (a.kind == VA_CONST)
+      fprintf(g->out, "  li r%d, %llu\n", r, (unsigned long long)a.value);
+    else if (a.kind == VA_VAR && !g->home_reg[a.n])
+      fprintf(g->out, "  ld r%d, %d(r14)\n", r, g->home_off[a.n]);
+    else
+    {
+      int s = a.kind == VA_TEMP ? g_reg_of[a.n] : g->home_reg[a.n];
+      if (s != r) fprintf(g->out, "  mov r%d, r%d\n", r, s);
+    }
+    if (a.kind == VA_TEMP && g_last_use[a.n] == k) g->busy[g_reg_of[a.n]] = 0;
+  }
+  for (int r = FIRST_TEMP_REG; r <= LAST_TEMP_REG; ++r)
+    if (g->busy[r])
+      return vc_fail(g->line, "backend: r%d occupato attraverso una chiamata", r);
+  fprintf(g->out, "  call %s\n", g->ir->fname[o->callee]);
+  if (o->d.kind == VA_TEMP)
+  {
+    int rd = alloc_reg(g);
+    if (rd < 0) return -1;
+    g_reg_of[o->d.n] = rd;
+    fprintf(g->out, "  mov r%d, r1\n", rd);
+    if (g_last_use[o->d.n] < k) g->busy[rd] = 0;
+  }
+  else if (o->d.kind == VA_VAR)
+  {
+    if (g->home_reg[o->d.n])
+      fprintf(g->out, "  mov r%d, r1\n", g->home_reg[o->d.n]);
+    else
+      fprintf(g->out, "  sd r1, %d(r14)\n", g->home_off[o->d.n]);
+  }
+  return 0;
+}
+
+// rd = ra + b, ra - b, ... con le costanti come immediati.
+static void emit_add(Gen* g, int rd, Val a, int ra, Val b, int rb)
 {
   if (a.kind == VA_CONST && b.kind == VA_CONST)
   {
@@ -93,15 +255,16 @@ static void emit_add(Gen* g, int rd, Val a, Val b)
     fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, rd, (unsigned long long)b.value);
   }
   else if (b.kind == VA_CONST)
-    fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, reg_of(g, a), (unsigned long long)b.value);
+    fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, ra, (unsigned long long)b.value);
   else if (a.kind == VA_CONST)
-    fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, reg_of(g, b), (unsigned long long)a.value);
+    fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, rb, (unsigned long long)a.value);
   else
-    fprintf(g->out, "  add r%d, r%d, r%d\n", rd, reg_of(g, a), reg_of(g, b));
+    fprintf(g->out, "  add r%d, r%d, r%d\n", rd, ra, rb);
 }
 
-// Le costanti sono uint32, quindi -c sta sempre in un immediato a 64 bit.
-static void emit_sub(Gen* g, int rd, Val a, Val b)
+// Le costanti sono al piu' 2^32-1, quindi -c sta sempre in un immediato a 64
+// bit.
+static void emit_sub(Gen* g, int rd, Val a, int ra, Val b, int rb)
 {
   if (a.kind == VA_CONST && b.kind == VA_CONST)
   {
@@ -109,15 +272,15 @@ static void emit_sub(Gen* g, int rd, Val a, Val b)
     fprintf(g->out, "  addi r%d, r%d, -%llu\n", rd, rd, (unsigned long long)b.value);
   }
   else if (b.kind == VA_CONST)
-    fprintf(g->out, "  addi r%d, r%d, -%llu\n", rd, reg_of(g, a), (unsigned long long)b.value);
+    fprintf(g->out, "  addi r%d, r%d, -%llu\n", rd, ra, (unsigned long long)b.value);
   else if (a.kind == VA_CONST)
   {
     // rd puo' essere il registro di b: prima si nega b, poi si aggiunge a
-    fprintf(g->out, "  sub r%d, r0, r%d\n", rd, reg_of(g, b));
+    fprintf(g->out, "  sub r%d, r0, r%d\n", rd, rb);
     fprintf(g->out, "  addi r%d, r%d, %llu\n", rd, rd, (unsigned long long)a.value);
   }
   else
-    fprintf(g->out, "  sub r%d, r%d, r%d\n", rd, reg_of(g, a), reg_of(g, b));
+    fprintf(g->out, "  sub r%d, r%d, r%d\n", rd, ra, rb);
 }
 
 // rd = (ra cmp rb), 0 o 1. La macchina ha slt e sltu; gli altri si fanno da
@@ -166,18 +329,14 @@ static const char* branch_mn(Cmp cmp)
 static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
 {
   const IrOp* ops = &ir->op[f->first];
-  Gen g;
+  static Gen g;
   memset(&g, 0, sizeof g);
-  g.f   = f;
-  g.out = out;
-
-  int nlocals = f->nvars - f->nparams;
-  if (FIRST_LOCAL_REG + nlocals - 1 > LAST_TEMP_REG)
-    return vc_fail(f->first < ir->nops ? ops[0].line : 0,
-                   "'%s': %d locali, e i registri sono %d (r%d..r%d): lo spill sullo "
-                   "stack non c'e' ancora", f->name, nlocals,
-                   LAST_TEMP_REG - FIRST_LOCAL_REG + 1, FIRST_LOCAL_REG, LAST_TEMP_REG);
-  for (int i = 0; i < nlocals; ++i) g.busy[FIRST_LOCAL_REG + i] = 1;
+  g.ir   = ir;
+  g.f    = f;
+  g.out  = out;
+  g.leaf = 1;
+  for (int k = 0; k < f->nops; ++k)
+    if (ops[k].op == IR_CALL) g.leaf = 0;
 
   for (int t = 0; t <= f->ntemps; ++t)
   {
@@ -188,14 +347,20 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
   {
     if (ops[k].a.kind == VA_TEMP) g_last_use[ops[k].a.n] = k;
     if (ops[k].b.kind == VA_TEMP) g_last_use[ops[k].b.n] = k;
+    for (int i = 0; i < ops[k].nargs; ++i)
+      if (ops[k].args[i].kind == VA_TEMP) g_last_use[ops[k].args[i].n] = k;
   }
 
+  plan_frame(&g);
   fprintf(out, "\n  .global %s\n%s:\n", f->name, f->name);
+  emit_prologue(&g);
+
   int line = 0;
   for (int k = 0; k < f->nops; ++k)
   {
     const IrOp* o = &ops[k];
     g.line = o->line;
+    g.nscratch = 0;
     if (o->op == IR_LABEL)
     {
       fprintf(out, "_L%d:\n", o->label);
@@ -208,21 +373,37 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       fprintf(out, "; %d: %.*s\n", o->line, len, s);
       line = o->line;
     }
-
-    // le costanti dei confronti, in un registro di passaggio...
-    int sa = 0, sb = 0, ra = 0, rb = 0;
-    if (o->op == IR_SET || o->op == IR_BR)
+    if (o->op == IR_CALL)
     {
-      if ((ra = operand_reg(&g, o->a, &sa)) < 0) return -1;
-      if ((rb = operand_reg(&g, o->b, &sb)) < 0) return -1;
+      if (emit_call(&g, o, k)) return -1;
+      continue;
     }
-    else if (o->a.kind != VA_CONST)
-      ra = reg_of(&g, o->a);
-    // ...gli operandi che muoiono qui liberano il registro...
+    if (o->op == IR_RET || o->op == IR_RET_VOID)
+    {
+      if (emit_return(&g, o->op == IR_RET ? &o->a : NULL)) return -1;
+      if (o->a.kind == VA_TEMP && g_last_use[o->a.n] == k) g.busy[g_reg_of[o->a.n]] = 0;
+      for (int i = 0; i < g.nscratch; ++i) g.busy[g.scratch[i]] = 0;
+      continue;
+    }
+
+    // gli operandi in un registro (le costanti di add, sub, mov e delle
+    // estensioni restano immediati)...
+    int ra = 0, rb = 0;
+    int imm = o->op == IR_ADD || o->op == IR_SUB || o->op == IR_MOV ||
+              o->op == IR_ZEXT32 || o->op == IR_SEXT32;
+    if (o->a.kind != VA_CONST || !imm)
+      if (o->op != IR_JMP && (ra = use_reg(&g, o->a)) < 0) return -1;
+    if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR)
+      if (o->b.kind != VA_CONST || !imm)
+        if ((rb = use_reg(&g, o->b)) < 0) return -1;
+    // ...gli operandi che muoiono qui e quelli di passaggio liberano il
+    // registro...
     if (o->a.kind == VA_TEMP && g_last_use[o->a.n] == k) g.busy[g_reg_of[o->a.n]] = 0;
     if (o->b.kind == VA_TEMP && g_last_use[o->b.n] == k) g.busy[g_reg_of[o->b.n]] = 0;
-    // ...prima che il risultato ne scelga uno
-    int rd = 0;
+    for (int i = 0; i < g.nscratch; ++i) g.busy[g.scratch[i]] = 0;
+    // ...prima che il risultato ne scelga uno. Una variabile in una cella si
+    // calcola in un registro di passaggio e poi si scrive.
+    int rd = 0, cell = -1;
     if (o->d.kind == VA_TEMP)
     {
       if (!g_reg_of[o->d.n])
@@ -233,16 +414,26 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       }
       rd = g_reg_of[o->d.n];
     }
+    else if (o->d.kind == VA_VAR && g.home_reg[o->d.n])
+      rd = g.home_reg[o->d.n];
     else if (o->d.kind == VA_VAR)
-      rd = reg_of(&g, o->d);
+    {
+      cell = g.home_off[o->d.n];
+      if (o->op == IR_MOV && o->a.kind != VA_CONST)
+      {
+        fprintf(out, "  sd r%d, %d(r14)\n", ra, cell);   // dritto nella cella
+        continue;
+      }
+      if ((rd = alloc_reg(&g)) < 0) return -1;
+    }
 
     switch (o->op)
     {
       case IR_ADD:
-        emit_add(&g, rd, o->a, o->b);
+        emit_add(&g, rd, o->a, ra, o->b, rb);
         break;
       case IR_SUB:
-        emit_sub(&g, rd, o->a, o->b);
+        emit_sub(&g, rd, o->a, ra, o->b, rb);
         break;
       case IR_ZEXT32:
       case IR_SEXT32:
@@ -275,19 +466,15 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       case IR_BR:
         fprintf(out, "  %s r%d, r%d, _L%d\n", branch_mn(o->cmp), ra, rb, o->label);
         break;
-      case IR_RET:
-        if (o->a.kind == VA_CONST)
-          fprintf(out, "  li r1, %llu\n", (unsigned long long)o->a.value);
-        else if (ra != 1)
-          fprintf(out, "  mov r1, r%d\n", ra);
-        fprintf(out, "  ret\n");
-        break;
-      case IR_LABEL:
+      default:
         break;
     }
 
-    if (sa) g.busy[sa] = 0;
-    if (sb) g.busy[sb] = 0;
+    if (cell >= 0)
+    {
+      fprintf(out, "  sd r%d, %d(r14)\n", rd, cell);
+      g.busy[rd] = 0;
+    }
     // un temporaneo scritto e mai letto non tiene il registro
     if (o->d.kind == VA_TEMP && g_last_use[o->d.n] < k) g.busy[rd] = 0;
   }
@@ -298,6 +485,13 @@ int vc_backend(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; %s compilato da vc: GENERATO, non si modifica a mano.\n", origin);
   fprintf(out, "\n  .text\n");
+  // le funzioni chiamate e non definite qui
+  static int called[VC_MAX_FUNC];
+  memset(called, 0, sizeof called);
+  for (int k = 0; k < ir->nops; ++k)
+    if (ir->op[k].op == IR_CALL) called[ir->op[k].callee] = 1;
+  for (int i = 0; i < ir->nfname; ++i)
+    if (called[i] && !ir->fbody[i]) fprintf(out, "  .extern %s\n", ir->fname[i]);
   for (int i = 0; i < ir->nfunc; ++i)
     if (emit_func(ir, &ir->func[i], out)) return -1;
   return 0;

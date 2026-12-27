@@ -1,19 +1,21 @@
 // ---------------------------------------------------------------------------
 //  parse.c — la fase 1 di vc, la sintassi: dai token all'albero
-//  (27/12/2026, §3.126; il corpo delle funzioni §3.127).
+//  (27/12/2026, §3.126; il corpo delle funzioni §3.127; le chiamate §3.130).
 //
 //  Discesa ricorsiva. La grammatica:
 //
 //      unita'     := funzione* EOF
-//      funzione   := tipo NOME '(' parametri ')' blocco
+//      funzione   := tiporit NOME '(' parametri ')' (blocco | ';')
 //      parametri  := 'void' | tipo NOME (',' tipo NOME)*          al massimo 4
+//      tiporit    := tipo | 'void'
 //      tipo       := 'uint32' | 'sint32' | 'boolean'
 //      blocco     := '{' istruzione* '}'
 //      istruzione := tipo NOME '=' espr ';'                        la locale
 //                  | NOME '=' espr ';'
 //                  | 'if' '(' espr ')' blocco ('else' (blocco | if))?
 //                  | 'while' '(' espr ')' blocco
-//                  | 'return' espr ';'
+//                  | 'return' espr? ';'
+//                  | ('(' 'void' ')')? chiamata ';'
 //      espr       := o
 //      o          := e ('||' e)*
 //      e          := uguale ('&&' uguale)*
@@ -21,19 +23,27 @@
 //      relaz      := somma (('<' | '<=' | '>' | '>=') somma)*
 //      somma      := unario (('+' | '-') unario)*
 //      unario     := '!' unario | '-' unario | '(' tipo ')' unario | primario
-//      primario   := NOME | COSTANTE | 'TRUE' | 'FALSE' | '(' espr ')'
+//      primario   := NOME | chiamata | COSTANTE | 'TRUE' | 'FALSE' | '(' espr ')'
+//      chiamata   := NOME '(' (espr (',' espr)*)? ')'
 //
 //  Una COSTANTE senza suffisso e' sint32 e deve starci; con u e' uint32
 //  (deciso il 27/12, §3.128: e' il C con int a 32 bit, e MISRA 7.2).
 //
 //  La precedenza e' quella del C. I tipi li controlla types.c: qui a < b < c
-//  si legge, e la' si rifiuta.
+//  si legge, e la' si rifiuta. Anche f(g(x)) si legge, e types.c lo rifiuta:
+//  una chiamata per istruzione (§3.130).
 //
-//  LE REGOLE DECISE IL 27/12 (§3.127) che stanno nella sintassi:
-//    le graffe obbligatorie dopo if, else e while          MISRA 15.6
-//    una locale nasce con un valore                         MISRA 9.1
-//    una locale non nasconde un nome visibile               MISRA 5.3
-//    l'assegnamento e' un'istruzione, non un'espressione    MISRA 13.4
+//  LE REGOLE DECISE IL 27/12 che stanno nella sintassi:
+//    le graffe obbligatorie dopo if, else e while          MISRA 15.6  §3.127
+//    una locale nasce con un valore                         MISRA 9.1   §3.127
+//    una locale non nasconde un nome visibile               MISRA 5.3   §3.127
+//    l'assegnamento e' un'istruzione, non un'espressione    MISRA 13.4  §3.127
+//    una dichiarazione da' un nome ai parametri             MISRA 8.2   §3.130
+//    la definizione combacia con la dichiarazione           MISRA 8.3   §3.130
+//
+//  UNA FUNZIONE SI DICHIARA PRIMA DI CHIAMARLA: il C99 non ha dichiarazioni
+//  implicite. Il suo nome e' visibile dalla sua firma in poi, quindi anche nel
+//  suo corpo: f che chiama f si legge, e types.c la rifiuta come ricorsione.
 //
 //  Un costrutto C che VC rifiuta per regola ha il suo messaggio; uno che VC
 //  accettera' piu' avanti dice "non ancora in vc".
@@ -47,8 +57,9 @@ typedef struct
   const TokList* t;
   int            at;
   Unit*          u;
-  Func*          f;
+  Func*          f;                     // la funzione di cui si legge il corpo
   int            active[VC_MAX_VARS];   // la variabile e' visibile qui
+  Func           firma;                 // la firma appena letta
 } Parser;
 
 // I tipi del C che VC rifiuta per nome (docs/proposta-vc.md, sezione 3).
@@ -59,7 +70,7 @@ static const char* g_c_types[] = {
 // I tipi di VC che vc non ha ancora.
 static const char* g_vc_types_later[] = {
   "uint8", "uint16", "uint64", "sint8", "sint16", "sint64",
-  "float32", "char", "void", "float", NULL
+  "float32", "char", "float", NULL
 };
 
 // Cio' che resta fuori da VC (docs/proposta-vc.md, 4.2).
@@ -89,10 +100,16 @@ static const Tok* peek(Parser* p)
   return &p->t->tok[p->at];
 }
 
+static const Tok* peek_at(Parser* p, int k)
+{
+  int i = p->at;
+  while (k-- > 0 && p->t->tok[i].kind != TK_EOF) ++i;
+  return &p->t->tok[i];
+}
+
 static const Tok* peek2(Parser* p)
 {
-  const Tok* t = &p->t->tok[p->at];
-  return t->kind == TK_EOF ? t : t + 1;
+  return peek_at(p, 1);
 }
 
 static const Tok* next(Parser* p)
@@ -139,7 +156,7 @@ static int expr_end(Parser* p, const char* term)
     return 0;
   }
   if (t->kind == TK_PUNCT && !is_punct(t, ";") && !is_punct(t, ")") &&
-      !is_punct(t, "{") && !is_punct(t, "}"))
+      !is_punct(t, "{") && !is_punct(t, "}") && !is_punct(t, ","))
     return vc_fail(t->line, "'%s': non ancora in vc", t->text);
   return vc_fail(t->line, "atteso '%s', trovato '%s'", term, shown(t));
 }
@@ -148,15 +165,23 @@ static int is_type_name(const Tok* t)
 {
   return t->kind == TK_IDENT &&
          (is_ident(t, "uint32") || is_ident(t, "sint32") || is_ident(t, "boolean") ||
+          is_ident(t, "void") ||
           in_list(t->text, g_c_types) || in_list(t->text, g_vc_types_later));
 }
 
-static int parse_type(Parser* p, Type* out)
+// Un tipo. void solo dove allow_void: il tipo restituito da una funzione.
+static int parse_type(Parser* p, Type* out, int allow_void)
 {
   const Tok* t = next(p);
   if (is_ident(t, "uint32"))  { *out = TY_UINT32; return 0; }
   if (is_ident(t, "sint32"))  { *out = TY_SINT32; return 0; }
   if (is_ident(t, "boolean")) { *out = TY_BOOL;   return 0; }
+  if (is_ident(t, "void"))
+  {
+    if (allow_void) { *out = TY_VOID; return 0; }
+    return vc_fail(t->line, "'void' qui non e' un tipo: void e' solo cio' che una "
+                   "funzione restituisce");
+  }
   if (t->kind == TK_IDENT && in_list(t->text, g_c_types))
     return vc_fail(t->line, "'%s' non e' un tipo di VC: si scrive uint32 o sint32", t->text);
   if (t->kind == TK_IDENT && in_list(t->text, g_vc_types_later))
@@ -183,6 +208,13 @@ static int find_var(Parser* p, const char* name)
 {
   for (int i = p->f->nvars - 1; i >= 0; --i)
     if (p->active[i] && strcmp(p->f->vars[i].name, name) == 0) return i;
+  return -1;
+}
+
+static int find_func(Parser* p, const char* name)
+{
+  for (int i = 0; i < p->u->nfunc; ++i)
+    if (strcmp(p->u->func[i].name, name) == 0) return i;
   return -1;
 }
 
@@ -240,6 +272,45 @@ static Stmt* new_stmt(Parser* p, StmtKind kind, int line)
 
 static Expr* parse_expr(Parser* p);
 
+// Una chiamata: il nome e' gia' letto (t), il prossimo token e' '('. Il
+// numero e i tipi degli argomenti li controlla types.c.
+static Expr* parse_call(Parser* p, const Tok* t)
+{
+  int callee = find_func(p, t->text);
+  if (callee < 0)
+  {
+    vc_fail(t->line, "'%s' non e' dichiarata: in C99 una funzione si dichiara prima "
+            "di chiamarla", t->text);
+    return NULL;
+  }
+  Expr* e = new_expr(p, EX_CALL, t->line);
+  if (!e || expect(p, "(")) return NULL;
+  e->callee = callee;
+  if (is_punct(peek(p), ")"))
+  {
+    next(p);
+    return e;
+  }
+  for (;;)
+  {
+    Expr* a = parse_expr(p);
+    if (!a) return NULL;
+    if (e->nargs == VC_MAX_PARAM)
+    {
+      vc_fail(t->line, "'%s': piu' di %d argomenti, non e' VC", t->text, VC_MAX_PARAM);
+      return NULL;
+    }
+    e->args[e->nargs++] = a;
+    if (is_punct(peek(p), ","))
+    {
+      next(p);
+      continue;
+    }
+    if (expr_end(p, ")")) return NULL;
+    return e;
+  }
+}
+
 static Expr* parse_primary(Parser* p)
 {
   const Tok* t = next(p);
@@ -253,11 +324,7 @@ static Expr* parse_primary(Parser* p)
   }
   if (t->kind == TK_IDENT)
   {
-    if (is_punct(peek(p), "("))
-    {
-      vc_fail(t->line, "'%s(...)': le chiamate non sono ancora in vc", t->text);
-      return NULL;
-    }
+    if (is_punct(peek(p), "(")) return parse_call(p, t);
     int v = find_var(p, t->text);
     if (v < 0)
     {
@@ -313,7 +380,7 @@ static Expr* parse_unary(Parser* p)
   {
     kind = EX_CAST;
     next(p);
-    if (parse_type(p, &to) || expect(p, ")")) return NULL;
+    if (parse_type(p, &to, 0) || expect(p, ")")) return NULL;
   }
   else
     return parse_primary(p);
@@ -436,6 +503,23 @@ static Stmt* parse_cond_stmt(Parser* p, StmtKind kind, const char* what)
   return s;
 }
 
+// Una chiamata da sola: f(x); o (void)f(x);
+static Stmt* parse_call_stmt(Parser* p, int discard)
+{
+  const Tok* t = next(p);
+  if (t->kind != TK_IDENT || !is_punct(peek(p), "("))
+  {
+    vc_fail(t->line, "dopo '(void)' ci vuole una chiamata, trovato '%s'", shown(t));
+    return NULL;
+  }
+  Stmt* s = new_stmt(p, ST_CALL, t->line);
+  if (!s) return NULL;
+  s->discard = discard;
+  s->e = parse_call(p, t);
+  if (!s->e || expr_end(p, ";")) return NULL;
+  return s;
+}
+
 static Stmt* parse_stmt(Parser* p)
 {
   const Tok* t = peek(p);
@@ -445,7 +529,7 @@ static Stmt* parse_stmt(Parser* p)
     Type type;
     char name[VC_NAME];
     int line;
-    if (parse_type(p, &type) || parse_name(p, "di una variabile", name, &line)) return NULL;
+    if (parse_type(p, &type, 0) || parse_name(p, "di una variabile", name, &line)) return NULL;
     if (is_punct(peek(p), ";"))
     {
       vc_fail(line, "'%s': una locale nasce con un valore", name);
@@ -468,15 +552,29 @@ static Stmt* parse_stmt(Parser* p)
     next(p);
     Stmt* s = new_stmt(p, ST_RETURN, t->line);
     if (!s) return NULL;
+    if (is_punct(peek(p), ";"))
+    {
+      next(p);
+      return s;                           // return; -- e resta NULL
+    }
     s->e = parse_expr(p);
     if (!s->e || expr_end(p, ";")) return NULL;
     return s;
+  }
+  if (is_punct(t, "(") && is_ident(peek2(p), "void") && is_punct(peek_at(p, 2), ")"))
+  {
+    next(p);
+    next(p);
+    next(p);
+    return parse_call_stmt(p, 1);
   }
   if (t->kind == TK_IDENT && in_list(t->text, g_not_vc))
   {
     vc_fail(t->line, "'%s' non e' VC (docs/proposta-vc.md, 4.2)", t->text);
     return NULL;
   }
+  if (t->kind == TK_IDENT && !in_list(t->text, g_keywords) && is_punct(peek2(p), "("))
+    return parse_call_stmt(p, 0);
   if (t->kind == TK_IDENT && !in_list(t->text, g_keywords) && is_punct(peek2(p), "="))
   {
     next(p);
@@ -519,7 +617,12 @@ static int parse_params(Parser* p)
     Type type;
     char name[VC_NAME];
     int line;
-    if (parse_type(p, &type) || parse_name(p, "di un parametro", name, &line)) return -1;
+    if (parse_type(p, &type, 0)) return -1;
+    t = peek(p);
+    if (is_punct(t, ",") || is_punct(t, ")"))
+      return vc_fail(t->line, "'%s': i parametri di una dichiarazione hanno un nome "
+                     "(MISRA 8.2)", f->name);
+    if (parse_name(p, "di un parametro", name, &line)) return -1;
     if (add_var(p, name, type, line, 1) < 0) return -1;
     ++f->nparams;
     if (!is_punct(peek(p), ",")) return 0;
@@ -527,37 +630,77 @@ static int parse_params(Parser* p)
   }
 }
 
+// Due firme della stessa funzione: stesso tipo restituito, stessi parametri,
+// con gli stessi nomi (MISRA 8.3).
+static int same_signature(const Func* a, const Func* b)
+{
+  if (a->ret != b->ret || a->nparams != b->nparams) return 0;
+  for (int i = 0; i < a->nparams; ++i)
+    if (a->vars[i].type != b->vars[i].type ||
+        strcmp(a->vars[i].name, b->vars[i].name) != 0) return 0;
+  return 1;
+}
+
+// Una funzione: la firma, poi ';' (una dichiarazione) o il corpo. La firma si
+// legge a parte (p->firma): se il nome c'e' gia', deve combaciare, e la
+// funzione resta dov'era nella tabella -- chi l'ha chiamata la nomina per
+// indice.
 static int parse_func(Parser* p)
 {
   const Tok* t = peek(p);
-  if (p->u->nfunc >= VC_MAX_FUNC)
-    return vc_fail(t->line, "troppe funzioni (il tetto e' %d)", VC_MAX_FUNC);
-  Func* f = &p->u->func[p->u->nfunc];
-  memset(f, 0, sizeof *f);
+  Func* g = &p->firma;
+  memset(g, 0, sizeof *g);
   memset(p->active, 0, sizeof p->active);
-  p->f = f;
-  f->line = t->line;
-  if (parse_type(p, &f->ret)) return -1;
-  if (parse_name(p, "di una funzione", f->name, NULL)) return -1;
-  for (int i = 0; i < p->u->nfunc; ++i)
-    if (strcmp(f->name, p->u->func[i].name) == 0)
-      return vc_fail(f->line, "'%s': gia' definita alla riga %d", f->name, p->u->func[i].line);
+  p->f = g;
+  g->line = t->line;
+  if (parse_type(p, &g->ret, 1)) return -1;
+  if (parse_name(p, "di una funzione", g->name, NULL)) return -1;
   if (expect(p, "(")) return -1;
   if (parse_params(p)) return -1;
   if (expect(p, ")")) return -1;
-  if (is_punct(peek(p), ";"))
-    return vc_fail(peek(p)->line, "'%s': una dichiarazione senza corpo, non ancora in vc",
-                   f->name);
+  int has_body = !is_punct(peek(p), ";");
+
+  int idx = find_func(p, g->name);
+  if (idx >= 0)
+  {
+    Func* old = &p->u->func[idx];
+    if (!same_signature(old, g))
+      return vc_fail(g->line, "'%s' non combacia con la dichiarazione della riga %d "
+                     "(MISRA 8.3)", g->name, old->decl_line);
+    if (has_body && old->has_body)
+      return vc_fail(g->line, "'%s': gia' definita alla riga %d", g->name, old->line);
+  }
+  else
+  {
+    if (p->u->nfunc >= VC_MAX_FUNC)
+      return vc_fail(g->line, "troppe funzioni (il tetto e' %d)", VC_MAX_FUNC);
+    idx = p->u->nfunc++;
+    p->u->func[idx] = *g;
+    p->u->func[idx].decl_line = g->line;
+  }
+
+  if (!has_body)
+  {
+    next(p);                              // ;
+    return 0;
+  }
+  // Il corpo si legge nella funzione della tabella, coi parametri della firma
+  // appena letta (gli stessi, per same_signature) e la riga della definizione.
+  Func* f = &p->u->func[idx];
+  int decl_line = f->decl_line;
+  *f = *g;
+  f->decl_line = decl_line;
+  f->has_body  = 1;
+  p->f = f;
   char what[VC_NAME + 8];
   snprintf(what, sizeof what, "%s(...)", f->name);
-  if (parse_block(p, what, &f->body, &f->end_line)) return -1;
-  ++p->u->nfunc;
-  return 0;
+  return parse_block(p, what, &f->body, &f->end_line);
 }
 
 int vc_parse(const TokList* toks, Unit* u)
 {
-  Parser p;
+  // Il Parser porta una firma intera (le sue variabili): non sta sullo stack.
+  static Parser p;
   memset(&p, 0, sizeof p);
   p.t = toks;
   p.u = u;

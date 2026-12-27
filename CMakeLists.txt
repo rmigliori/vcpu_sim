@@ -755,6 +755,17 @@ vasm_program(test_vc_segno OBJECTS t_vc_segno_main t_vc_segno)
 vasm_check(vc_segno MODE DUMPS
            EXPECT "-1 2147483647 1 0 3 -5 -2147483648 4294967295 -1"
            PROGRAM test_vc_segno)
+# vc_esterne — LE CHIAMATE VERSO L'ASSEMBLY (27/12/2026, §3.130). Il quinto
+# passo di vc visto da chi chiama: due funzioni in assembly che sporcano
+# r1..r9, r10..r13 e r14 che devono tornare com'erano. L'oracolo non vede
+# l'assembly: i numeri, e quelli dei mutanti scritti prima del codice, sono
+# nel chiamante. Le chiamate fra funzioni VC le controlla oracolo_chiamate.
+vc_object(t_vc_esterne SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/esterne.c)
+vasm_object(t_vc_esterne_main
+            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_esterne.vasm)
+vasm_program(test_vc_esterne OBJECTS t_vc_esterne_main t_vc_esterne)
+vasm_check(vc_esterne MODE DUMPS EXPECT "7 9 8 16 1010 1111 1212 1313 0"
+           PROGRAM test_vc_esterne)
 # vc --check si ferma dopo i tipi: niente da dire, niente scritto.
 add_test(NAME vc_check
          COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
@@ -764,7 +775,7 @@ set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
 # quattro decise il 27/12 (§3.127) e il return mancante; dal terzo le quattro
-# di sint32 (§3.128). cond_intera passa anche da --check, che deve fermarsi
+# di sint32 (§3.128); dal quinto quelle delle chiamate (§3.130). cond_intera passa anche da --check, che deve fermarsi
 # sugli stessi errori.
 set(_vc_err_int "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32")
 set(_vc_err_cond_intera "cond_intera[.]c:4: la condizione di 'if' non e' boolean: si confronta, per esempio n != 0u")
@@ -780,11 +791,23 @@ set(_vc_err_mescola_valore "mescola_valore[.]c:5: 'u' e' uint32 e il valore e' s
 set(_vc_err_meno_uint "meno_uint[.]c:4: '-' su un uint32: non e' VC [(]MISRA 10.1[)]")
 set(_vc_err_costante_grande "costante_grande[.]c:4: '0x80000000' non sta in sint32: si scrive 0x80000000u")
 set(_vc_err_cast_boolean "cast_boolean[.]c:5: '[(]uint32[)]' su un boolean: un boolean non diventa un numero")
+set(_vc_err_ricorsione "ricorsione[.]c:9: la chiamata a 'dispari' chiude un ciclo: dispari -> pari -> dispari, e la ricorsione non e' VC [(]docs/proposta-vc[.]md, 4[.]2[)]")
+set(_vc_err_chiamata_annidata "chiamata_annidata[.]c:9: 'g[(][.][.][.][)]' dentro un'espressione: una chiamata sta da sola, come istruzione, valore o condizione")
+set(_vc_err_risultato_ignorato "risultato_ignorato[.]c:10: il valore di 'g' non e' usato: si scrive [(]void[)]g[(][.][.][.][)] [(]MISRA 17.7[)]")
+set(_vc_err_dichiarazione_diversa "dichiarazione_diversa[.]c:5: 'g' non combacia con la dichiarazione della riga 3 [(]MISRA 8.3[)]")
+set(_vc_err_dichiarazione_senza_nomi "dichiarazione_senza_nomi[.]c:3: 'g': i parametri di una dichiarazione hanno un nome [(]MISRA 8.2[)]")
+set(_vc_err_void_valore "void_valore[.]c:9: 'niente' e' void: non ha un valore")
+set(_vc_err_return_in_void "return_in_void[.]c:4: 'f' e' void: il return non ha valore")
+set(_vc_err_argomenti "argomenti[.]c:9: 'g' vuole 2 argomenti, ne ha 1")
+set(_vc_err_non_dichiarata "non_dichiarata[.]c:5: 'g' non e' dichiarata: in C99 una funzione si dichiara prima di chiamarla")
 foreach(caso int cond_intera boolean_intero boolean_aritmetica
              locale_senza_valore nome_nascosto if_senza_graffe
              assegnamento_espressione senza_return
              mescola_confronto mescola_valore meno_uint costante_grande
-             cast_boolean)
+             cast_boolean
+             ricorsione chiamata_annidata risultato_ignorato
+             dichiarazione_diversa dichiarazione_senza_nomi void_valore
+             return_in_void argomenti non_dichiarata)
   add_test(NAME vc_errore_${caso}
            COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/${caso}.c
@@ -810,6 +833,8 @@ vc_oracolo(controllo  SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/controllo.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/controllo.casi)
 vc_oracolo(segno      SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/segno.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/segno.casi)
+vc_oracolo(chiamate   SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.casi)
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES
