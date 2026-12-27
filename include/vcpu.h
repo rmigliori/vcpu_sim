@@ -177,7 +177,7 @@ typedef enum
   OP_FMIN,    // a=fd, b=fs1, c=fs2            -> f[fd] = min(f[fs1], f[fs2])
   OP_FMAX,    // a=fd, b=fs1, c=fs2            -> f[fd] = max(f[fs1], f[fs2])
   OP_FSUB,    // a=fd, b=fs1, c=fs2            -> f[fd] = f[fs1] - f[fs2]
-  OP_FDIV,    // a=fd, b=fs1, c=fs2            -> f[fd] = f[fs1] / f[fs2]  (0 if fs2==0)
+  OP_FDIV,    // a=fd, b=fs1, c=fs2            -> f[fd] = f[fs1] / f[fs2]  (IEEE: x/0 = +-inf, 0/0 = NaN)
   OP_FNEG,    // a=fd, b=fs1                   -> f[fd] = -f[fs1]
   OP_FSQRT,   // a=fd, b=fs1                   -> f[fd] = sqrt(f[fs1])
 

@@ -1488,7 +1488,7 @@ si calcolano modulo 2⁶⁴: uno che finisce fuori dalla memoria è un bus fault
 | `fmin` | `fd, fs1, fs2` | `fd = min(fs1, fs2)` | 4 |
 | `fmax` | `fd, fs1, fs2` | `fd = max(fs1, fs2)` | 4 |
 | `fsub` | `fd, fs1, fs2` | `fd = fs1 - fs2` | 4 |
-| `fdiv` | `fd, fs1, fs2` | `fd = fs1 / fs2` (`0` se `fs2 == 0`) | 4 |
+| `fdiv` | `fd, fs1, fs2` | `fd = fs1 / fs2`; per zero il risultato IEEE: `±inf` (col segno dei due operandi, anche dello zero), `0/0` = NaN. La macchina non si ferma, a differenza di `div` | 4 |
 | `fneg` | `fd, fs1` | `fd = -fs1` | 4 |
 | `fsqrt` | `fd, fs1` | `fd = sqrt(fs1)` | 4 |
 

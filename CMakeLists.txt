@@ -555,6 +555,18 @@ foreach(v DIVU REMU)
     FAIL_REGULAR_EXPRESSION "r1 = 2")
 endforeach()
 
+# test_fdivzero — FDIV PER ZERO DA' IL RISULTATO IEEE (27/12/2026, §3.118,
+# il punto 15). Per gli float il risultato esiste (+inf, -inf, NaN), quindi la
+# macchina lo da' e prosegue, codice d'uscita 0. Il segno del NaN e' dell'host
+# (x86 stampa "-nan"). Visto rosso col simulatore di prima: quattro "= 0".
+# Mutanti: lo zero senza segno (1/-0 = +inf), il segno del dividendo ignorato
+# (-1/0 = +inf), 0/0 = 0.
+add_test(NAME fdivzero COMMAND sh -c "\"$0\" \"$1\"; echo rc=$?"
+                               $<TARGET_FILE:vcpu_sim>
+                               ${CMAKE_SOURCE_DIR}/tests/test_fdivzero.vasm)
+set_tests_properties(fdivzero PROPERTIES
+  PASS_REGULAR_EXPRESSION "f2 = inf\nf4 = -inf\nf5 = -?nan\nf7 = -inf\nr1 = 2\n.*rc=0\n")
+
 # test_ld_sd — GLI ACCESSI A 64 BIT (26/10/2026, §3.106). I registri scalari
 # sono a 64 bit e lw/sw ne portano 32: il contesto e .proc salvavano con sw, e
 # un valore oltre i 32 bit tornava troncato. Otto numeri calcolati con Python

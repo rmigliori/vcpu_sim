@@ -317,7 +317,7 @@ static void execute(VCpu* cpu, const Instr* in)
       case OP_FMIN: cpu->f[in->a] = (cpu->f[in->b] < cpu->f[in->c]) ? cpu->f[in->b] : cpu->f[in->c]; break;
       case OP_FMAX: cpu->f[in->a] = (cpu->f[in->b] > cpu->f[in->c]) ? cpu->f[in->b] : cpu->f[in->c]; break;
       case OP_FSUB: cpu->f[in->a] = cpu->f[in->b] - cpu->f[in->c];         break;
-      case OP_FDIV: cpu->f[in->a] = (cpu->f[in->c] != 0.0f) ? cpu->f[in->b] / cpu->f[in->c] : 0.0f; break;
+      case OP_FDIV: cpu->f[in->a] = cpu->f[in->b] / cpu->f[in->c];         break; // per zero: inf o NaN (IEEE, §3.118)
       case OP_FNEG: cpu->f[in->a] = -cpu->f[in->b];                        break;
       case OP_FSQRT: cpu->f[in->a] = sqrtf(cpu->f[in->b]);                 break;
 

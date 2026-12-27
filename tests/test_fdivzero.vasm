@@ -1,0 +1,37 @@
+; tests/test_fdivzero.vasm — FDIV PER ZERO DA' IL RISULTATO IEEE
+; (27/12/2026, §3.118, il punto 15).
+;
+; Per gli float il risultato di x / 0 esiste: IEEE 754 dice +inf, -inf o NaN,
+; e cosi' fanno il C e l'M33 della Pico. Il principio di §3.110: dove il
+; risultato esiste, la macchina lo da'; dove non esiste si ferma (gli interi,
+; tests/test_divzero.vasm, rc 4). Fino a oggi fdiv dava 0 (vcpu.h), e l'oracolo
+; gcc di VC avrebbe visto una differenza vera.
+;
+; --- COSA SI GUARDA (CMakeLists di primo livello) ---
+;   "f2 = inf"     1 / +0
+;   "f4 = -inf"    -1 / +0
+;   "f5 = nan"     0 / 0 (il segno del NaN lo sceglie l'host: x86 stampa
+;                  "-nan", e la regola lo ammette)
+;   "f7 = -inf"    1 / -0: lo zero ha un segno, e conta
+;   "r1 = 2"       dopo si gira: la macchina non si ferma
+;
+; Visto rosso col simulatore di prima: "f2 = 0" e tutti gli altri 0.
+
+  .text
+  .global main
+main:
+  fli f0, 0.0
+  fli f1, 1.0
+  fli f3, -1.0
+  fneg f6, f0                    ; -0
+  fdiv f2, f1, f0
+  dumpf f2                       ; inf
+  fdiv f4, f3, f0
+  dumpf f4                       ; -inf
+  fdiv f5, f0, f0
+  dumpf f5                       ; nan
+  fdiv f7, f1, f6
+  dumpf f7                       ; -inf
+  li r1, 2
+  dumps r1                       ; si continua
+  halt
