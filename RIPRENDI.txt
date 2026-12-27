@@ -64,10 +64,10 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (28/12, verificato con ls-remote): master a 1dc0d8c ovunque. La
-  Pi ha scalare allineato al VPS (pushato il 28/12, fino a questo commit).
-  GitHub ha scalare a 91eb811: i commit da 9afbea1 (il primo passo di vc)
-  in poi mancano (git log --oneline 91eb811..scalare).
+- PUSH (28/12, verificato con ls-remote): master a 1dc0d8c e scalare a
+  260a91e su VPS, Pi e GitHub. Solo sul VPS il commit che scrive questa
+  riga; un commit nuovo resta solo sul VPS finche' non si pusha
+  (git log --oneline 260a91e..scalare).
   Sulla Pi git push pi scalare (Claude, quando gli e' chiesto), su GitHub
   git push origin scalare (Roberto, dal VPS).
 - RIAVVIO DEL VPS IN SOSPESO (dal 27/12): apt ha installato il kernel
