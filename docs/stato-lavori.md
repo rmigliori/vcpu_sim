@@ -164,6 +164,18 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026)
+>
+> **Il 27/12, solo discussione e diario, nessun codice.** §3.117: un M33 e
+> un Hazard3 insieme sulla Pico, verificato sulla carta. §3.118: i punti
+> 13–18 e l'indice float di `vloadx` **tutti decisi**; da fare il codice
+> del punto 15 (`fdiv` IEEE) e del punto e (l'indice in bus fault), un
+> commit ciascuno, poi `docs/proposta-vc.md`. §3.119: **l'architettura
+> dell'utente** per il futuro (CPU scalare con VC sottoinsieme del C, CPU
+> vettoriale con un VC proprio, un simulatore del SoC fra loro, la FPGA);
+> l'ordine dei lavori non è deciso. Il punto di ripresa esatto è in
+> `RIPRENDI.txt`.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 24/12/2026, notte)
 >
 > **E infine (§3.116): gli shift per registro `sll srl sra` FATTI, i punti
@@ -4322,6 +4334,92 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.119 L'ARCHITETTURA DELL'UTENTE: scalare, vettoriale e il SoC fra loro (27/12/2026)
+
+**Sola discussione, nessun codice, nessun ramo creato.** Un'idea dell'utente
+per il futuro, scritta su sua richiesta. **Non c'è ancora un ordine dei
+lavori.** Riprende §3.113, dove la separazione era rimandata alla Pico, e la
+precisa.
+
+#### Da dove è partita
+
+L'utente ha chiesto quanto costa passare a una CPU scalare e una vettoriale
+separate. La stima di Claude, a occhio, per farlo in vcpu_sim com'è:
+**5–8 sessioni**. I pezzi:
+- una CPU senza unità vettoriale nel simulatore;
+- il canale di richieste verso la CPU 1;
+- l'altimetro rifatto, con i tempi di TRACK rimisurati e le quattro scene
+  riverificate (il pezzo più caro);
+- l'HAL senza il contesto vettoriale.
+
+L'idea dell'utente: **un ramo con la sola CPU scalare** (poi VC, poi la
+Pico) e **un ramo con una CPU vettoriale senza scheduler**, alla VSPA di
+NXP. Claude l'aveva letta come due linee che si separano per sempre. Non è
+così: **sulla FPGA si ricongiungono**.
+
+#### L'architettura (dell'utente)
+
+```
+CPU scalare      VC come sottoinsieme del C (§3.109, §3.118); il suo
+                 simulatore; lo scheduler; il ferro: la Pico
+CPU vettoriale   un VC PROPRIO, non un sottoinsieme del C; il suo simulatore;
+                 niente scheduler (come il VSPA, §3.109)
+il SoC           un simulatore di DMA, mailbox hardware e interrupt
+                 controller, con cui le due CPU interagiscono; sotto Linux
+                 puo' essere un'applicazione a parte
+la FPGA          il VHDL descrive il SoC: una CPU scalare, una vettoriale e
+                 tutti i meccanismi hw per scambiarsi buffer e informazioni
+                 NEI DUE SENSI (interrupt, mailbox hw...)
+```
+
+```
+simulatore CPU scalare ──────┐
+                             ├── simulatore del SoC: DMA, mailbox hw,
+simulatore CPU vettoriale ───┘   interrupt controller (processo a parte)
+```
+
+I meccanismi sono quelli generici di ogni SoC eterogeneo; come per §3.113,
+nel repo niente dettagli del prodotto del lavoro.
+
+#### Le osservazioni di Claude (proposte, non decise)
+
+- **Ogni pezzo si può sostituire col suo VHDL.** Sulla FPGA ci sono gli
+  stessi tre blocchi: il VHDL di uno (per esempio la CPU vettoriale) gira in
+  GHDL al posto del suo simulatore, e gli altri due restano. Si verifica un
+  blocco alla volta.
+- **Il punto difficile è il tempo.** Oggi le due CPU girano nello stesso
+  processo, al passo: per questo i test danno sempre gli stessi numeri ed
+  `equiv.py` confronta al ciclo. Con tre processi, Linux li fa avanzare come
+  vuole. Il rimedio proposto: **il simulatore del SoC comanda il tempo**.
+  Dice a ogni CPU «avanza di N cicli», raccoglie gli accessi ai dispositivi
+  e consegna gli interrupt al confine del tratto. Con N fisso il risultato è
+  deterministico. La RAM condivisa sta nella memoria condivisa di Linux.
+- **Il VC vettoriale ha bisogno di un altro oracolo**, perché senza C `gcc`
+  non serve. Il candidato è **NumPy**: il linguaggio «centrato sugli array»
+  di `docs/proposta-linguaggio-alto-livello.md` (`y[:] = a*x[:] + y[:]`,
+  `where`) viene da lì. **Quel documento diventa il seme del VC vettoriale.**
+  Va rivisto il punto 17 di §3.118, che lo cancellava: proposta di
+  tenerlo, da decidere.
+- **Cosa c'è già in vcpu_sim:** il distributore degli interrupt (INTD,
+  `test_intd0`/`test_intd1`), il ping-pong dell'ADC in hardware (§3.102), la
+  RAM condivisa col seqlock di MSG. Mancano una mailbox hardware vera e la
+  direzione dalla CPU vettoriale alla scalare, che oggi è solo abbozzata.
+- **La Pico serve anche a questo:** l'RP2350 ha FIFO hardware fra i due
+  core, nei due sensi, con interrupt, e dei *doorbell* (a memoria, da
+  verificare nel datasheet). Il lato scalare dei meccanismi (driver,
+  mailbox, interrupt fra core) si prova su ferro vero prima della FPGA.
+- **Il costo:** dividere il simulatore di oggi (due CPU uguali, INTD e ADC
+  in un solo processo) in tre è un lavoro grosso. Non va fatto subito: il
+  ramo scalare può partire col simulatore di oggi.
+
+#### Aperto
+
+- l'ordine dei lavori, e se e quando creare i due rami;
+- il punto 17: tenere `docs/proposta-linguaggio-alto-livello.md` per il VC
+  vettoriale invece di cancellarlo.
 
 ---
 

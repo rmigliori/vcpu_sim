@@ -1,8 +1,14 @@
 LA FRASE PER RIPRENDERE (dopo il 27/12/2026):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.118. Fai il codice del punto 15
-  (fdiv IEEE), poi quello del punto e (l'indice di vloadx), un commit
-  ciascuno; poi scrivi docs/proposta-vc.md.
+  Leggi docs/stato-lavori.md, §0 e poi §3.119 e §3.118. Fai il codice del
+  punto 15 (fdiv IEEE), poi quello del punto e (l'indice di vloadx), un
+  commit ciascuno; poi scrivi docs/proposta-vc.md.
+
+  ATTENZIONE (§3.119): l'utente ha un'architettura per il futuro (CPU
+  scalare, CPU vettoriale con un VC proprio, un simulatore del SoC fra
+  loro). L'ordine dei lavori NON e' deciso: prima di partire col punto 15,
+  chiedere a Roberto se l'ordine resta questo, e se il punto 17 tiene
+  docs/proposta-linguaggio-alto-livello.md (seme del VC vettoriale).
 
 IL PROSSIMO PASSO, esattamente:
 
@@ -46,8 +52,8 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 21abdf3. §3.118 e
-  questo RIPRENDI.txt non ancora committati. GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 44db36f (§3.118).
+  §3.119 non ancora committato. GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad
