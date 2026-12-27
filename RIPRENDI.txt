@@ -1,20 +1,19 @@
-LA FRASE PER RIPRENDERE (dopo il 24/12/2026, notte):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.116 e §3.112. Presentami i punti
-  13-18 e l'indice float di vloadx UNO ALLA VOLTA, con la tua proposta per
-  ognuno; poi la proposta di VC nuova.
+  Leggi docs/stato-lavori.md, §0 e poi §3.118. Fai il codice del punto 15
+  (fdiv IEEE), poi quello del punto e (l'indice di vloadx), un commit
+  ciascuno; poi scrivi docs/proposta-vc.md.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Claude presenta il punto 13 (char e boolean distinti, §3.112) con la sua
-  proposta, e aspetta la risposta di Roberto prima di passare al 14. Un
-  punto per messaggio, una strada consigliata: con troppe opzioni insieme
-  Roberto si e' perso (24/12).
-  Nessun codice finche' non approva.
+  Il punto 15 di §3.118: in vcpu.c fdiv senza il caso speciale (IEEE:
+  +inf, -inf, NaN), il commento in vcpu.h, manual.md. Il test prima, visto
+  rosso; i mutanti; ctest; UBSan; equiv.py. Un passo alla volta, una
+  strada consigliata.
 
-Lo stato (24/12/2026, notte):
+Lo stato (27/12/2026):
 
-- master pulito: 1aa4bf0, piu' il commit di questo RIPRENDI.txt. ctest
+- il codice e' fermo a 1aa4bf0 (dopo solo diario). ctest
   158/158, pulito con UBSan, equiv.py identico al ciclo.
 - L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
     1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
@@ -26,31 +25,29 @@ Lo stato (24/12/2026, notte):
           flag, mul basta)
   E prima: §3.111 (1f4e9a0) aritmetica modulo 2^64, div per zero rc 4;
   bc82666 gli indirizzi modulo 2^64.
-- Aspettano Roberto, nell'ordine:
-    13  char e boolean distinti (boolean = typedef uint8, AUTOSAR)
-    14  float64 rifiutato per nome
-    15  fdiv per zero (oggi da' 0; IEEE dice +-inf/NaN)
-    16  le promozioni intere del C (troncare o vietare alla MISRA 10.x)
-    17  la proposta di VC nuova, al posto di
-        docs/proposta-linguaggio-alto-livello.md
-    18  i vecchi: §3.108 (il segno del Barker, "dov'e' / a priori") e
-        §3.102 (il kernel sulla CPU 1)
-    e   l'indice float di vloadx/vstorex (NaN, fuori range: bus fault o
-        saturare?)
+- I PUNTI 13-18 E L'INDICE DI VLOADX: TUTTI DECISI il 27/12 (§3.118,
+  nessun codice). Da fare, nell'ordine:
+    15  fdiv per zero: il risultato IEEE                 un commit
+    e   vloadx/vstorex: indice NaN, +-inf, fuori da
+        +-2^31 -> bus fault; il resto troncato           un commit
+    17  docs/proposta-vc.md al posto di
+        docs/proposta-linguaggio-alto-livello.md (che si cancella);
+        Roberto la legge prima del commit
+  Solo regole di VC, gia' scritte in §3.118: 13 (char e boolean), 14
+  (niente double), 16 (le promozioni come il C), 18 (debiti per l'altimetro
+  in VC).
 - §3.113: l'architettura scalare/vettoriale separata e' RIMANDATA alla
   Pico. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
   repo niente dettagli di quel prodotto.
 - IL BANCO DELLA PICO, DECISO (27/12): la Pi 1 Model B+, niente acquisti;
   Roberto ora lavora da un laptop. Gia' pronti: ssh (utente hostpi),
   openocd da apt con rp2350.cfg e rp2350-riscv.cfg (niente da compilare),
-  la Debug Probe col firmware aggiornato, la UART in /dev/ttyACM0. Restano
-  gdb-multiarch sul VPS e l'accesso di Claude al banco (utente separato,
-  senza sudo). Dettagli in fondo a §3.113. Serve quando arriva la Pico,
-  dopo VC.
+  la Debug Probe col firmware aggiornato, la UART in /dev/ttyACM0.
+  Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
+  Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): la Pi aggiornata fino al commit di questo
-  RIPRENDI.txt; GitHub a 2dce3e8, mancano i due commit dopo (6f79bc6, il
-  banco in §3.113, e questo). GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 21abdf3. §3.118 e
+  questo RIPRENDI.txt non ancora committati. GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad

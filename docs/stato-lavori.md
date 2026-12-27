@@ -4325,6 +4325,175 @@ il contratto scritto.
 
 ---
 
+### 3.118 I PUNTI 13–18, uno alla volta (27/12/2026)
+
+**Sessione di decisioni, nessun codice.** I punti di §3.112 che servono a
+VC, presentati uno per messaggio con una proposta sola; ognuno qui sotto
+appena l'utente risponde.
+
+#### 13. `char` e `boolean` distinti: APPROVATO
+
+Conferma la lettura di §3.109 («ok, per tipo boolean e carattere»): **due
+tipi distinti, in memoria un byte senza segno come `uint8`**, alla MISRA.
+Li controlla `vc --check`; il codice accettato resta C valido.
+
+```
+char      i caratteri; "abc" e' char[]. Niente aritmetica (c + 1 rifiutato),
+          i confronti si' (c >= '0' && c <= '9'); verso uint8 solo col
+          cast esplicito, (uint8)c
+boolean   typedef uint8 boolean (AUTOSAR), non _Bool. Ci vanno solo
+          confronti, && || !, TRUE e FALSE: boolean ok = 5; rifiutato.
+          Le condizioni di if e while devono essere boolean: if (n)
+          rifiutato, si scrive if (n != 0u)
+```
+
+Niente codice: l'ISA ha già `lbu` e `sb` (§3.112). È una regola del
+linguaggio, va nella proposta di VC (punto 17).
+
+#### 14. Niente `double`: APPROVATO
+
+La macchina ha solo float a 32 bit (`flw`/`fsw`); la Pico pure (l'M33 ha la
+FPU a singola precisione, l'Hazard3 nessuna). Ma il C fa i conti in `double`
+anche senza scriverlo: `1.5` è un `double`, quindi `x * 1.5` con `x`
+`float32` si calcola a 64 bit, e `sqrt` è la versione double. `vc` farebbe
+32 bit, `gcc` 64: l'oracolo di §3.109 salterebbe. `vc --check` rifiuta:
+
+```
+i tipi          float64, double, long double (per nome)
+le costanti     senza suffisso f: 1.5 rifiutato, si scrive 1.5f
+le funzioni     quelle double di math.h (sqrt, fabs...): sqrtf, fabsf
+```
+
+Ogni conto float è a 32 bit su tutti i bersagli. Niente codice; se la
+macchina avrà un giorno i float a 64 bit, `float64` si riammette.
+
+#### 15. `fdiv` per zero: il risultato IEEE. APPROVATO, codice da fare
+
+Oggi `fdiv` con divisore zero dà 0, un caso speciale (`vcpu.c:320`). Il C
+(IEEE 754) e l'M33 danno `1/0 = +∞`, `-1/0 = −∞`, `0/0 = NaN`; e `fsqrt`
+di un negativo dà già NaN (usa `sqrtf` senza casi speciali). Vale il
+principio di §3.110: **dove il risultato esiste, la macchina lo dà** (per gli
+float esiste: ∞ o NaN); dove non esiste si ferma (gli interi, rc 4).
+
+Il codice, **dopo il giro dei punti, in un commit a parte**: la riga in
+`vcpu.c`, il commento in `vcpu.h`, `manual.md`; il test visto rosso (`+∞`,
+`−∞`, NaN). `fdiv` è in quattro programmi (`standalone/norm.vasm`,
+`tests/test_fctx.vasm`, `dsp/eco/impl/src/fronte.vasm`,
+`misure/m_attivita.vasm`): `ctest` ed `equiv.py` diranno se uno contava
+sullo 0.
+
+#### 16. Le promozioni intere: `vc` segue il C alla lettera. APPROVATO
+
+Il C non fa i conti nel tipo delle variabili: i tipi stretti (`uint8`,
+`sint16`...) salgono a `int` (32 bit su tutti i bersagli) prima di ogni
+operazione, e i 32 bit vanno modulo 2³²; i registri qui sono a 64 bit.
+
+```
+uint8 a = 200, b = 100;  a + b > 255u    C: vero (300)
+~a  con a = 200                          C: 0xFFFFFF37 (a sale a int)
+uint32 x = 0xFFFFFFFFu;  x + 1u          C: 0; nel registro a 64 bit 2^32
+```
+
+**`vc` fa come il C:** promuove i tipi stretti a 32 bit e dopo ogni
+operazione a 32 bit riporta il risultato a 32 bit (con segno per `sint32`,
+senza per `uint32`); i 64 bit sono quelli della macchina. Stesso sorgente,
+stesso risultato, senza elencare a mano i casi pericolosi. Il `sint32` che
+trabocca, indefinito in C, gira modulo 2³²; `gcc` come oracolo si compila
+con `-fwrapv`, che fa lo stesso.
+
+Il costo: due shift dopo le operazioni a 32 bit. Le istruzioni apposta
+(`addw`, `mulw`... di RV64) solo dopo una misura, come gli immediati del
+punto 8. Niente codice: è una regola del compilatore, va nella proposta di
+VC (punto 17).
+
+#### 17. La proposta di VC nuova: `docs/proposta-vc.md`. APPROVATO
+
+`docs/proposta-linguaggio-alto-livello.md` (settembre) descrive un altro
+linguaggio: sintassi sua (`func`, `var i: int`), array interi `x[:]` e
+`where` alla Fortran/NumPy. Non è C, contro il senso unico di §3.109. Si
+cancella (resta nella storia di git, il diario dirà il commit) e al suo
+posto un documento che raccoglie le decisioni sparse:
+
+```
+1  lo scopo        progetto di studio; VC, poi lo scheduler in C sulla Pico
+2  il senso unico  VC sottoinsieme del C; gcc oracolo (-fwrapv,
+                   -funsigned-char); vc --check guardiano su ogni build;
+                   sorgenti PORTABILI e DELLA MACCHINA
+3  i tipi          i nomi AUTOSAR; char e boolean (13); niente double (14);
+                   le promozioni come il C (16)
+4  il confine      entra solo cio' che serve al kernel: la lista la fa
+                   Claude leggendo rtos/, l'utente la approva nel documento
+5  la macchina     interi modulo 2^64, div intera per zero rc 4, fdiv IEEE
+                   (15), shift sui 6 bit bassi
+6  le strutture    l'header C sorgente unica, vc genera i .vinc
+7  i vettori       seconda fase, intrinseche con ripiego scalare per gcc;
+                   l'indice float di vloadx (punto e)
+8  il compilatore  le fasi, .vasm nella toolchain di oggi, la convenzione
+                   di chiamata
+9  il traguardo    semaphore in VC, linkato col resto, stessi dumps
+```
+
+Si scrive dopo il punto 18 e il punto e (che entra nella sezione 7);
+l'utente lo legge prima del commit.
+
+#### 18. I vecchi aperti dell'altimetro: niente assembly nuovo. APPROVATO
+
+Ricontrollati nel codice il 27/12:
+
+```
+a  il segno del Barker (§3.108)    GIA' COPERTO: dsp/test/test_barker.vasm
+                                   passa lo stesso blocco col segno -1, e il
+                                   mutante «segno ignorato» e' rosso (gate 40
+                                   1800). Le scene non lo vedono per forza:
+                                   CAL vuole l'eco forte a ogni sweep.
+                                   Chiuso.
+b  la finestra «dov'e'» contro     SCOPERTO: nessun test di DECIDI da solo,
+   «a priori» (§3.108)             le scene guardano solo la sequenza. Un
+                                   test di DECIDI che guarda la finestra,
+                                   quando l'altimetro passa a VC (con gcc
+                                   sotto Linux costa poco)
+c  il kernel sulla CPU 1 (§3.102)  rimandato alla Pico: il secondo core avra'
+                                   comunque la sua istanza dello scheduler;
+                                   multi-look e telemetria non li chiede
+                                   nessuno
+```
+
+b e c vanno nella proposta di VC, al traguardo (sezione 9), come debiti.
+
+#### e. L'indice float di `vloadx`/`vstorex`: bus fault. APPROVATO, codice da fare
+
+I registri vettoriali sono float, quindi anche gli indici. Oggi
+(`vcpu.c:453` e `:464`) `(int64_t) ((int) v[c][i]) * 4`: il cast `(int)` di
+un NaN, di ±∞ o di un valore oltre ±2³¹ è indefinito in C, e l'indirizzo
+esce a caso. **Un indice che non è un numero ferma la macchina:**
+
+```
+NaN, +-inf, fuori da +-2^31   bus fault, lo stesso codice di un indirizzo
+                              fuori dalla memoria (§3.104)
+un indice finito              troncato verso zero come il cast (int) del C:
+                              2,7 -> 2, -1,0 -> -1; poi l'indirizzo passa il
+                              controllo normale della memoria
+```
+
+Il principio di §3.110: dove il risultato non esiste, la macchina si ferma.
+Saturare darebbe un indirizzo valido ma sbagliato, in silenzio. Nel ripiego
+scalare per `gcc` un indice NaN è indefinito comunque: nessun programma VC
+corretto ci arriva.
+
+Il codice, **dopo il giro dei punti, in un commit a parte**: il controllo in
+`vcpu.c` per le due istruzioni, `manual.md`; il test visto rosso (NaN, `+∞`,
+`1e10` bus fault; `−1,0` e 2,7 validi). `vloadx` è in
+`standalone/gather.vasm` e `dsp/fft/impl/src/fft.vasm`, con indici interi
+esatti: `ctest` ed `equiv.py` non dovrebbero vedere differenze.
+
+#### Il giro è finito
+
+Tutti i punti decisi. Restano, nell'ordine: il codice del punto 15 (`fdiv`
+IEEE) e del punto e (l'indice di `vloadx`), un commit ciascuno; poi
+`docs/proposta-vc.md` (punto 17), che l'utente legge prima del commit.
+
+---
+
 ### 3.117 LA PICO: un M33 e un Hazard3 insieme, verificato sulla carta (27/12/2026)
 
 **Sessione di sola lettura, nessun codice.** Il caso misto di §3.113 era
