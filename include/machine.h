@@ -65,7 +65,8 @@ typedef struct VMachine
   VMondo   mondo;                    // fuori dalla scheda: --eco-cmd (§3.84)
   int      ncpu;                     // quante CPU hanno un programma
   int      guasto;                   // 0, o il codice d'uscita: si ferma tutto
-                                     // (3 bus fault, 4 divisione per zero)
+                                     // (3 bus fault, 4 divisione per zero,
+                                     // 5 vettoriale senza unita', §3.123)
 } VMachine;
 
 // Azzera tutto, collega le CPU alla scheda, e accende il clock: master a
@@ -96,6 +97,11 @@ void    machine_storef(VMachine* m, const VCpu* cpu, int64_t addr, float value);
 // div o rem con divisore zero: il quoziente non esiste, la scheda si ferma
 // col codice d'uscita 4 (§3.111). `cosa` e' il mnemonico.
 void    machine_div_zero(VMachine* m, const VCpu* cpu, const char* cosa);
+
+// Un'istruzione vettoriale su una CPU senza unita' vettoriale: la scheda si
+// ferma col codice d'uscita 5 (§3.123). La chiama vcpu_step PRIMA di avanzare
+// pc, quindi l'istruzione e' pc.
+void    machine_senza_vettori(VMachine* m, const VCpu* cpu, const Instr* in);
 
 // L'istruzione `mark`: una marca su un porto del marcatore, senza registri.
 // Torna 0, o -1 se il porto non e' un canale o e' riservato (la CPU si ferma:

@@ -249,6 +249,20 @@ void machine_div_zero(VMachine* m, const VCpu* cpu, const char* cosa)
   m->guasto = 4;
 }
 
+// UNA CPU SENZA UNITA' VETTORIALE (27/12/2026, §3.123, il ramo scalare).
+// L'istruzione non ha un risultato su questa CPU: la scheda si ferma come per
+// la divisione per zero, una volta sola, col codice d'uscita 5. Una trap no,
+// per la stessa decisione dell'utente (§3.110).
+void machine_senza_vettori(VMachine* m, const VCpu* cpu, const Instr* in)
+{
+  char dis[128];
+  if (m->guasto) return;
+  fprintf(stderr, "%sruntime error: istruzione vettoriale '%s' senza unita' "
+                  "vettoriale, istruzione %lld: la macchina si ferma\n", cpu->tag,
+          vcpu_disasm(in, dis, sizeof dis), (long long) cpu->pc);
+  m->guasto = 5;
+}
+
 float machine_loadf(const VMachine* m, const VCpu* cpu, int64_t addr)
 {
   float value = 0.0f;

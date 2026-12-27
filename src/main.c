@@ -112,6 +112,15 @@ static const char* g_adc_spec = NULL;
 // Il mondo esterno (--eco-cmd, §3.84): un processo che produce l'eco. Esclude
 // --adc, perche' all'antenna arriva un segnale solo.
 static const char* g_eco_cmd = NULL;
+// L'unita' vettoriale (--vettoriale, §3.123): tutte le CPU la hanno, o
+// nessuna. Nel ramo scalare il default e' nessuna.
+static int g_vettoriale = 0;
+
+// Applicata dopo machine_init, che azzera tutto, come la traccia.
+static void apply_vettoriale(VMachine* m)
+{
+  for (int i = 0; i < NUM_CPU; ++i) m->cpu[i].vettoriale = g_vettoriale;
+}
 
 // ---------------------------------------------------------------------------
 //  Il marcatore: accensione e scarico.
@@ -271,8 +280,9 @@ static int apply_eco(VMachine* m)
 
 // Alla fine della corsa: un mondo guasto, o uscito male, la invalida.
 // Il codice d'uscita di una corsa: 3 se la macchina si e' fermata per un
-// accesso fuori memoria (§3.104), 4 per una divisione per zero (§3.111), 1 se
-// il mondo esterno non si e' chiuso bene.
+// accesso fuori memoria (§3.104), 4 per una divisione per zero (§3.111), 5 per
+// un'istruzione vettoriale senza unita' vettoriale (§3.123), 1 se il mondo
+// esterno non si e' chiuso bene.
 // Il mondo si chiude comunque.
 static int close_eco(VMachine* m)
 {
@@ -287,6 +297,7 @@ static int cmd_legacy(const char* path, RunMode mode)
   char err[1024] = {0};   // un errore porta la catena degli include (§3.93)
 
   machine_init(&m);
+  apply_vettoriale(&m);
   if (apply_kbd_trace(&m) != 0) return 2;
   if (apply_adc_signal(&m) != 0) return 2;
   int len = assemble(path, m.ram[0], prog, err, sizeof err);
@@ -527,6 +538,7 @@ static int cmd_run(int argc, char** argv)
     else if (strcmp(argv[i], "--adc") == 0 && i + 1 < argc) g_adc_spec = argv[++i];
     else if (strcmp(argv[i], "--eco-cmd") == 0 && i + 1 < argc) g_eco_cmd = argv[++i];
     else if (strcmp(argv[i], "--marks") == 0 && i + 1 < argc) g_marche_out = argv[++i];
+    else if (strcmp(argv[i], "--vettoriale") == 0) g_vettoriale = 1;
     else if (npaths < NUM_CPU) paths[npaths++] = argv[i];
     else
     {
@@ -538,7 +550,7 @@ static int cmd_run(int argc, char** argv)
   if (npaths == 0)
   {
     fprintf(stderr, "usage: %s run <prog.vx> [<prog_cpu1.vx>] [--trace|--debug] [--kbd <ciclo:car,...>]"
-                    " [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>]\n", argv[0]);
+                    " [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>] [--vettoriale]\n", argv[0]);
     return 2;
   }
   // Il debugger ha UNA tabella delle etichette: con due programmi i nomi si
@@ -578,6 +590,7 @@ static int cmd_run(int argc, char** argv)
     }
 
   machine_init(&m);
+  apply_vettoriale(&m);
   if (apply_kbd_trace(&m) != 0)  { rc = 2; goto fine; }
   if (apply_adc_signal(&m) != 0) { rc = 2; goto fine; }
   if (apply_eco(&m) != 0)        { rc = 2; goto fine; }
@@ -742,6 +755,7 @@ int main(int argc, char** argv)
     else if (strcmp(argv[i], "--adc") == 0 && i + 1 < argc) g_adc_spec = argv[++i];
     else if (strcmp(argv[i], "--eco-cmd") == 0 && i + 1 < argc) g_eco_cmd = argv[++i];
     else if (strcmp(argv[i], "--marks") == 0 && i + 1 < argc) g_marche_out = argv[++i];
+    else if (strcmp(argv[i], "--vettoriale") == 0) g_vettoriale = 1;
     // UN'OPZIONE SCONOSCIUTA E' UN ERRORE, non il nome del programma
     // (14/09/2026, §3.68). Qui c'era un `else path = argv[i]` che prendeva
     // QUALUNQUE argomento come il sorgente: `--marks rec.txt prog.vasm`
@@ -758,10 +772,10 @@ int main(int argc, char** argv)
   if (!path)
   {
     fprintf(stderr,
-            "usage: %s [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>] [-I <dir>]... [-D <name>]... <program.vasm>\n"
+            "usage: %s [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>] [--vettoriale] [-I <dir>]... [-D <name>]... <program.vasm>\n"
             "       %s asm <in.vasm> -o <out.vo> [-I <dir>]... [-D <name>]...\n"
             "       %s ld  <a.vo|lib.va> ... [-e <sym>] -o <out.vx>\n"
-            "       %s run <prog.vx> [<prog_cpu1.vx>] [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>]\n"
+            "       %s run <prog.vx> [<prog_cpu1.vx>] [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--marks <file>] [--vettoriale]\n"
             "       %s nm  [-n|-p] [-r] <file.vo|file.vx>\n"
             "       %s ar  <lib.va> <o1.vo> ...\n",
             argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);

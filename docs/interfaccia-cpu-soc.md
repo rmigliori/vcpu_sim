@@ -141,6 +141,10 @@ Nell'MMIO alcuni dispositivi sono **uno per CPU agli stessi indirizzi**
 un indirizzo fuori dalla memoria   bus fault: il SoC lo dice, ferma TUTTE le
                                    CPU, codice d'uscita 3
 la divisione intera per zero       ferma tutte le CPU, codice d'uscita 4
+un'istruzione vettoriale su una    ferma tutte le CPU, codice d'uscita 5
+CPU senza unita' vettoriale        (§3.123: ogni CPU ha l'unita' solo se
+                                   gliela si da', VCpu.vettoriale; nel ramo
+                                   scalare il default e' senza)
 il mondo morto o che risponde male ferma tutte le CPU, codice d'uscita 1
 ```
 

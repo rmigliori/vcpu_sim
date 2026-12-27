@@ -495,7 +495,7 @@ vasm_object(t_vectors SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/test_vectors.vasm
 
 vasm_program(test_vectors OBJECTS t_vectors LINK lib_kernel)
 
-vasm_check(vectors MODE DUMPS PROGRAM test_vectors
+vasm_check(vectors MODE DUMPS PROGRAM test_vectors ARGS --vettoriale
            EXPECT "0 0 20 19 39")
 
 # ---------------------------------------------------------------------------
@@ -628,5 +628,5 @@ vasm_object(t_banco SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/test_banco.vasm
 
 vasm_program(test_banco OBJECTS t_banco LINK lib_wait lib_kernel CONFIG banco)
 
-vasm_check(banco MODE DUMPS PROGRAM test_banco
+vasm_check(banco MODE DUMPS PROGRAM test_banco ARGS --vettoriale
            EXPECT "-1 1 1 1 4 6 1 1 1")

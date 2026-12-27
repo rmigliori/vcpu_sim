@@ -397,6 +397,10 @@ typedef struct
 
   int64_t pc;
   int     halted;
+  // L'UNITA' VETTORIALE, se questa CPU ce l'ha (27/12/2026, §3.123). Nel ramo
+  // scalare il default e' senza (vcpu_init azzera), e la accende --vettoriale.
+  // Senza, un'istruzione vettoriale ferma la macchina (machine_senza_vettori).
+  int     vettoriale;
 
   // Interrupt / status word (scalar control layer). All zero at reset, so a
   // program that never enables interrupts runs exactly as before.

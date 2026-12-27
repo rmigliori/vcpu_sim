@@ -164,9 +164,12 @@ vasm_program(multi      OBJECTS multi_main multi_saxpy)
 #  Le invarianti di regressione — §4 di docs/stato-lavori.md.
 #  Da qui in avanti "verificare che nulla si sia rotto" e' `ctest`.
 # ---------------------------------------------------------------------------
-vasm_check(saxpy      MODE STATS EXPECT "17 40 94"
+# --vettoriale (§3.123): nel ramo scalare le CPU nascono senza unita'
+# vettoriale, e i programmi che la usano la chiedono. Vale per tutti i test
+# qui sotto che portano l'opzione.
+vasm_check(saxpy      MODE STATS EXPECT "17 40 94"  ARGS --vettoriale
            SOURCE ${CMAKE_SOURCE_DIR}/standalone/saxpy.vasm)
-vasm_check(multi      MODE STATS EXPECT "18 40 95"  PROGRAM multi)
+vasm_check(multi      MODE STATS EXPECT "18 40 95"  PROGRAM multi ARGS --vettoriale)
 
 # scheduler_demo RITIRATO il 07/09/2026 insieme alla sua invariante (97/64, poi
 # 98/65): verificava l'alternanza al tick, che con lo scheduler a priorita' non
@@ -338,7 +341,7 @@ vasm_check(fctx       MODE DUMPS PROGRAM test_fctx EXPECT "0 0")
 # scalari, epc e psw si salvano interi, 8 byte, e la parte fissa passa a 132.
 vasm_object(t_fdirty    SOURCE ${CMAKE_SOURCE_DIR}/tests/test_fdirty.vasm)
 vasm_program(test_fdirty OBJECTS t_fdirty LINK lib_hal)
-vasm_check(fdirty       MODE DUMPS PROGRAM test_fdirty
+vasm_check(fdirty       MODE DUMPS PROGRAM test_fdirty ARGS --vettoriale
            EXPECT "132 196 1 2192 1 2256 1 1")
 
 # test_vcvt — LA PRIMA CONVERSIONE INTERO -> FLOAT (28/09/2026).
@@ -347,7 +350,7 @@ vasm_check(fdirty       MODE DUMPS PROGRAM test_fdirty
 # l'ISA non convertiva. Il test e' l'uso vero: I e Q alternati, un vload a
 # passo 8 per canale, vcvt, e somme ed estremi fatti a mano nel sorgente. Senza
 # vcvt escono NaN e denormali.
-vasm_check(vcvt       MODE DUMPS EXPECT "2247 2047 -2050 -2048"
+vasm_check(vcvt       MODE DUMPS EXPECT "2247 2047 -2050 -2048" ARGS --vettoriale
            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vcvt.vasm)
 
 # test_adc — L'ADC A 12 BIT, I e Q, A BLOCCHI (28/09/2026).
@@ -435,6 +438,7 @@ vasm_check(tx_at      MODE DUMPS EXPECT "1 0 60042 -1 1 60042 -1 60042 1 2 0 0 5
 # intero -- anche a meta' del blocco dopo --, coi vettori come con lw, e una sw
 # nella finestra non la cambia. Tre mutanti, nel sorgente.
 vasm_check(adc_pp     MODE DUMPS EXPECT "0 2047 2047 2047 2047 2047 0 0 0 2047 2047 2047"
+           ARGS --vettoriale
            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_adc_pp.vasm)
 
 # test_amp — DUE CPU (29/09/2026, §3.79). Due programmi, uno per CPU, sulla
@@ -490,8 +494,8 @@ set_tests_properties(locator_disaccordo PROPERTIES
 #                per sempre quattro parole in mailbox che non arrivano
 # Visti rossi col simulatore di prima: quattro messaggi e "r1 = 2", codice 0,
 # e guasto_amp appeso fino al TIMEOUT.
-add_test(NAME guasto    COMMAND vcpu_sim ${CMAKE_SOURCE_DIR}/tests/test_guasto.vasm)
-add_test(NAME guasto_rc COMMAND vcpu_sim ${CMAKE_SOURCE_DIR}/tests/test_guasto.vasm)
+add_test(NAME guasto    COMMAND vcpu_sim --vettoriale ${CMAKE_SOURCE_DIR}/tests/test_guasto.vasm)
+add_test(NAME guasto_rc COMMAND vcpu_sim --vettoriale ${CMAKE_SOURCE_DIR}/tests/test_guasto.vasm)
 set_tests_properties(guasto PROPERTIES
   PASS_REGULAR_EXPRESSION "float load out of bounds at 0x400000, istruzione 5: la macchina si ferma"
   FAIL_REGULAR_EXPRESSION "r1 = 2;0x400004")
@@ -500,7 +504,7 @@ vasm_object(t_guasto SOURCE ${CMAKE_SOURCE_DIR}/tests/test_guasto.vasm)
 vasm_program(test_guasto OBJECTS t_guasto t_amp_shared)
 get_target_property(_guasto_vx test_guasto VASM_OUTPUT)
 get_target_property(_amp1g_vx  test_amp1   VASM_OUTPUT)
-add_test(NAME guasto_amp COMMAND vcpu_sim run ${_guasto_vx} ${_amp1g_vx})
+add_test(NAME guasto_amp COMMAND vcpu_sim run ${_guasto_vx} ${_amp1g_vx} --vettoriale)
 set_tests_properties(guasto_amp PROPERTIES
   PASS_REGULAR_EXPRESSION "\\[cpu0\\] runtime error: float load out of bounds at 0x400000")
 
@@ -511,7 +515,7 @@ set_tests_properties(guasto_amp PROPERTIES
 # passava il controllo); gli altri due solo con -fsanitize=undefined.
 foreach(v NESSUNA BORDO LD PASSO)
   add_test(NAME indirizzi_${v}
-           COMMAND vcpu_sim -D ${v} ${CMAKE_SOURCE_DIR}/tests/test_indirizzi.vasm)
+           COMMAND vcpu_sim --vettoriale -D ${v} ${CMAKE_SOURCE_DIR}/tests/test_indirizzi.vasm)
   set_tests_properties(indirizzi_${v} PROPERTIES FAIL_REGULAR_EXPRESSION "r1 = 2")
 endforeach()
 set_tests_properties(indirizzi_NESSUNA PROPERTIES PASS_REGULAR_EXPRESSION
@@ -565,6 +569,37 @@ add_test(NAME fdivzero COMMAND sh -c "\"$0\" \"$1\"; echo rc=$?"
                                ${CMAKE_SOURCE_DIR}/tests/test_fdivzero.vasm)
 set_tests_properties(fdivzero PROPERTIES
   PASS_REGULAR_EXPRESSION "f2 = inf\nf4 = -inf\nf5 = -?nan\nf7 = -inf\nr1 = 2\n.*rc=0\n")
+
+# test_senza_vettori — UNA CPU SENZA UNITA' VETTORIALE (27/12/2026, §3.123,
+# il ramo scalare). Senza --vettoriale un'istruzione vettoriale ferma la
+# macchina col codice d'uscita 5; con --vettoriale gira. Tre specie: setvl
+# (alza VDIRTY), mfvl (legge), vstore (va in memoria). Visto rosso col
+# simulatore di prima: "r1 = 2" e codice 0, e "opzione sconosciuta". Mutanti:
+# le vettoriali riconosciute dal bit sporco (passano mfvl e vstore), il
+# controllo dopo l'avanzamento di pc ("istruzione 4"), l'opzione ignorata.
+foreach(v "" LEGGE SCRIVE)
+  if(v STREQUAL "")
+    set(_def "")
+    set(_nome senza_vettori)
+  else()
+    set(_def "-D ${v}")      # una stringa: $1 non quotato la divide in due
+    string(TOLOWER ${v} _min)
+    set(_nome senza_vettori_${_min})
+  endif()
+  add_test(NAME ${_nome}
+           COMMAND sh -c "\"$0\" $1 \"$2\"; echo rc=$?"
+                   $<TARGET_FILE:vcpu_sim> "${_def}"
+                   ${CMAKE_SOURCE_DIR}/tests/test_senza_vettori.vasm)
+  set_tests_properties(${_nome} PROPERTIES
+    PASS_REGULAR_EXPRESSION "istruzione vettoriale '[^']*' senza unita' vettoriale, istruzione 3: la macchina si ferma.*rc=5\n"
+    FAIL_REGULAR_EXPRESSION "r1 = 2")
+  add_test(NAME ${_nome}_con
+           COMMAND sh -c "\"$0\" --vettoriale $1 \"$2\"; echo rc=$?"
+                   $<TARGET_FILE:vcpu_sim> "${_def}"
+                   ${CMAKE_SOURCE_DIR}/tests/test_senza_vettori.vasm)
+  set_tests_properties(${_nome}_con PROPERTIES
+    PASS_REGULAR_EXPRESSION "r1 = 1\nr1 = 2\n.*rc=0\n")
+endforeach()
 
 # test_ld_sd — GLI ACCESSI A 64 BIT (26/10/2026, §3.106). I registri scalari
 # sono a 64 bit e lw/sw ne portano 32: il contesto e .proc salvavano con sw, e
@@ -960,11 +995,13 @@ vasm_check(kbd        MODE DUMPS EXPECT "0 294 0 3 121"
 
 # I 13 programmi di standalone/ devono continuare a girare da soli: qui si
 # verifica che nessuno vada in errore, non cosa stampano (solo saxpy ha
-# un'invariante numerica dichiarata, ed e' il test qui sopra).
+# un'invariante numerica dichiarata, ed e' il test qui sopra). Tutti con
+# --vettoriale (§3.123): sono gli esempi del manuale, otto su tredici usano i
+# vettori, e girano sulla macchina che li ha.
 file(GLOB STANDALONE ${CMAKE_SOURCE_DIR}/standalone/*.vasm)
 foreach(src ${STANDALONE})
   get_filename_component(nm ${src} NAME_WE)
-  add_test(NAME standalone_${nm} COMMAND vcpu_sim ${src})
+  add_test(NAME standalone_${nm} COMMAND vcpu_sim --vettoriale ${src})
 endforeach()
 
 # ---------------------------------------------------------------------------
@@ -1003,12 +1040,16 @@ endforeach()
 find_program(GJS_EXE gjs)
 if(GJS_EXE)
   set(_tc ${CMAKE_SOURCE_DIR}/tools/trace_check.sh)
-  foreach(p tmgr_marks coop vectors)
+  foreach(p tmgr_marks coop)
     add_test(NAME trace_${p}
              COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/test_${p}.vx)
   endforeach()
+  add_test(NAME trace_vectors
+           COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/test_vectors.vx
+                   -- --vettoriale)
   add_test(NAME trace_multi
-           COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/multi.vx)
+           COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/multi.vx
+                   -- --vettoriale)
   add_test(NAME trace_events
            COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/test_events.vx
                    -- --kbd "2000:a,6000:b,10000:c,14000:d,18000:e")

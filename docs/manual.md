@@ -128,13 +128,19 @@ stanno in [`cmake/vasm.cmake`](../cmake/vasm.cmake).
 ### 2.3 Eseguire un programma
 
 ```bash
-./build/vcpu_sim [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] <programma.vasm>
+./build/vcpu_sim [--trace|--debug] [--kbd <ciclo:car,...>] [--adc <Hz>,<ampiezza> | --eco-cmd <comando>] [--vettoriale] <programma.vasm>
 ```
 
 Senza flag esegue il programma normalmente. `--trace` e `--debug` sono descritti
 in §2.4; `--kbd` alimenta la tastiera con una traccia a cicli ed è descritto in
 §3.1; `--adc` dà all'ADC il suo segnale ed è descritto in §3.2, come
 `--eco-cmd`, che al posto del segnale mette un mondo esterno.
+
+**`--vettoriale`** (dal 27/12/2026, ramo `scalare`) dà l'**unità vettoriale** a
+tutte le CPU. Senza, le CPU sono solo scalari: un'istruzione vettoriale ferma
+la macchina con codice d'uscita **5** (§2.4, gli errori a runtime). Vale anche
+su `run`. Gli esempi vettoriali di questo manuale (§7) vanno lanciati con
+`--vettoriale`.
 
 C'è una quarta opzione, disponibile solo su `run`: **`--marks <file>`** scrive
 la registrazione del *marcatore* — i tag che il programma piazza scrivendo nei
@@ -323,6 +329,7 @@ Errori a runtime (su `stderr`):
 |---|---|
 | `word/float load/store out of bounds at 0x…, istruzione N: la macchina si ferma` | un accesso a un indirizzo che non è niente: né la RAM locale (1 MiB da 0), né l'MMIO, né la RAM condivisa, né (in lettura) la finestra dell'ADC. È un **bus fault**: la macchina si ferma **tutta**, su ogni CPU, e `vcpu_sim` esce con **3**. `N` è l'indice dell'istruzione che ha fatto l'accesso; di un `vload` si dice solo la prima corsia. Fino al 26/10/2026 si stampava e si proseguiva (un load dava 0), e un puntatore sbagliato in un ciclo stampava per sempre |
 | `div per zero, istruzione N: la macchina si ferma` (o `rem`, `divu`, `remu`) | un `div`, `rem`, `divu` o `remu` col divisore zero: il quoziente non esiste, nemmeno modulo 2⁶⁴. Come il bus fault, la macchina si ferma **tutta**, `rd` resta com'era, e `vcpu_sim` esce con **4**. Fino al 24/12/2026 dava `0` e si proseguiva |
+| `istruzione vettoriale '…' senza unita' vettoriale, istruzione N: la macchina si ferma` | un'istruzione vettoriale (anche una lettura come `mfvl` o `dumpv`, o una store come `vstore`) su una CPU **senza unità vettoriale**: nel ramo `scalare` è il default, e l'unità si accende con `--vettoriale` (§2.3). L'istruzione non ha effetti né costa cicli, la macchina si ferma **tutta** e `vcpu_sim` esce con **5** (dal 27/12/2026) |
 
 ---
 

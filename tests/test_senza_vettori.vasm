@@ -1,0 +1,45 @@
+; tests/test_senza_vettori.vasm — UNA CPU SENZA UNITA' VETTORIALE
+; (27/12/2026, §3.123, la fase B del ramo scalare).
+;
+; Ogni CPU ha l'unita' vettoriale solo se gliela si da' (--vettoriale): nel
+; ramo scalare il default e' senza. Un'istruzione vettoriale su una CPU che non
+; ce l'ha non ha un risultato, e la macchina si ferma come per la divisione
+; intera per zero (§3.110: una trap no), col codice d'uscita 5.
+;
+; Tre varianti dello stesso sorgente, una per specie di istruzione vettoriale:
+;   (nessuna)  setvl     scrive vl, alza VDIRTY
+;   -D LEGGE   mfvl      legge e basta: NON alza VDIRTY
+;   -D SCRIVE  vstore    va in memoria: NON alza VDIRTY
+; Le ultime due ci sono per un mutante preciso: riconoscere le istruzioni
+; vettoriali dal bit sporco (sporca_estensione) lascerebbe passare mfvl e
+; vstore.
+;
+; --- COSA SI GUARDA (CMakeLists di primo livello) ---
+;   senza --vettoriale  "istruzione vettoriale '...' senza unita' vettoriale,
+;                       istruzione 3: la macchina si ferma" (su stderr, che
+;                       esce prima di "r1 = 1"), NIENTE "r1 = 2", codice 5
+;   con --vettoriale    "r1 = 2" e codice d'uscita 0
+;
+; Visto rosso col simulatore di prima: nessun messaggio, "r1 = 2", codice 0.
+
+  .data
+buf: .space 4
+
+  .text
+  .global main
+main:
+  li r1, 1
+  dumps r1                       ; 1
+  li r2, buf
+.ifdef LEGGE
+  mfvl r3                        ; l'istruzione 3
+.else
+.ifdef SCRIVE
+  vstore v0, r2                  ; l'istruzione 3
+.else
+  setvl r3, r2                   ; l'istruzione 3
+.endif
+.endif
+  li r1, 2
+  dumps r1                       ; solo con --vettoriale
+  halt

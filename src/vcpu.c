@@ -172,6 +172,36 @@ static uint64_t sporca_estensione(int op)
 }
 
 // ---------------------------------------------------------------------------
+//  E' un'istruzione dell'UNITA' VETTORIALE? (27/12/2026, §3.123)
+//
+//  Tutte quelle che leggono o scrivono v0..v7, vl o vmask: anche le letture
+//  (mfvl, mfvmask, dumpv, dumpmask), le store (vstore, vstorex, vstorem) e le
+//  riduzioni, che sporca_estensione qui sopra NON elenca come vettoriali
+//  perche' non alzano VDIRTY. Il bit sporco e' un'altra domanda: per questa
+//  serve l'elenco intero.
+// ---------------------------------------------------------------------------
+static int e_vettoriale(int op)
+{
+  switch (op)
+  {
+    case OP_SETVL:  case OP_MFVL:   case OP_MTVL:
+    case OP_MFVMASK: case OP_MTVMASK:
+    case OP_VLOAD:  case OP_VLOADS: case OP_VLOADX:
+    case OP_VSTORE: case OP_VSTOREX: case OP_VSTOREM:
+    case OP_VADD:   case OP_VSUB:   case OP_VMUL:   case OP_VMACC:
+    case OP_VSCALE: case OP_VSPLAT: case OP_VADDS:  case OP_VMIN:  case OP_VMAX:
+    case OP_VREDSUM: case OP_VREDMAX: case OP_VREDMIN:
+    case OP_VMSLT:  case OP_VMSGT:  case OP_VMSEQ:  case OP_VMERGE:
+    case OP_VADDM:  case OP_VSUBM:  case OP_VMULM:
+    case OP_VCVT:
+    case OP_DUMPV:  case OP_DUMPMASK:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
 //  Timing model: cost (in cycles) of a single instruction. Vector ops depend
 //  on the current VL.
 // ---------------------------------------------------------------------------
@@ -789,6 +819,13 @@ const char* vcpu_disasm(const Instr* in, char* buf, size_t bufsz)
 // ---------------------------------------------------------------------------
 void vcpu_step(VCpu* cpu, const Instr* in)
 {
+  // Senza l'unita' vettoriale l'istruzione non esiste: nessun effetto, nessun
+  // ciclo, e pc resta su di lei (§3.123).
+  if (!cpu->vettoriale && e_vettoriale(in->op))
+  {
+    machine_senza_vettori(cpu->m, cpu, in);
+    return;
+  }
   cpu->pc += 1;
   cpu->instr_count += 1;
   cpu->cycles += instr_cost(in, cpu->vl);
