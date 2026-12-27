@@ -22,6 +22,7 @@
 4   l'aritmetica dei puntatori: solo indici e ++ su un array
 4   gli inizializzatori designati, per le variabili globali
 4   cinque routine dello scheduler restano in assembly, per ora
+4   quattro regole del corpo di una funzione (4.5, col secondo passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
 8   vc scritto in C, come l'assemblatore
@@ -321,6 +322,28 @@ lavoro di un cambio di contesto. **Deciso:** nella prima fase restano in
 `prio_pcb`) e i servizi. Un'interfaccia dell'HAL chiamabile dal C, per
 esempio `hal_switch(da, a)`, è un lavoro a parte. Sulla Pico cambia
 comunque, perché il Cortex-M33 commuta con PendSV (§3.109).
+
+### 4.5 Deciso il 27/12, col secondo passo di `vc`: le regole del corpo
+
+Il C le lascia libere, e il secondo passo di `vc` (§3.127: le locali,
+`if`, `while`) ne aveva bisogno. Tutte e quattro vengono da MISRA:
+
+```
+le graffe sono obbligatorie dopo if, else e while          MISRA 15.6
+  if (n > 1u) return 1u;  e' rifiutato. else if e' ammesso
+una locale nasce con un valore                             MISRA 9.1
+  uint32 x;  e' rifiutato, si scrive uint32 x = 0u;
+una locale non nasconde un nome visibile                   MISRA 5.3
+  ne' un parametro ne' un'altra locale; due blocchi fratelli
+  possono avere ognuno la sua i
+l'assegnamento e' un'istruzione, non un'espressione        MISRA 13.4
+  if (x = n) e a = b = 0u sono rifiutati
+```
+
+E una del C, che `vc` controlla: una funzione che restituisce un valore non
+arriva in fondo senza `return` (C11 6.9.1). Il controllo è prudente: vale
+un `return` in fondo al blocco, o un `if`/`else` con un `return` in fondo a
+tutti e due i rami.
 
 ---
 

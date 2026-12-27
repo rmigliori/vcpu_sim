@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il secondo passo di `vc`)
+>
+> **§3.127: il secondo passo di `vc` è fatto** (`69986ab`): le locali,
+> `if`/`else`, `while`, il `return` anticipato, i confronti, `&& || !`,
+> `boolean`, e la fase dei tipi (`vc --check`). Quattro regole nuove decise,
+> scritte anche in `docs/proposta-vc.md` 4.5. Visto rosso coi cinque
+> mutanti; `ctest` **164/164**, pulito con UBSan. Prossimo: **il terzo
+> passo, `sint32`**, di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il primo passo di `vc`)
 >
 > **§3.126: il primo passo di `vc` è fatto** (`9afbea1`). Un eseguibile in
@@ -4393,6 +4402,113 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.127 IL SECONDO PASSO DI `vc`: il corpo di una funzione (27/12/2026)
+
+**La forma, approvata dall'utente prima del codice**, con le quattro regole
+nuove. Un commit, `69986ab`.
+
+**Perché questo passo.** Riletto `semaphore.vasm` contro la sezione 9 di
+`docs/proposta-vc.md`: per arrivare a `sem_wait` mancano il controllo del
+flusso, `sint32`, le chiamate (funzioni non foglia, il frame), le strutture
+coi puntatori e le globali, il preprocessore coi `.vinc` generati, gli
+adattatori. Il controllo del flusso viene prima perché lo usano tutte le
+altre, e perché cambia la forma dell'IR (etichette e salti) finché `vc` è
+piccolo. `sint32` resta fuori apposta: è il passo dopo.
+
+**Cosa entra.** Le locali `uint32` e `boolean` (dichiarate in qualunque
+punto di un blocco), l'assegnamento, `if`/`else` (anche `else if`),
+`while`, il `return` in qualunque punto, i confronti `== != < <= > >=`,
+`&& || !`, `TRUE` e `FALSE` (nomi che `vc` conosce di suo, come `uint32`).
+Un `boolean` torna in r1, 0 o 1. Le funzioni restano foglie, l'intero resta
+`uint32`.
+
+**La fase dei tipi**, `src/vc/types.c`, fra il parser e l'abbassamento.
+Applica le regole della sezione 3 già decise (la condizione è `boolean`; in
+un `boolean` solo confronti, `&& || !`, `TRUE` e `FALSE`; niente aritmetica
+sui `boolean`) e il `return` mancante. `vc --check <in.c>` si ferma lì e
+non scrive niente.
+
+**Deciso il 27/12, le quattro regole** (scritte anche in
+`docs/proposta-vc.md`, 4.5):
+
+```
+le graffe obbligatorie dopo if, else e while        MISRA 15.6
+una locale nasce con un valore                      MISRA 9.1
+una locale non nasconde un nome visibile            MISRA 5.3
+l'assegnamento e' un'istruzione, non un'espressione MISRA 13.4
+```
+
+**L'IR con i salti.** `L1:`, `goto L1`, `if x == y goto L2`, e `t = x <u y`
+per un confronto usato come valore. I confronti dicono il segno (`<u`):
+oggi ci sono solo quelli senza. Le condizioni diventano salti; `&&` e `||`
+saltano oltre il secondo operando, come il C; un `&&` usato come valore
+passa da due `mov` su un temporaneo solo. **I temporanei vivono dentro una
+istruzione di VC** e non attraversano mai il salto all'indietro di un
+`while`.
+
+**I registri.** Una locale ha un registro fisso per tutta la funzione, da
+r5 nell'ordine in cui nasce; i temporanei prendono quelli che restano fino
+a r9, alla prima scrittura, e li liberano all'ultimo uso. Le costanti dei
+confronti prendono un registro di passaggio, lo zero è r0. Se i registri
+non bastano è un errore (sei locali, o due temporanei vivi con quattro
+locali): lo spill e r10..r13 vengono con le chiamate.
+
+**Le etichette** sono `_L1`, `_L2`...: l'assemblatore non accetta il punto
+in un nome di simbolo (`f.L1`: `invalid symbol operand`, provato). Un nome
+`_X` o `__x` è dell'implementazione (C11 7.1.3), e `vc` lo rifiuta: è il C,
+non una regola nuova.
+
+**Una cosa trovata ragionandoci.** Un `uint32` sta in un registro a 64 bit
+esteso con zeri, quindi `blt` e `bltu` danno lo stesso risultato su due
+`uint32`: il mutante «confronto con segno» resterebbe verde. Il backend usa
+`sltu` e i salti senza segno, giusti per costruzione; il mutante va nel
+test di `sint32`.
+
+**Il test.** `tests/vc/controllo.c` (`mcd` per sottrazioni, `dentro`,
+`primo_sopra`) chiamato da `tests/test_vc_controllo.vasm`: `21 7 1 0 1 4
+10`. `vc_check`: rc 0, niente scritto. Otto errori nuovi in
+`tests/vc/errori/` (`cond_intera`, `boolean_intero`, `boolean_aritmetica`,
+`locale_senza_valore`, `nome_nascosto`, `if_senza_graffe`,
+`assegnamento_espressione`, `senza_return`), in un ciclo con `int` del
+primo passo, e `vc_check_errore`. Ognuno controlla file, riga, messaggio e
+rc 1.
+
+**Visto rosso** con `vc` di prima (`controllo.c:11: 'uint32': non ancora in
+vc`, la prima locale; i nove test d'errore nuovi rossi), e coi cinque
+mutanti, uno alla volta:
+
+```
+if ed else scambiati              4294967295 7 1 0 1 0 0
+<= come <                         21 7 1 0 0 4 10
+&& come ||                        21 7 1 1 1 4 10
+il return anticipato non esce     TIMEOUT
+il while salta alla fine          609 7 1 0 1 10 10
+```
+
+**Due previsioni sbagliate, corrette nel chiamante coi numeri misurati.**
+Avevo scritto che con if/else scambiati `mcd` non finisse: gira modulo 2^32
+e finisce (0,7 s). E che il `return` che non esce desse 10: il ciclo non
+finisce più, perché il `mov r1` del `return` ha già sovrascritto `n`.
+
+**Provati a mano** i rami fuori dal test, 25 numeri tutti giusti: ogni
+confronto come valore, `!`, `||` come valore, i `boolean` come locali e
+come parametri, `==` fra due `boolean`, `else if`, `TRUE` e `FALSE` nelle
+condizioni, una costante a sinistra di un confronto, due locali `i` in
+blocchi fratelli. E venti messaggi d'errore; corretto quello di una
+dichiarazione senza corpo, che diceva «le graffe sono obbligatorie».
+
+**`ctest` 164/164** (151 + 13 di `vc`), **pulito con UBSan**, anche sulle
+prove a mano. Le righe di `vc`: da 1036 a **1974** (stima 800–1200 in
+più: +938).
+
+**Aperto, come prima:** come `gcc` vede i `typedef` di VC (ora anche
+`TRUE` e `FALSE`). Lo decide il passo dell'oracolo.
+
+**Prossimo:** il terzo passo, `sint32` con le sue promozioni e i confronti
+con segno. Claude ne propone la forma prima del codice.
 
 ---
 
