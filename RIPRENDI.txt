@@ -1,19 +1,17 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, il terzo passo di vc):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, l'oracolo):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi §3.128, §3.127 e §3.126, e docs/proposta-vc.md. Proponimi la forma
-  del quarto passo di vc, l'oracolo.
+  poi §3.129, §3.128, §3.127 e §3.126, e docs/proposta-vc.md. Proponimi
+  la forma del quinto passo di vc, le chiamate.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il quarto passo di vc, consigliato da Claude in §3.128: l'ORACOLO, gcc
-  sullo stesso sorgente VC (docs/proposta-vc.md, sezione 2), prima delle
-  chiamate. Il terzo e' fatto (dd45aab): sint32, le costanti con segno, il
-  meno, (uint32) e (sint32), i confronti con segno. Claude propone prima
-  la forma; porta con se' i due punti aperti: come gcc vede i typedef di
-  VC e TRUE/FALSE (#include o -include), e gcc-multilib per -m32, che
-  installa Roberto. Roberto approva, poi il codice. Il punto e resta su
-  master.
+  Il quinto passo di vc: le chiamate. Funzioni non foglia, il frame sullo
+  stack, r10..r13 e lo spill, le dichiarazioni di funzione (oggi "non
+  ancora in vc"). Il quarto e' fatto (e78241b, §3.129): l'oracolo, gcc
+  -m32 sullo stesso sorgente coi casi in tests/vc/<nome>.casi; da qui un
+  sorgente VC nuovo nei test porta il suo .casi. Claude propone prima la
+  forma, Roberto approva, poi il codice. Il punto e resta su master.
 
 Lo stato (27/12/2026):
 
@@ -25,7 +23,9 @@ Lo stato (27/12/2026):
   passo 4 nuovo). ctest 151/151, pulito con UBSan.
 - VC (src/vc/): il primo passo 9afbea1 (§3.126), funzioni foglia
   uint32; il secondo 69986ab (§3.127), il corpo di una funzione e i tipi;
-  il terzo dd45aab (§3.128), sint32. ctest 170/170, pulito con UBSan.
+  il terzo dd45aab (§3.128), sint32; il quarto e78241b (§3.129),
+  l'oracolo (gcc -m32, gcc-multilib installato il 27/12). ctest 173/173,
+  pulito con UBSan.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
   confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
   convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.

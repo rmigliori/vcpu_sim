@@ -16,6 +16,7 @@
 **Deciso il 27/12, leggendo questo documento**, in ordine di sezione:
 
 ```
+2   l'oracolo: -include dei typedef, le opzioni di gcc, i .casi
 3   i puntatori a 32 bit, su ogni bersaglio di VC; l'oracolo e' gcc -m32
 4   la conversione fra una struttura e il suo primo campo (le liste)
 4   le costanti con #define, senza enum
@@ -85,6 +86,24 @@ un sorgente, tre compilatori:
 - `-fwrapv`: un `sint32` che trabocca gira modulo 2³², come in VC (§3.118,
   punto 16);
 - `-funsigned-char`: `char` senza segno, come in VC (§3.109).
+
+**Deciso il 27/12, col quarto passo di `vc` (§3.129): l'oracolo c'è.**
+
+```
+i tipi          src/vc/gcc/vc_tipi.h (i typedef, TRUE, FALSE), passato da
+                gcc -include: il sorgente VC non lo nomina. Uno per
+                bersaglio: questo e' per gcc -m32 sotto Linux
+le opzioni      -m32 -std=c11 -O2 -fwrapv -funsigned-char
+                -Wall -Wextra -Werror
+i casi          tests/vc/<nome>.casi, una chiamata per riga con argomenti
+                costanti del tipo del parametro; tools/oracolo.py ne fa un
+                main in C e un chiamante .vasm, e ctest confronta i numeri
+                (oracolo_<nome>)
+```
+
+`-O2` fa emergere un comportamento indefinito, se ce ne fosse; `-Werror`
+perché un sorgente VC dev'essere C pulito. Senza `-m32` (il pacchetto
+`gcc-multilib`) i test dell'oracolo restano in `ctest`, disabilitati.
 
 **Il guardiano: `vc --check`** controlla solo sintassi e tipi. Gira su
 **ogni** build e **ogni** bersaglio, prima del compilatore del bersaglio: un

@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, l'oracolo)
+>
+> **§3.129: il quarto passo di `vc`, l'oracolo, è fatto** (`e78241b`): `gcc
+> -m32` sullo stesso sorgente VC, coi casi in `tests/vc/<nome>.casi`, 51
+> casi tutti d'accordo. Ogni mutante dei tre passi è rosso nell'oracolo del
+> suo passo, senza numeri scritti a mano. `ctest` **173/173**, pulito con
+> UBSan. Prossimo: **il quinto passo, le chiamate**, di cui Claude propone
+> prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il terzo passo di `vc`)
 >
 > **§3.128: il terzo passo di `vc` è fatto** (`dd45aab`): `sint32`, le
@@ -4411,6 +4420,96 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.129 IL QUARTO PASSO DI `vc`: l'oracolo (27/12/2026)
+
+**La forma, approvata dall'utente**, che ha installato `gcc-multilib` (sul
+VPS `gcc -m32` prima non trovava `bits/libc-header-start.h`; adesso vede
+`int` e i puntatori a 4 byte). Un commit, `e78241b`.
+
+**Perché adesso.** Fino al terzo passo ogni numero atteso l'ha calcolato
+Claude, ed è lì che sbagliava (due previsioni su cinque in §3.127). Con
+l'oracolo la verità la dà `gcc` sullo stesso sorgente, e un caso nuovo
+costa una riga. Prima delle chiamate, finché il linguaggio è piccolo.
+
+**Deciso il 27/12** (scritto anche in `docs/proposta-vc.md`, sezione 2):
+
+```
+i tipi       src/vc/gcc/vc_tipi.h, con gcc -include: per vc uint32,
+             sint32, boolean, TRUE e FALSE sono nomi del linguaggio, e
+             l'header e' "uno per bersaglio" (sezione 3). Niente
+             preprocessore in vc per questo
+le opzioni   -m32 -std=c11 -O2 -fwrapv -funsigned-char -Wall -Wextra -Werror
+-m32 subito  e' l'oracolo deciso; senza, i test restano disabilitati
+             ("Not Run" in ctest), mai fatti girare con un altro gcc
+il meccanismo  i .casi, tools/oracolo.py, vc --firme, cmake/oracolo_check.cmake
+```
+
+**Come funziona.** `tests/vc/<nome>.casi` ha una chiamata per riga
+(`paga(-2147483648)`), con argomenti costanti: `u` per `uint32`, niente `u`
+per `sint32`, `TRUE` e `FALSE` per `boolean`. `tools/oracolo.py` chiede a
+`vc --firme` i tipi dei parametri (`sint32 paga(sint32)`) e scrive due
+chiamanti: un `main` in C che stampa `(long long)` di ogni risultato, e un
+`.vasm` con `li`, `call`, `dumps r1`. **L'argomento dev'essere del tipo del
+parametro**, o il generatore si ferma: così il valore è già quello del
+registro (il patto: zeri per `uint32`, segno per `sint32`), e nessuno rifà
+a mano una conversione che il C farebbe in silenzio. `vc_oracolo()` in
+`cmake/vc.cmake` costruisce i due lati; `cmake/oracolo_check.cmake` li
+esegue sotto `ulimit -f` e, se differiscono, dice la chiamata e i due
+valori.
+
+**I casi:** 11 per `aritmetica`, 17 per `controllo`, 23 per `segno`: le
+chiamate dei chiamanti scritti a mano, più i bordi (0, `0x7FFFFFFF`,
+`0x80000000u`, `0xFFFFFFFFu`, −1, `INT32_MIN`). Niente `mcd` con uno zero:
+per sottrazioni non finisce. I test coi numeri scritti a mano restano.
+
+**Visto rosso** senza il generatore (`No rule to make target
+tools/oracolo.py`). Poi i mutanti, coi soli tre oracoli, **ciascuno rosso
+solo nell'oracolo del suo passo**:
+
+```
+niente zext32 (primo passo)     oracolo_aritmetica: piu_uno(0xFFFFFFFFu):
+                                gcc 0, vc 4294967296; e altri tre
+&& come || (secondo)            oracolo_controllo: dentro(0u, 1u, 9u):
+                                gcc 0, vc 1
+confronti senza segno (terzo)   oracolo_segno: in_attesa(-1): gcc 1, vc 0;
+                                e altri quattro
+il generatore estende i sint32  oracolo_segno: sei casi, fra cui
+con zeri                        massimo(-1, -1): gcc -1, vc 4294967295
+```
+
+L'ultimo mostra perché il generatore controlla i tipi: con un argomento
+esteso male `vc` sembra sbagliare senza colpa.
+
+**Due errori miei, trovati e corretti prima del commit.**
+`oracolo_check.cmake` contava male i casi (13 invece di 11): `file(STRINGS)`
+spezza la riga anche sul `;` di un commento, come ogni lista di CMake; ora
+legge il file intero e toglie i `;` prima. E in `oracolo.py` il controllo
+delle ottali veniva dopo `int(cifre, 0)`, che su `010` solleva
+un'eccezione.
+
+**Provati a mano:** quattordici errori del generatore (tipo sbagliato, `-1u`,
+fuori misura, ottale, funzione che non c'è, numero di argomenti, riga
+malformata, nessun caso, sorgente che `vc --firme` rifiuta); un oracolo
+completo sui campioni del secondo e del terzo passo, **44 casi** con
+parametri `boolean` e funzioni `(void)`, tutti d'accordo; il ramo senza
+`-m32`, simulato con un compilatore finto che rifiuta solo `-m32`: il
+messaggio in configurazione e i tre test «Not Run (Disabled)».
+
+**`ctest` 173/173** (170 + 3), **pulito con UBSan**. Le righe: +133 in `vc`
+e nel CMake esistente, 381 nei file nuovi (stima 300–500).
+
+**Da qui in poi** un sorgente VC nuovo nei test porta il suo `.casi`.
+
+**Il riavvio.** Dopo l'installazione `apt` ha segnalato un kernel nuovo
+(gira 7.0.0-38, installato 7.0.0-48): l'utente riavvia il VPS dopo questo
+passo, a lavoro committato.
+
+**Prossimo:** il quinto passo, **le chiamate**: funzioni non foglia, il
+frame sullo stack, r10..r13 e lo spill, le dichiarazioni di funzione. Claude
+ne propone la forma prima del codice.
 
 ---
 
