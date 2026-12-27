@@ -26,6 +26,8 @@
 3   uint32 e sint32: le costanti, niente mescolanze, il meno, (sint32)
     modulo 2^32 (col terzo passo)
 4   quattro regole del corpo di una funzione (4.5, col secondo passo)
+4   cinque regole delle chiamate (4.6, col quinto passo)
+8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
 8   vc scritto in C, come l'assemblatore
@@ -394,6 +396,25 @@ arriva in fondo senza `return` (C11 6.9.1). Il controllo è prudente: vale
 un `return` in fondo al blocco, o un `if`/`else` con un `return` in fondo a
 tutti e due i rami.
 
+### 4.6 Deciso il 27/12, col quinto passo di `vc`: le chiamate
+
+```
+una chiamata per istruzione: da sola (f(x);), o come valore intero di
+un'inizializzazione, di un assegnamento o di un return, o come
+condizione intera di if e while. f(g(x)) e f(a) + g(b) sono rifiutati:
+in C l'ordine fra le due chiamate non e' fissato                   MISRA 13.2
+le dichiarazioni danno un nome ai parametri                        MISRA 8.2
+la definizione combacia con la dichiarazione: stessi tipi, stessi
+nomi                                                               MISRA 8.3
+il risultato non si ignora: (void)f(x) se e' voluto                MISRA 17.7
+la ricorsione si rifiuta, anche indiretta (4.2). Fra file diversi
+vc non la vede: una funzione esterna ha il corpo altrove
+```
+
+Una funzione si dichiara prima di chiamarla (il C99 non ha dichiarazioni
+implicite); una dichiarata e non definita nel file diventa un `.extern`.
+`void` è solo un tipo restituito.
+
 ---
 
 ## 5. La macchina
@@ -550,6 +571,23 @@ r1..r9     del chiamante: una chiamata li puo' sporcare
 r10..r13   del chiamato: chi li usa li salva (lo fa gia' pool_fill)
 r14        lo stack (sp), r15 l'indirizzo di ritorno (ra), r0 zero
 ```
+
+### Deciso il 27/12, col quinto passo: la casa delle variabili e il frame
+
+Ogni variabile ha una **casa fissa** per tutta la funzione (§3.130):
+
+```
+una foglia     i parametri restano in r1..r4; le locali, nell'ordine in
+               cui nascono, in r5..r7, poi in r10..r13, poi nelle celle
+chi chiama     tutte le variabili, prima i parametri, in r10..r13 e poi
+               nelle celle; all'ingresso i parametri lasciano r1..r4
+i temporanei   r5..r9 liberi; non attraversano mai una chiamata
+```
+
+Il frame, 8 byte per voce (`sd`, `ld`): r15 se la funzione chiama, i
+r10..r13 usati, le celle. Ogni `return` rimette i registri e chiude il
+frame. La misura è scritta in un commento nel `.vasm`. La casa si sceglie
+per ordine di nascita, non per uso: un limite, da misurare.
 
 ### Deciso il 27/12: gli adattatori verso il kernel in assembly
 

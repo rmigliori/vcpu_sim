@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, le chiamate)
+>
+> **§3.130: il quinto passo di `vc`, le chiamate, è fatto** (`542d2ff`):
+> chiamate fra funzioni VC e verso l'assembly, le dichiarazioni, `void`,
+> `(void)f(x)`, il frame con r10..r13 e le celle. Cinque regole nuove, in
+> `docs/proposta-vc.md` 4.6 e sezione 8. Sei mutanti rossi; `ctest`
+> **184/184**, pulito con UBSan. Aperto per l'utente: MISRA 2.7 (parametri
+> inutilizzati), oggi li rifiuta solo l'oracolo. Prossimo: **il sesto
+> passo, le strutture e i puntatori**, di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, l'oracolo)
 >
 > **§3.129: il quarto passo di `vc`, l'oracolo, è fatto** (`e78241b`): `gcc
@@ -4420,6 +4430,107 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.130 IL QUINTO PASSO DI `vc`: le chiamate (27–28/12/2026)
+
+**La forma, approvata dall'utente prima del codice**, con cinque regole
+nuove. Un commit, `542d2ff`.
+
+**Perché adesso.** `sem_wait` è fatto quasi tutto di chiamate (`irq_save`,
+`irq_restore`, `task_block`, le code). Ed è il passo che cambia di più il
+backend: con una chiamata in mezzo r1..r9 li sporca il chiamato.
+
+**Cosa entra.** Chiamare funzioni VC dello stesso file o esterne (un
+`.extern`), fino a 4 argomenti; le dichiarazioni prima dell'uso; `void`
+come tipo restituito, `return;`, la chiamata come istruzione; `(void)f(x)`.
+
+**Deciso il 27/12, le cinque regole** (scritte anche in
+`docs/proposta-vc.md`, 4.6 e sezione 8):
+
+```
+una chiamata per istruzione: da sola, valore intero, condizione intera MISRA 13.2
+le dichiarazioni danno un nome ai parametri                         MISRA 8.2
+la definizione combacia: stessi tipi, stessi nomi                   MISRA 8.3
+il risultato non si ignora: (void)f(x)                              MISRA 17.7
+la ricorsione si rifiuta, anche indiretta (4.2); fra file no
+la casa di ogni variabile: foglia r1..r4, r5..r7, r10..r13, celle;
+chi chiama r10..r13, celle. Temporanei in r5..r9
+```
+
+La prima ha un effetto che semplifica il backend: **nessun temporaneo
+attraversa una chiamata**. Il backend lo verifica comunque, e si ferma
+con un errore interno se un registro fra r5 e r9 è occupato a una `call`.
+
+**L'IR** ha una sola operazione nuova, `t = call f(a, b)` (o `call f(a)`),
+e `ret` senza valore. Gli argomenti sono valori dell'IR; dove vanno lo
+decide il backend.
+
+**Il frame**: +0 r15 se la funzione chiama, poi i r10..r13 usati, poi le
+celle, 8 byte ciascuno (`sd`/`ld`; la macchina non chiede allineamento,
+`machine.c`). Il prologo apre e salva, ogni `return` rimette e chiude. Il
+commento `; frame di 32 byte: r15 r10 r11 r12` sta in testa a ogni
+funzione, o `; foglia, senza frame`. Una variabile in cella si carica in un
+registro di passaggio per leggerla, e si scrive con `sd`.
+
+**Il test, due sorgenti**, perché l'oracolo non vede l'assembly:
+- `tests/vc/chiamate.c` col solo oracolo (`chiamate.casi`, 21 casi):
+  `combina` (non commutativa), `triplo` (x sopravvive a due chiamate),
+  `somma_quadrati` e `quadrato_per_somme` (dichiarata prima, definita in
+  fondo), `sei` (sette variabili vive, tre in cella), `conta` (la chiamata
+  come condizione), `assoluto`, `niente`/`dopo_niente` (void), `scarta`
+  (`(void)`).
+- `tests/vc/esterne.c` col chiamante a mano `tests/test_vc_esterne.vasm`:
+  `registra` e `incrementa` in assembly sporcano r1..r9; il chiamante mette
+  valori noti in r10..r13 e controlla r14. `7 9 8 16 1010 1111 1212 1313 0`.
+- Nove errori nuovi in `tests/vc/errori/` (`ricorsione`, `chiamata_annidata`,
+  `risultato_ignorato`, `dichiarazione_diversa`, `dichiarazione_senza_nomi`,
+  `void_valore`, `return_in_void`, `argomenti`, `non_dichiarata`).
+
+**Visto rosso** con `vc` di prima (`esterne.c:9: 'void': non ancora in vc`;
+i nove errori e `oracolo_chiamate` rossi), e coi sei mutanti. I numeri delle
+esterne scritti prima del codice:
+
+```
+il prologo non salva r10        7 9 8 16 7 1111 1212 1313 0          previsto
+i parametri restano in r1..r4   7 -1 0 4294967294 1010 ... 0         previsto;
+                                e oracolo_chiamate: TIMEOUT
+r15 ne' salvato ne' rimesso     bus fault, rc 3 (previsto: TIMEOUT)
+le celle allo stesso posto      oracolo_chiamate: sei(...) gcc 392, vc 256
+gli argomenti al contrario      oracolo_chiamate: TIMEOUT
+l'epilogo non rimette r14       7 9 8 16 1010 1111 1212 1313 -32     previsto
+```
+
+**Due cose che avevo previsto male**, corrette coi fatti:
+- il mutante di r15: senza r15 salvato `ret` torna dopo l'ultima chiamata
+  interna, rifà l'epilogo, e ogni giro alza r14 di 32 finché le `ld` escono
+  dalla memoria. Rosso lo stesso; il commento del chiamante dice il misurato;
+- l'atteso di `ricorsione`: avevo scritto il ciclo `pari -> dispari -> pari`
+  alla riga 18; la visita parte da `dispari`, che la dichiarazione mette per
+  prima in tabella, e chiude `dispari -> pari -> dispari` alla riga 9.
+  Tutte e due giuste: ho corretto l'atteso, non il codice.
+
+**Provati a mano**: i campioni dei passi due e tre ripassati dall'oracolo
+(44 casi), e un campione nuovo di 11 casi con le foglie che usano r10..r13
+senza r15 (`frame di 16 byte: r10 r11`), una foglia con le celle (dieci
+variabili, due in cella), una `void` che arriva in fondo, una variabile in
+cella nei confronti, nelle conversioni e nel `return`: tutti d'accordo con
+`gcc`. Diciotto messaggi d'errore.
+
+**Una domanda aperta, per l'utente.** Nel campione nuovo `gcc -Werror`
+(nell'oracolo) ha rifiutato un parametro mai usato (`-Wunused-parameter`,
+dentro `-Wextra`); `vc` lo accetta. MISRA 2.7 («non ci sono parametri
+inutilizzati») è una regola consigliata. Se VC debba rifiutarli lo decide
+l'utente; oggi lo fa solo l'oracolo.
+
+**`ctest` 184/184** (173 + 11), **pulito con UBSan**. Le righe di `vc`
+(`src/vc/*.c *.h`, misurate su `e78241b` e `542d2ff`): da 2136 a **2698**,
++562, più i test: circa 800 in tutto, nella stima di 600–900.
+
+**Prossimo:** il sesto passo, **le strutture e i puntatori** (con le
+globali e i tipi stretti in memoria). Claude ne propone la forma prima del
+codice.
 
 ---
 
