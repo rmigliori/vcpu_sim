@@ -4593,6 +4593,34 @@ stabile del cavo. ZeroTier anche lì; un utente dedicato coi gruppi `dialout` e
 **Rimandato con la Pico** (decisione dell'utente): il banco si prepara quando
 si arriva lì, dopo VC.
 
+**Aggiornamento 27/12/2026: il banco è la Pi 1 B+ del terminale, niente
+acquisti** (decisione dell'utente). La scelta qui sopra di una Pi dedicata,
+Pi 3 o 4 o Zero 2 W, è superata. L'utente ora lavora da un laptop, e la Pi
+resta libera per fare da banco. Preparata lo stesso giorno, dall'utente in
+ssh:
+
+```
+la Pi      Raspberry Pi Model B Plus Rev 1.2: armv6l, Raspbian 12 bookworm
+           a 32 bit, SD da 29 GB (25 liberi); Ethernet e una chiavetta
+           Wi-Fi USB (Realtek 0bda:c811)
+ssh        era spento: systemctl enable --now ssh. Utente hostpi (ha sudo);
+           root via ssh resta bloccato
+openocd    da apt, la versione di Raspberry Pi (archive.raspberrypi.com,
+           0.12.0+rpt20250716): ha GIA' rp2350.cfg, rp2350-riscv.cfg e
+           rp2350-rescue.cfg. Il fork da compilare qui sopra non serve, e il
+           lato RISC-V ("a memoria, da verificare") ha la sua configurazione
+la sonda   la Debug Probe sulla USB della Pi (2e8a:000c), la UART in
+           /dev/ttyACM0. Firmware aggiornato dal laptop (debugprobe.uf2 con
+           BOOTSEL): openocd con cmsis-dap.cfg arriva a "Interface ready"
+           senza root (hostpi e' in plugdev e dialout)
+```
+
+Restano aperti: `gdb-multiarch` (sul VPS), l'accesso di Claude al banco
+(un utente separato senza sudo, coi gruppi `dialout` e `plugdev`, come detto
+sopra) e la Pico stessa, dopo VC. Il motivo della Pi dedicata resta vero: se
+questa è anche la Pi della copia di sicurezza, una shell per Claude va tenuta
+separata dall'accesso git append-only.
+
 #### Decisione (dell'utente: «sì»)
 
 **L'architettura separata è RIMANDATA alla Pico**, dove il caso misto le dà un

@@ -40,12 +40,13 @@ Lo stato (24/12/2026, notte):
 - §3.113: l'architettura scalare/vettoriale separata e' RIMANDATA alla
   Pico. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
   repo niente dettagli di quel prodotto.
-- IL BANCO DELLA PICO, APERTO: Roberto valuta una Pi ZERO 2 W dedicata
-  (col 2: la Zero W senza 2 e' ARMv6 come la Pi 1), con adattatore OTG e
-  hub USB alimentato; deve vedere se riesce a comprarla. L'alternativa e'
-  la Pi 1 Model B+ che usa da terminale. §3.113 dice ancora "una Pi
-  dedicata, Pi 3 o 4": va aggiornato quando Roberto decide. Serve solo
-  quando arriva la Pico, dopo VC.
+- IL BANCO DELLA PICO, DECISO (27/12): la Pi 1 Model B+, niente acquisti;
+  Roberto ora lavora da un laptop. Gia' pronti: ssh (utente hostpi),
+  openocd da apt con rp2350.cfg e rp2350-riscv.cfg (niente da compilare),
+  la Debug Probe col firmware aggiornato, la UART in /dev/ttyACM0. Restano
+  gdb-multiarch sul VPS e l'accesso di Claude al banco (utente separato,
+  senza sudo). Dettagli in fondo a §3.113. Serve quando arriva la Pico,
+  dopo VC.
 
 - PUSH: la Pi aggiornata il 24/12 fino al commit di questo RIPRENDI.txt
   (ls-remote). GitHub a 139ea89: 13 commit da pushare. GitHub lo fa Roberto DAL VPS
