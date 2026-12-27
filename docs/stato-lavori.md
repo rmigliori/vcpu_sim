@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il primo passo di `vc`)
+>
+> **§3.126: il primo passo di `vc` è fatto** (`9afbea1`). Un eseguibile in
+> `src/vc/`, un file per fase; funzioni foglia `uint32` con `return`, `+`,
+> `-` e costanti `u`, compilate fino al `.vasm` e linkate. Visto rosso coi
+> quattro mutanti; `ctest` **153/153**, pulito con UBSan. Aperto: come `gcc`
+> vede i `typedef` (il passo dell'oracolo). Prossimo: **il secondo passo**,
+> di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, la proposta di VC)
 >
 > **§3.125: `docs/proposta-vc.md` scritta e approvata** (`7a907dd`). VC è
@@ -4384,6 +4393,89 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.126 IL PRIMO PASSO DI `vc`: uno scheletro da un capo all'altro (27/12/2026)
+
+**La forma, approvata dall'utente prima del codice.** Il primo passo
+attraversa tutte e cinque le fasi della sezione 8 di `docs/proposta-vc.md`,
+ognuna ridotta al minimo, e il codice prodotto gira davvero sulla macchina.
+Scartato come primo passo: `vc --check` da solo, un guardiano senza niente
+da custodire. Un commit, `9afbea1`.
+
+**Dove vive.** `src/vc/`, un eseguibile `vc` a parte (non un sottocomando di
+`vcpu_sim`: non ha bisogno della macchina). Un file per fase:
+
+```
+vc.h       le strutture fra le fasi: i token, l'albero, l'IR
+lex.c      il testo -> i token (quelli del C: a+++b si legge a ++ + b)
+parse.c    i token -> l'albero, discesa ricorsiva
+lower.c    l'albero -> l'IR, e la sua stampa (--emit-ir)
+backend.c  l'IR -> il .vasm: il SOLO file che conosce i registri
+main.c     vc <in.c> -o <out.vasm> [--emit-ir <file>]; rc 0, 1, 2
+```
+
+Misurate: **1036 righe** con i commenti (la stima era 600–900). Niente
+memoria dinamica: tabelle fisse e un errore quando si riempiono, come
+`locator.c`. La fase dei tipi non ha ancora un file: c'è un tipo solo.
+
+**Cosa accetta.** Funzioni foglia con 0..4 parametri `uint32` (zero si
+scrive `(void)`), un corpo di un solo `return`, espressioni con i parametri,
+costanti col suffisso `u` (decimali o esadecimali), `+` e `-`. Tutto il
+resto è un errore con file e riga: per regola (`int`, `f()`, `1` senza `u`,
+le ottali, più di 4 argomenti) o «non ancora in vc» (`*`, `while`,
+`sint32`, `1.5f`). Con un errore il `.vasm` non resta sul disco.
+
+**Cosa produce.** L'IR della sezione 8, e il `.vasm` con la riga di VC in
+commento sopra le sue istruzioni:
+
+```
+t1 = add a, 1           piu_uno:
+t2 = zext32 t1          ; 13: return a + 1u;
+ret t2                    addi r5, r1, 1
+                          slli r5, r5, 32
+                          srli r5, r5, 32
+                          mov r1, r5
+                          ret
+```
+
+I registri, per ora: i parametri restano in r1..r4, i temporanei prendono
+r5..r9 e liberano il registro all'ultimo uso. Se i cinque non bastano è un
+errore («lo spill sullo stack non c'è ancora»). Nessuna ottimizzazione: il
+`mov r1, r5` finale si toglie quando si misura.
+
+**`cmake/vc.cmake`**: `vc_object(nome SOURCE x.c)`; `vc` scrive il `.vasm` in
+`out/vasm/`, e da lì lo assembla `vasm_object`.
+
+**Il test.** `tests/vc/aritmetica.c` (`piu_uno`, `differenza`) chiamato da
+`tests/test_vc_aritmetica.vasm`: `6 0 5 4294967293`. E
+`tests/vc/errori/int.c`: rc 1 e `int.c:5: 'int' non e' un tipo di VC: si
+scrive uint32 o sint32`.
+
+**Visto rosso** senza `vc` (CMake: `No target "vc"`), e coi quattro mutanti,
+uno alla volta:
+
+```
+niente zext32 (lower.c)       6 4294967296 5 -3     (previsto)
+argomenti scambiati           1 1 4294967291 3
+ritorno in r2                 5 4294967295 7 2
+la costante ignorata (lex.c)  5 4294967295 5 4294967293
+```
+
+Provati a mano anche i rami fuori dal test (la costante a sinistra del `-`,
+due costanti, `(void)`, quattro argomenti con le parentesi, `0u - 1u + 1u`)
+e undici messaggi d'errore. **`ctest` 153/153** (151 + 2), **pulito con
+UBSan**, anche sulle prove a mano.
+
+**Aperto, non toccato:** come `gcc` vede i `typedef` di VC (`#include` nel
+sorgente, e allora `vc` deve avere il preprocessore, o `-include` sulla riga
+di comando). Oggi `uint32` è un nome che `vc` conosce di suo, e
+`tests/vc/aritmetica.c` non si compila con `gcc`. Lo decide il passo
+dell'oracolo, insieme a `gcc-multilib`.
+
+**Prossimo:** il secondo passo di `vc`. Claude ne propone la forma prima del
+codice.
 
 ---
 

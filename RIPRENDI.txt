@@ -1,15 +1,17 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, la proposta di VC):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, il primo passo di vc):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi §3.125, e docs/proposta-vc.md. Proponimi la forma del primo passo
-  di vc.
+  poi §3.126 e §3.125, e docs/proposta-vc.md. Proponimi la forma del
+  secondo passo di vc.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il primo passo di vc (docs/proposta-vc.md, approvata il 27/12, §3.125).
-  Claude propone prima la forma: dove vive nel repo, cosa fa, il test che
-  lo vede rosso. Roberto approva, poi il codice. Il punto e resta su
-  master. Un passo alla volta, una strada consigliata.
+  Il secondo passo di vc. Il primo e' fatto (9afbea1, §3.126): src/vc/,
+  un file per fase, funzioni foglia uint32 con return, + e - e costanti u,
+  fino al .vasm. Claude propone prima la forma del secondo (cosa aggiunge
+  verso semaphore in VC, il test che lo vede rosso). Roberto approva, poi
+  il codice. Aperto: come gcc vede i typedef di VC (#include o -include),
+  lo decide il passo dell'oracolo. Il punto e resta su master.
 
 Lo stato (27/12/2026):
 
@@ -19,6 +21,8 @@ Lo stato (27/12/2026):
   --vettoriale, codice 5) e 75bc5b1 (HAL senza contesto vettoriale, frame
   132 e 196). Il buco di R6 chiuso in 57e73b1 (§3.124, test_banco col
   passo 4 nuovo). ctest 151/151, pulito con UBSan.
+- VC, IL PRIMO PASSO (9afbea1, §3.126): vc in src/vc/, ctest 153/153,
+  pulito con UBSan.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
   confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
   convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.
