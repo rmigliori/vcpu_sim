@@ -1,27 +1,21 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, sera):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.119 e §3.118. Fai il codice del
-  punto 15 (fdiv IEEE), poi quello del punto e (l'indice di vloadx), un
-  commit ciascuno; poi scrivi docs/proposta-vc.md.
-
-  ATTENZIONE (§3.119): l'utente ha un'architettura per il futuro (CPU
-  scalare, CPU vettoriale con un VC proprio, un simulatore del SoC fra
-  loro). L'ordine dei lavori NON e' deciso: prima di partire col punto 15,
-  chiedere a Roberto se l'ordine resta questo. Deciso invece: la vecchia
-  docs/proposta-linguaggio-alto-livello.md si tiene, seme del VC
-  vettoriale.
+  Leggi docs/stato-lavori.md, §0 e poi §3.120 e §3.119. Il ramo scalare,
+  fase A, se Roberto conferma l'ordine.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il punto 15 di §3.118: in vcpu.c fdiv senza il caso speciale (IEEE:
-  +inf, -inf, NaN), il commento in vcpu.h, manual.md. Il test prima, visto
-  rosso; i mutanti; ctest; UBSan; equiv.py. Un passo alla volta, una
-  strada consigliata.
+  Chiedere a Roberto se l'ordine consigliato va bene (non e' ancora
+  confermato): il ramo scalare, fase A (§3.120: il vettoriale fuori dalla
+  build, i test misti caso per caso, ctest verde), poi la fase B; il punto
+  e resta su master. Prima di toccare qualcosa Claude propone il nome del
+  ramo e l'elenco di cosa esce, e aspetta.
+  Un passo alla volta, una strada consigliata.
 
 Lo stato (27/12/2026):
 
-- il codice e' fermo a 1aa4bf0 (dopo solo diario). ctest
-  158/158, pulito con UBSan, equiv.py identico al ciclo.
+- il codice e' a 0d4581d (fdiv IEEE, §3.120). ctest
+  159/159, pulito con UBSan, equiv.py identico al ciclo.
 - L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
     1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
     6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
@@ -33,8 +27,8 @@ Lo stato (27/12/2026):
   E prima: §3.111 (1f4e9a0) aritmetica modulo 2^64, div per zero rc 4;
   bc82666 gli indirizzi modulo 2^64.
 - I PUNTI 13-18 E L'INDICE DI VLOADX: TUTTI DECISI il 27/12 (§3.118,
-  nessun codice). Da fare, nell'ordine:
-    15  fdiv per zero: il risultato IEEE                 un commit
+  nessun codice). Lo stato di ognuno:
+    15  fdiv per zero: il risultato IEEE        FATTO 0d4581d (§3.120)
     e   vloadx/vstorex: indice NaN, +-inf, fuori da
         +-2^31 -> bus fault; il resto troncato           un commit
     17  docs/proposta-vc.md, il VC scalare; accanto resta
@@ -44,8 +38,8 @@ Lo stato (27/12/2026):
   Solo regole di VC, gia' scritte in §3.118: 13 (char e boolean), 14
   (niente double), 16 (le promozioni come il C), 18 (debiti per l'altimetro
   in VC).
-- §3.113: l'architettura scalare/vettoriale separata e' RIMANDATA alla
-  Pico. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
+- §3.113: l'architettura scalare/vettoriale separata era RIMANDATA alla
+  Pico; §3.119 la precisa (l'architettura dell'utente, due rami). vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
   repo niente dettagli di quel prodotto.
 - IL BANCO DELLA PICO, DECISO (27/12): la Pi 1 Model B+, niente acquisti;
   Roberto ora lavora da un laptop. Gia' pronti: ssh (utente hostpi),
@@ -54,8 +48,8 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 44db36f (§3.118).
-  §3.119 non ancora committato. GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 0d4581d; manca il
+  commit di questo diario (§3.120). GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad

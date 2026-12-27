@@ -164,6 +164,14 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, sera)
+>
+> **§3.120: `fdiv` per zero dà il risultato IEEE, FATTO** (`0d4581d`).
+> `ctest` **159/159**, pulito con UBSan, `equiv.py` identico al ciclo.
+> Il passo consigliato dopo: **il ramo scalare, fase A** (stima in
+> §3.120), poi la fase B; il punto e resta su `master`. **Da confermare
+> con l'utente.**
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026)
 >
 > **Il 27/12, solo discussione e diario, nessun codice.** §3.117: un M33 e
@@ -4334,6 +4342,60 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.120 FDIV PER ZERO: IL RISULTATO IEEE, FATTO (27/12/2026)
+
+**Il punto 15 di §3.118, commit `0d4581d`.** L'ordine consigliato da
+Claude: il punto 15 su `master` (è scalare, il ramo lo eredita), poi il ramo
+scalare, fase A e fase B (la stima è qui sotto); il punto e (l'indice di
+`vloadx`) resta su `master`, è solo vettoriale. L'utente ha detto «vai col
+15»; il resto dell'ordine **non è ancora confermato**.
+
+`fdiv` dava 0 con divisore zero (`vcpu.c:320`, un caso speciale). Ora fa la
+divisione e basta: per gli float il risultato esiste, quindi la macchina lo
+dà e prosegue (§3.110); gli interi invece si fermano (rc 4, §3.111).
+
+```
+tests/test_fdivzero.vasm   1/+0 = inf, -1/+0 = -inf, 0/0 = nan,
+                           1/-0 = -inf (lo zero ha un segno, e conta);
+                           poi "r1 = 2" e codice d'uscita 0
+il NaN                     il segno lo sceglie l'host: x86 stampa "-nan",
+                           la regola del test ammette le due forme
+```
+
+| verifica | risultato |
+|---|---|
+| il test col simulatore di prima | **rosso**: quattro `= 0` |
+| mutante: lo zero senza segno (`copysign(inf, x)`) | rosso: `f7 = inf` (e `f5 = inf`) |
+| mutante: il segno del dividendo ignorato | rosso: `f4 = inf` |
+| mutante: `0/0 = 0` | rosso: `f5 = 0` |
+| `ctest` | **159/159** (158 + 1) |
+| UBSan (`halt_on_error=1`) | 159/159, pulito |
+| `equiv.py` contro `HEAD` | identico al ciclo, `tetto` a parte (come sempre); i quattro programmi con `fdiv` non contavano sullo 0. Uscite (909 MB) cancellate |
+
+**La stima del ramo scalare** (detta in sessione, prima della scelta
+dell'ordine). Creare il ramo non costa niente; il costo è togliere il
+vettoriale. Usano istruzioni vettoriali 30 sorgenti: tutto `dsp/` e
+`altimetro/`, il contesto in `hal/impl/src/machine.vasm`, `test_vectors` e
+`test_banco`, `m_attivita`, `m_banco`, `m_attivazione_v`, gli esempi di
+`standalone/` e `linked/multi/`, e sette test di `tests/` (`test_vcvt`,
+`test_fdirty`, `test_adc_pp`, `test_adc_at`, `test_tx_at`, `test_guasto`,
+`test_indirizzi`).
+
+```
+fase A   1 sessione    il ramo che compila e passa ctest: il vettoriale fuori
+                       dalla build (tranne l'HAL); i test misti caso per caso;
+                       il simulatore com'e'
+fase B   1-2 sessioni  il kernel scalare davvero: l'HAL senza VDIRTY, banco e
+                       frame da 2192; una CPU senza unita' vettoriale nel
+                       simulatore (un'istruzione vettoriale e' una trap); il
+                       cambio di contesto rimisurato
+```
+
+Il costo che resta: `src/` è in comune, una correzione al simulatore va
+riportata a mano sull'altro ramo.
 
 ---
 
