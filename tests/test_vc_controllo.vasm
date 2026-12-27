@@ -1,0 +1,68 @@
+; tests/test_vc_controllo.vasm — IL CORPO DI UNA FUNZIONE (27/12/2026, §3.127).
+;
+; Il chiamante, in assembly, di tests/vc/controllo.c compilato da vc: il
+; secondo passo di vc. Un boolean torna in r1, 0 o 1.
+;
+; --- I NUMERI ---
+;   21   mcd(1071, 462)
+;   7    mcd(7, 7): il ciclo che non gira
+;   1    dentro(5, 1, 9)
+;   0    dentro(0, 1, 9). Con || al posto di &&: 1
+;   1    dentro(9, 1, 9): il bordo. Con < al posto di <=: 0
+;   4    primo_sopra(10, 3): il return anticipato. Se non esce il ciclo non
+;        finisce piu' (il mov r1 del return ha gia' sovrascritto n): lo
+;        ferma il TIMEOUT di ctest
+;   10   primo_sopra(10, 20)
+; Con if ed else scambiati: 4294967295 7 1 0 1 0 0. Avevo previsto che mcd
+; non finisse; gira modulo 2^32 e finisce lo stesso (misurato, 0,7 s).
+
+  .data
+stack:  .space 64
+stack_top:
+
+  .text
+  .global main
+  .extern mcd
+  .extern dentro
+  .extern primo_sopra
+main:
+  li r14, stack_top
+
+  li r1, 1071
+  li r2, 462
+  call mcd
+  dumps r1                       ; 21
+
+  li r1, 7
+  li r2, 7
+  call mcd
+  dumps r1                       ; 7
+
+  li r1, 5
+  li r2, 1
+  li r3, 9
+  call dentro
+  dumps r1                       ; 1
+
+  li r1, 0
+  li r2, 1
+  li r3, 9
+  call dentro
+  dumps r1                       ; 0
+
+  li r1, 9
+  li r2, 1
+  li r3, 9
+  call dentro
+  dumps r1                       ; 1
+
+  li r1, 10
+  li r2, 3
+  call primo_sopra
+  dumps r1                       ; 4
+
+  li r1, 10
+  li r2, 20
+  call primo_sopra
+  dumps r1                       ; 10
+  halt

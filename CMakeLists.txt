@@ -47,6 +47,7 @@ target_link_libraries(vcpu_sim PRIVATE m)
 add_executable(vc
   src/vc/lex.c
   src/vc/parse.c
+  src/vc/types.c
   src/vc/lower.c
   src/vc/backend.c
   src/vc/main.c)
@@ -730,13 +731,54 @@ vasm_object(t_vc_aritmetica_main
 vasm_program(test_vc_aritmetica OBJECTS t_vc_aritmetica_main t_vc_aritmetica)
 vasm_check(vc_aritmetica MODE DUMPS EXPECT "6 0 5 4294967293"
            PROGRAM test_vc_aritmetica)
-# E int, rifiutato per nome (sezione 3): vc si ferma con rc 1 e dice dove.
-add_test(NAME vc_errore_int
-         COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
-                 $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/int.c
-                 ${CMAKE_BINARY_DIR}/vc_errore_int.vasm)
-set_tests_properties(vc_errore_int PROPERTIES
-  PASS_REGULAR_EXPRESSION "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32.*rc=1\n")
+
+# vc_controllo — IL CORPO DI UNA FUNZIONE (27/12/2026, §3.127). Il secondo
+# passo di vc: le locali, l'assegnamento, if/else, while, il return
+# anticipato, i confronti, && || ! e boolean. I numeri sono spiegati nel
+# chiamante. Visto rosso con vc di prima ("controllo.c:11: 'uint32': non
+# ancora in vc", la prima locale), e coi mutanti: if ed else scambiati, <=
+# come <, && come ||, il return anticipato che non esce, il salto del while
+# all'etichetta sbagliata.
+vc_object(t_vc_controllo SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/controllo.c)
+vasm_object(t_vc_controllo_main
+            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_controllo.vasm)
+vasm_program(test_vc_controllo OBJECTS t_vc_controllo_main t_vc_controllo)
+vasm_check(vc_controllo MODE DUMPS EXPECT "21 7 1 0 1 4 10"
+           PROGRAM test_vc_controllo)
+# vc --check si ferma dopo i tipi: niente da dire, niente scritto.
+add_test(NAME vc_check
+         COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
+                 $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/controllo.c)
+set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
+
+# GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
+# (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
+# quattro decise il 27/12 (§3.127) e il return mancante. cond_intera passa
+# anche da --check, che deve fermarsi sugli stessi errori.
+set(_vc_err_int "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32")
+set(_vc_err_cond_intera "cond_intera[.]c:4: la condizione di 'if' non e' boolean: si confronta, per esempio n != 0u")
+set(_vc_err_boolean_intero "boolean_intero[.]c:4: 'ok' e' boolean: ci vanno solo confronti, && [|][|] !, TRUE e FALSE")
+set(_vc_err_boolean_aritmetica "boolean_aritmetica[.]c:5: '[+]' su un boolean: non e' VC")
+set(_vc_err_locale_senza_valore "locale_senza_valore[.]c:4: 'x': una locale nasce con un valore")
+set(_vc_err_nome_nascosto "nome_nascosto[.]c:6: 'x' nasconde la locale della riga 4")
+set(_vc_err_if_senza_graffe "if_senza_graffe[.]c:5: dopo 'if [(][.][.][.][)]' ci vuole '{': le graffe sono obbligatorie")
+set(_vc_err_assegnamento_espressione "assegnamento_espressione[.]c:6: '=': l'assegnamento e' un'istruzione, non un'espressione")
+set(_vc_err_senza_return "senza_return[.]c:7: 'f' puo' arrivare in fondo senza return")
+foreach(caso int cond_intera boolean_intero boolean_aritmetica
+             locale_senza_valore nome_nascosto if_senza_graffe
+             assegnamento_espressione senza_return)
+  add_test(NAME vc_errore_${caso}
+           COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
+                   $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/${caso}.c
+                   ${CMAKE_BINARY_DIR}/vc_errore_${caso}.vasm)
+  set_tests_properties(vc_errore_${caso} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${_vc_err_${caso}}\nrc=1\n")
+endforeach()
+add_test(NAME vc_check_errore
+         COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
+                 $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/cond_intera.c)
+set_tests_properties(vc_check_errore PROPERTIES
+  PASS_REGULAR_EXPRESSION "${_vc_err_cond_intera}\nrc=1\n")
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES

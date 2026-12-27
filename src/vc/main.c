@@ -2,6 +2,7 @@
 //  main.c — vc, la riga di comando (27/12/2026, §3.126).
 //
 //      vc <in.c> -o <out.vasm> [--emit-ir <file>]
+//      vc --check <in.c>          la sintassi e i tipi, e niente altro
 //
 //  Come `vcpu_sim asm`: 0 se va bene, 1 se il sorgente ha un errore (il primo,
 //  con file e riga), 2 se la riga di comando e' sbagliata. Con un errore il
@@ -84,16 +85,19 @@ int main(int argc, char** argv)
   const char* in = NULL;
   const char* out = NULL;
   const char* ir_out = NULL;
+  int check = 0;
   for (int i = 1; i < argc; ++i)
   {
-    if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)               out = argv[++i];
+    if (strcmp(argv[i], "--check") == 0)                          check = 1;
+    else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)          out = argv[++i];
     else if (strcmp(argv[i], "--emit-ir") == 0 && i + 1 < argc)   ir_out = argv[++i];
     else if (argv[i][0] != '-' && !in)                            in = argv[i];
     else { in = NULL; break; }
   }
-  if (!in || !out)
+  if (!in || (check ? (out || ir_out) : !out))
   {
-    fprintf(stderr, "usage: %s <in.c> -o <out.vasm> [--emit-ir <file>]\n", argv[0]);
+    fprintf(stderr, "usage: %s <in.c> -o <out.vasm> [--emit-ir <file>]\n"
+                    "       %s --check <in.c>\n", argv[0], argv[0]);
     return 2;
   }
 
@@ -101,6 +105,8 @@ int main(int argc, char** argv)
   if (read_source(in)) return 1;
   if (vc_lex(g_src, &g_toks)) return 1;
   if (vc_parse(&g_toks, &g_unit)) return 1;
+  if (vc_types(&g_unit)) return 1;
+  if (check) return 0;
   if (vc_lower(&g_unit, &g_ir)) return 1;
 
   if (ir_out)

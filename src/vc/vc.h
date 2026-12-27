@@ -12,17 +12,18 @@
 //
 //      lex.c      il testo      -> i token
 //      parse.c    i token       -> l'albero (Unit)
+//      types.c    l'albero      -> l'albero coi tipi; vc --check si ferma qui
 //      lower.c    l'albero      -> l'IR (IrUnit), e la sua stampa
 //      backend.c  l'IR          -> il .vasm. Il SOLO file che conosce i
 //                                  registri della macchina
 //
-//  La fase dei tipi (vc --check) non ha ancora un file: nel primo passo c'e'
-//  un tipo solo, uint32.
-//
-//  --- IL PRIMO PASSO ---
-//  Funzioni foglia con 0..4 parametri uint32 e un corpo di un solo return;
-//  espressioni con i parametri, costanti col suffisso u, + e -. Tutto il resto
-//  e' un errore con file e riga, mai un silenzio.
+//  --- COSA C'E' ---
+//  Il primo passo (§3.126): funzioni foglia, parametri uint32, return,
+//  costanti col suffisso u, + e -. Il secondo (§3.127): il corpo di una
+//  funzione -- le locali, l'assegnamento, if/else, while, il return
+//  anticipato, i confronti, && || ! e boolean. Le funzioni restano foglie, e
+//  l'intero resta uint32. Tutto il resto e' un errore con file e riga, mai un
+//  silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -33,8 +34,10 @@
 #define VC_MAX_LINES  8192
 #define VC_MAX_TOK    16384
 #define VC_MAX_EXPR   8192
+#define VC_MAX_STMT   8192
 #define VC_MAX_FUNC   128
 #define VC_MAX_PARAM  4      // la convenzione di chiamata: r1..r4
+#define VC_MAX_VARS   64     // per funzione, parametri compresi
 #define VC_MAX_IR     16384
 
 // --- gli errori (main.c) ----------------------------------------------------
@@ -75,29 +78,70 @@ int vc_lex(const char* src, TokList* out);
 // --- 2. l'albero ------------------------------------------------------------
 typedef enum
 {
-  EX_PARAM,
-  EX_CONST,
-  EX_ADD,
-  EX_SUB
+  TY_UINT32,
+  TY_BOOL
+} Type;
+
+typedef enum
+{
+  EX_VAR,
+  EX_CONST,                 // un numero (uint32), o TRUE e FALSE (boolean)
+  EX_ADD, EX_SUB,
+  EX_EQ, EX_NE, EX_LT, EX_LE, EX_GT, EX_GE,
+  EX_AND, EX_OR, EX_NOT
 } ExprKind;
 
 typedef struct Expr
 {
   ExprKind     kind;
   int          line;
-  int          param;       // EX_PARAM: l'indice, 0..3
+  Type         type;        // EX_CONST: dal parser; il resto: da types.c
+  int          var;         // EX_VAR: l'indice in Func.vars
   uint64_t     value;       // EX_CONST
   struct Expr* l;
-  struct Expr* r;
+  struct Expr* r;           // EX_NOT: solo l
 } Expr;
+
+typedef enum
+{
+  ST_DECL,                  // vars[var] = e, la nascita di una locale
+  ST_ASSIGN,                // vars[var] = e
+  ST_IF,                    // if (e) body else els
+  ST_WHILE,                 // while (e) body
+  ST_RETURN                 // return e
+} StmtKind;
+
+typedef struct Stmt
+{
+  StmtKind     kind;
+  int          line;
+  int          var;
+  Expr*        e;
+  struct Stmt* body;
+  struct Stmt* els;         // ST_IF: NULL se non c'e' else
+  struct Stmt* next;        // l'istruzione dopo, nello stesso blocco
+} Stmt;
+
+// I parametri sono le prime nparams variabili; le locali seguono, nell'ordine
+// in cui nascono. Due locali in blocchi fratelli possono avere lo stesso nome:
+// sono due variabili.
+typedef struct
+{
+  char name[VC_NAME];
+  Type type;
+  int  line;
+} Var;
 
 typedef struct
 {
   char  name[VC_NAME];
   int   line;
+  int   end_line;           // la riga della '}' finale
+  Type  ret;
   int   nparams;
-  char  params[VC_MAX_PARAM][VC_NAME];
-  Expr* ret;                // il corpo: return ret;
+  Var   vars[VC_MAX_VARS];
+  int   nvars;
+  Stmt* body;
 } Func;
 
 typedef struct
@@ -106,42 +150,64 @@ typedef struct
   int  nfunc;
   Expr pool[VC_MAX_EXPR];
   int  nexpr;
+  Stmt stmts[VC_MAX_STMT];
+  int  nstmt;
 } Unit;
 
 int vc_parse(const TokList* toks, Unit* u);
 
-// --- 3. l'IR ----------------------------------------------------------------
+// --- 3. i tipi --------------------------------------------------------------
+int vc_types(Unit* u);
+
+// --- 4. l'IR ----------------------------------------------------------------
 //
 // A tre indirizzi, su temporanei senza limite (t1, t2...), senza SSA. NON
 // conosce la CPU (la sezione 8): niente registri, niente istruzioni di
-// vcpu_sim. Un operando e' un temporaneo, un parametro o una costante.
+// vcpu_sim. Un operando e' un temporaneo, una variabile o una costante.
+//
+// I temporanei vivono dentro UNA istruzione di VC: non attraversano mai il
+// salto all'indietro di un while. Le variabili si', e il backend le tiene in un
+// registro fisso.
 typedef enum
 {
   VA_TEMP,
-  VA_PARAM,
+  VA_VAR,
   VA_CONST
 } ValKind;
 
 typedef struct
 {
   ValKind  kind;
-  int      n;               // VA_TEMP: il numero (da 1); VA_PARAM: l'indice
+  int      n;               // VA_TEMP: il numero (da 1); VA_VAR: l'indice
   uint64_t value;           // VA_CONST
 } Val;
 
+// I confronti dell'IR dicono il segno: oggi c'e' solo uint32, quindi senza.
 typedef enum
 {
-  IR_ADD,                   // dst = a + b, su tutto il registro
-  IR_SUB,                   // dst = a - b
-  IR_ZEXT32,                // dst = a riportato a 32 bit, senza segno
+  CMP_EQ, CMP_NE, CMP_ULT, CMP_ULE, CMP_UGT, CMP_UGE
+} Cmp;
+
+typedef enum
+{
+  IR_ADD,                   // d = a + b, su tutto il registro
+  IR_SUB,                   // d = a - b
+  IR_ZEXT32,                // d = a riportato a 32 bit, senza segno
+  IR_SET,                   // d = (a cmp b), 0 o 1
+  IR_MOV,                   // d = a
+  IR_LABEL,                 // Llabel:
+  IR_JMP,                   // goto Llabel
+  IR_BR,                    // if (a cmp b) goto Llabel
   IR_RET                    // ret a
 } IrOpKind;
 
 typedef struct
 {
   IrOpKind op;
-  int      dst;             // il temporaneo scritto, 0 se nessuno
+  Val      d;               // la destinazione: un temporaneo o una variabile
   Val      a, b;
+  Cmp      cmp;             // IR_SET, IR_BR
+  int      label;           // IR_LABEL, IR_JMP, IR_BR
   int      line;            // la riga di VC da cui viene
 } IrOp;
 
@@ -149,7 +215,8 @@ typedef struct
 {
   char name[VC_NAME];
   int  nparams;
-  char params[VC_MAX_PARAM][VC_NAME];
+  Var  vars[VC_MAX_VARS];
+  int  nvars;
   int  first;               // le sue operazioni: op[first .. first+nops-1]
   int  nops;
   int  ntemps;              // t1..tntemps
@@ -161,12 +228,13 @@ typedef struct
   int    nfunc;
   IrOp   op[VC_MAX_IR];
   int    nops;
+  int    nlabels;           // L1..Lnlabels, unici nel file
 } IrUnit;
 
 int  vc_lower(const Unit* u, IrUnit* ir);
 void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out);
 
-// --- 4. il backend ----------------------------------------------------------
+// --- 5. il backend ----------------------------------------------------------
 int vc_backend(const IrUnit* ir, const char* origin, FILE* out);
 
 #endif
