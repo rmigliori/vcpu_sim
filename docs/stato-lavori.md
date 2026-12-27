@@ -164,6 +164,14 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il buco di R6)
+>
+> **§3.124: il buco di R6 è chiuso** (`57e73b1`, solo test): `test_banco`
+> ha un passo 4 nuovo, lo sforamento con i float di T sporchi, e otto
+> numeri. R6 adesso è rosso, R1 e R2 restano rossi. `ctest` **151/151**,
+> pulito con UBSan. Prossimo: **`docs/proposta-vc.md`**, che l'utente legge
+> prima del commit.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, la fase B)
 >
 > **Sul ramo `scalare`, la fase B è fatta** (§3.123): `34d6cbb` una CPU senza
@@ -4370,6 +4378,53 @@ il contratto scritto.
 
 ---
 
+### 3.124 IL BUCO DI R6 CHIUSO: lo sforamento coi float in `test_banco` (27/12/2026)
+
+L'utente ha scelto il buco di R6 (§3.123) prima della proposta di VC, e ha
+approvato la forma prima del codice. Un commit, `57e73b1`, solo test: l'HAL
+non cambia.
+
+**Il buco.** R6 toglie il `+64` con cui `ctx_restore` (CONFIG banco) trova
+la psw di un frame coi float, e la legge dentro i float (f13). Del valore
+letto conta un bit solo, quello del banco. Nel test tutti i frame coi float
+ripresi dalla via canonica erano del banco 0 (l'idle materializzato, H), e
+il bit del banco dei loro float (k + 0.5, 99.0) è 0: la lettura sbagliata
+dava per caso la risposta giusta.
+
+**Il passo 4 nuovo** (il vecchio passo 4, la fine, è diventato il 5): come
+lo sforamento del passo 2, ma con i float di T sporchi. T abbassa i bit
+sporchi con `mtpsw`, scrive `f0 = 0.25`, `f15 = 15.25` e r2..r5, r9, fa
+scattare il comparatore: la trap va per la via canonica perché T è già nel
+banco alternativo, e il frame di T è quello coi float **e** col banco
+alternativo. Al ritorno T controlla gli interi e i due float, poi `wait`
+torna subito (se no, il cane). Un numero in più: **otto**,
+`-1 1 1 1 4 1 1 1`. Il passo va DOPO il 3, così i passi 1–3 restano
+identici.
+
+**Le verifiche:**
+
+| cosa | esito |
+|---|---|
+| il passo 4, codice giusto | `-1 1 1 1 4 1 1 1` |
+| **R6**, previsto `0` al passo 4 | **rosso**: `-1 1 1 1 4 0 1 1`. T è ripreso nel banco 0, e nel suo trova i registri dell'ISR |
+| R1, rifatto | rosso: `4 1 1 1 4 1 1 1` |
+| R2, rifatto | rosso: "word store out of bounds at 0xfffffffffffffff3" |
+| `ctest` | 151/151 |
+| UBSan (`halt_on_error=1`) | 151/151, pulito |
+
+Niente `equiv.py` e niente misure: il simulatore e l'HAL non cambiano, e
+`m_banco` non usa `test_banco`.
+
+**Un limite, detto:** il passo prende R6 perché f13 di T vale 99.0
+(da `sporca`) e il suo bit del banco è 0. Un f13 col bit 3 alto lo
+nasconderebbe di nuovo; i float del test sono tutti «tondi», e il bit 3 è
+nella parte bassa della mantissa.
+
+**Prossimo:** `docs/proposta-vc.md`, il VC scalare (punto 17 di §3.118);
+l'utente la legge prima del commit.
+
+---
+
 ### 3.123 IL RAMO `scalare`, FASE B: il kernel davvero scalare (27/12/2026)
 
 **La forma proposta da Claude, approvata dall'utente («vai»).** Rispetto a
@@ -4468,7 +4523,7 @@ lettura sbagliata dà per caso la risposta giusta. **Era verde anche con
 l'HAL di HEAD** (provato in un worktree): non è nato qui. Per chiuderlo
 serve un frame coi float il cui banco giusto sia l'**alternativo**, ripreso
 dalla via canonica (per esempio uno sforamento con T che ha i float sporchi).
-Da proporre all'utente.
+Da proporre all'utente. **Chiuso in §3.124** (`57e73b1`).
 
 **Prossimo:** l'utente sceglie fra il buco di R6 e la proposta di VC per il
 ramo (`docs/proposta-vc.md`, punto 17).

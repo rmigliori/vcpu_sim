@@ -1,18 +1,17 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, fase B):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, il buco di R6):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi §3.123, §3.122 e §3.119. Chiedimi se prima il buco di R6 o la
-  proposta di VC.
+  poi §3.124, §3.123, §3.122 e §3.119. Proponimi la forma di
+  docs/proposta-vc.md.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Roberto sceglie fra due cose, e Claude propone la forma prima di toccare
-  niente:
-    - il buco di R6 (§3.123): un passo di test_banco con un frame coi
-      float nel banco ALTERNATIVO ripreso dalla via canonica;
-    - docs/proposta-vc.md, il VC scalare (punto 17 di §3.118), che
-      Roberto legge prima del commit.
-  Un passo alla volta, una strada consigliata.
+  docs/proposta-vc.md, il VC scalare (punto 17 di §3.118). Claude propone
+  prima la forma (le sezioni, cosa c'e' e cosa no), Roberto approva, poi
+  il testo; Roberto lo legge prima del commit. Le regole gia' decise sono
+  in §3.118 (13 char e boolean, 14 niente double, 16 le promozioni come il
+  C, 18 i debiti dell'altimetro). Un passo alla volta, una strada
+  consigliata.
 
 Lo stato (27/12/2026):
 
@@ -20,7 +19,8 @@ Lo stato (27/12/2026):
   1dc0d8c, lo studio vettoriale (ctest 159/159). Sul ramo: fase A 83984b3
   (dsp/ e altimetro/ fuori); fase B 34d6cbb (CPU senza unita' vettoriale,
   --vettoriale, codice 5) e 75bc5b1 (HAL senza contesto vettoriale, frame
-  132 e 196). ctest 151/151, pulito con UBSan.
+  132 e 196). Il buco di R6 chiuso in 57e73b1 (§3.124, test_banco col
+  passo 4 nuovo). ctest 151/151, pulito con UBSan.
 - L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
     1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
     6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
@@ -56,9 +56,9 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): master a 1dc0d8c su VPS, Pi e GitHub; scalare
-  a 5c2cdc6 sulla Pi e su GitHub, i commit della fase B solo sul VPS
-  finche' non si pusha: sulla Pi git push pi scalare (Claude, quando gli
+- PUSH (27/12): master a 1dc0d8c su VPS, Pi e GitHub; scalare a bff2c9f
+  sulla Pi e su GitHub, 57e73b1 e il suo diario solo sul VPS finche' non
+  si pusha: sulla Pi git push pi scalare (Claude, quando gli
   e' chiesto), su GitHub git push origin scalare (Roberto). GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
