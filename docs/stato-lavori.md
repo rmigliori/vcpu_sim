@@ -4683,9 +4683,31 @@ la sonda   la Debug Probe sulla USB della Pi (2e8a:000c), la UART in
 
 Restano aperti: `gdb-multiarch` (sul VPS), l'accesso di Claude al banco
 (un utente separato senza sudo, coi gruppi `dialout` e `plugdev`, come detto
-sopra) e la Pico stessa, dopo VC. Il motivo della Pi dedicata resta vero: se
-questa è anche la Pi della copia di sicurezza, una shell per Claude va tenuta
-separata dall'accesso git append-only.
+sopra) e la Pico stessa, dopo VC. **Sono due Pi diverse** (confermato
+dall'utente lo stesso giorno): la copia di sicurezza del repo è un'altra Pi
+(`Host pi`, DietPi, via ZeroTier, accesso git append-only); il banco è la
+Pi 1 B+ `raspberrypi`, sulla rete di casa e non su ZeroTier. Quindi una
+shell di Claude sul banco non tocca la copia di sicurezza, e il motivo della
+Pi dedicata qui sopra è soddisfatto.
+
+**L'accesso di Claude al banco, fatto lo stesso giorno** (su richiesta
+dell'utente, senza aspettare la Pico):
+
+```
+dal VPS       ssh banco -> localhost:2222 -> la Pi, utente claude, chiave
+              id_banco (creata dall'utente); impronta della Pi verificata
+              (SHA256:0AhiL+9b...) e fissata con HostKeyAlias banco
+sulla Pi      utente claude: senza password, senza sudo, gruppi dialout e
+              plugdev. Il servizio systemd banco-tunnel (autossh, come
+              hostpi, chiave id_tunnel) apre -R 2222 sul VPS e riparte da
+              solo; niente ZeroTier (meno affidabile su ARMv6)
+sul VPS       la chiave del tunnel in authorized_keys con restrict,
+              port-forwarding, permitlisten="localhost:2222",
+              permitopen="localhost:1", command="/usr/bin/false": solo quel
+              tunnel, niente shell; la porta ascolta solo su localhost
+verificato    come claude: openocd con cmsis-dap.cfg a "Interface ready",
+              /dev/ttyACM0 visibile, sudo rifiutato
+```
 
 #### Decisione (dell'utente: «sì»)
 
