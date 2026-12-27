@@ -465,38 +465,11 @@ vasm_check(events MODE DUMPS PROGRAM test_events
            ARGS   --kbd "2000:a,6000:b,10000:c,14000:d,18000:e")
 
 # ---------------------------------------------------------------------------
-#  test_vectors — LE DUE META' DEL PROGETTO SI INCONTRANO (12/09/2026).
-#
-#  Il primo programma in cui un TASK usa i registri vettoriali. Fino a oggi
-#  sotto rtos/ e hal/ non c'era una sola istruzione vettoriale, e i calcoli
-#  vettoriali giravano senza kernel: il buco era dichiarato in machine.vasm
-#  ("i registri vettoriali sono VOLATILI attraverso la preemption") e non
-#  poteva manifestarsi, perche' nessun task li usava.
-#
-#  A e B tengono un valore in v0 attraverso un tratto interrompibile, allo
-#  STESSO livello di priorita' -- quindi il tick li fa ruotare fra pari, e ogni
-#  rotazione e' una commutazione con stato vettoriale vivo. Il difetto esiste
-#  SOLO sotto preemption: cooperativamente i vettori si riporrebbero da soli.
-#
-#  errA ed errB devono essere ZERO. Disattivando il salvataggio nel simulatore
-#  l'esito e' "19 0 20 19 25": A se ne accorge ogni giro tranne il primo, B mai
-#  -- ed e' la FASE, non una differenza fra i due task. A rilevare il difetto e'
-#  errA; errB in questa fase e' un osservabile, non un'asserzione, e il .vasm lo
-#  dice invece di lasciarlo credere.
-#
-#  IL PERIODO DEL TIMER NON E' LIBERO: a 300 cicli il sistema LIVELLOCKA, perche'
-#  una commutazione con stato vettoriale costa ~1650 cicli e il task veniva
-#  ritrappato prima di eseguire un'istruzione. E' la saturazione di §3.32
-#  amplificata di un ordine di grandezza -- un sistema che usa i vettori non puo'
-#  tenere il tick che aveva prima.
-# ---------------------------------------------------------------------------
-vasm_object(t_vectors SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/test_vectors.vasm
-                      INTERFACES vinc_queue vinc_tcb vinc_hal)
-
-vasm_program(test_vectors OBJECTS t_vectors LINK lib_kernel)
-
-vasm_check(vectors MODE DUMPS PROGRAM test_vectors ARGS --vettoriale
-           EXPECT "0 0 20 19 39")
+#  test_vectors (12/09/2026) RITIRATO il 27/12/2026 (§3.123), nel ramo
+#  scalare: provava che il contesto vettoriale viaggia col task, e l'HAL non lo
+#  salva piu' (la CPU del kernel non ha l'unita' vettoriale). Con l'HAL nuovo
+#  e --vettoriale usciva "12 10 20 18 25" invece di "0 0 20 19 39": i vettori
+#  si perdono sotto preemption, come voluto. Resta su master.
 
 # ---------------------------------------------------------------------------
 #  test_mondo — TUTTO INSIEME, E CON DUE SORGENTI (14/09/2026, §3.69).
@@ -613,13 +586,13 @@ vasm_check(wait MODE DUMPS PROGRAM test_wait
 # ---------------------------------------------------------------------------
 #  test_banco — IL BANCO ALTERNATIVO DEI REGISTRI (08/10/2026, §3.86).
 #
-#  La via veloce del super task, e i tre casi in cui non si puo' prendere: lo
+#  La via veloce del super task, e i casi in cui non si puo' prendere: lo
 #  SFORAMENTO (la trap arriva col super task gia' nel banco alternativo), la
 #  MATERIALIZZAZIONE (un task del banco 0 deve girare prima che l'idle
-#  riparta), l'idle coi VETTORI vivi. Nove numeri, tutti derivabili: i flag del
-#  frame dell'idle (-1 via veloce, 4 materializzato, 6 canonico coi vettori) e
-#  l'idle che ritrova interi, float e v0. Le mutazioni viste rosse sono in fondo
-#  al sorgente.
+#  riparta). Sette numeri, tutti derivabili: i flag del frame dell'idle (-1 via
+#  veloce, 4 materializzato) e l'idle che ritrova interi e float. Le mutazioni
+#  viste rosse sono in fondo al sorgente. Fino al 27/12/2026 (§3.123) c'era
+#  anche l'idle coi VETTORI vivi: nove numeri, col 6 e v0.
 #
 #  CONFIG banco: lib_hal diventa lib_hal_banco, il resto della chiusura no.
 # ---------------------------------------------------------------------------
@@ -628,5 +601,5 @@ vasm_object(t_banco SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/test_banco.vasm
 
 vasm_program(test_banco OBJECTS t_banco LINK lib_wait lib_kernel CONFIG banco)
 
-vasm_check(banco MODE DUMPS PROGRAM test_banco ARGS --vettoriale
-           EXPECT "-1 1 1 1 4 6 1 1 1")
+vasm_check(banco MODE DUMPS PROGRAM test_banco
+           EXPECT "-1 1 1 1 4 1 1")

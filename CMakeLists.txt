@@ -339,10 +339,11 @@ vasm_check(fctx       MODE DUMPS PROGRAM test_fctx EXPECT "0 0")
 # "68 68 0 2192 1 2192 1 1"). Linkato a lib_hal e senza kernel, come test_fctx.
 # Le taglie erano 68, 132, 2128, 2192 fino al 26/10 (§3.106): i registri
 # scalari, epc e psw si salvano interi, 8 byte, e la parte fissa passa a 132.
+# Dal 27/12/2026 (§3.123, il ramo scalare) i casi sono due, interi e float:
+# l'HAL non salva piu' il blocco dei vettori, e la CPU non li ha.
 vasm_object(t_fdirty    SOURCE ${CMAKE_SOURCE_DIR}/tests/test_fdirty.vasm)
 vasm_program(test_fdirty OBJECTS t_fdirty LINK lib_hal)
-vasm_check(fdirty       MODE DUMPS PROGRAM test_fdirty ARGS --vettoriale
-           EXPECT "132 196 1 2192 1 2256 1 1")
+vasm_check(fdirty       MODE DUMPS PROGRAM test_fdirty EXPECT "132 196 1")
 
 # test_vcvt — LA PRIMA CONVERSIONE INTERO -> FLOAT (28/09/2026).
 #
@@ -1044,9 +1045,6 @@ if(GJS_EXE)
     add_test(NAME trace_${p}
              COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/test_${p}.vx)
   endforeach()
-  add_test(NAME trace_vectors
-           COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/test_vectors.vx
-                   -- --vettoriale)
   add_test(NAME trace_multi
            COMMAND ${_tc} ${CMAKE_BINARY_DIR} ${VASM_BINARY_DIR}/multi.vx
                    -- --vettoriale)

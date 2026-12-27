@@ -4,20 +4,24 @@
 ; Linkato con CONFIG banco: lib_hal_banco, il vettore _trap_entry_banco
 ; registrato per CAUSE_CMP0. Le regole che la via veloce impone stanno in
 ; hal.vinc ("LA VIA VELOCE"); questo programma le rispetta tutte: T parte nel
-; banco alternativo, non conserva niente attraverso la wait, e l'idle non usa i
-; vettori -- tranne al passo 4, dove li usa apposta.
+; banco alternativo e non conserva niente attraverso la wait.
+;
+; Fino al 27/12/2026 c'era un passo 4: l'idle toccava i VETTORI, e la sveglia
+; dopo doveva passare per la via canonica. Nel ramo scalare (§3.123) la CPU
+; non ha l'unita' vettoriale e l'HAL non li salva: il passo e il controllo di
+; VDIRTY in _trap_entry_banco non ci sono piu'.
 ;
 ; --- I PERSONAGGI ---
-;   T   il super task, nel banco alternativo. Ogni sveglia SPORCA r2..r13, i
-;       float e v0: se un solo registro dell'idle stesse nel banco di T, l'idle
-;       lo ritroverebbe sporco
-;   I   l'idle, nel banco 0, con TUTTI i registri vivi: r2..r10 = 1000 + k,
-;       r11..r13 tre indirizzi, f0..f15 = k + 0.5, r15 = 777. Gira in tondo
+;   T   il super task, nel banco alternativo. Ogni sveglia SPORCA r2..r13 e i
+;       float: se un solo registro dell'idle stesse nel banco di T, l'idle lo
+;       ritroverebbe sporco
+;   I   l'idle, nel banco 0, con TUTTI i registri vivi: r2..r11 = 1000 + k,
+;       r12..r13 due indirizzi, f0..f15 = k + 0.5, r15 = 777. Gira in tondo
 ;       senza toccarli, e alla fine li VERIFICA uno per uno
 ;   H   un task ordinario al livello 1, titolare di wH. Sporca anche lui tutto,
 ;       ma nel banco 0: e' il caso che costringe a materializzare
 ;
-; --- I NOVE NUMERI, tutti DERIVABILI: nessuno dipende dai cicli ---
+; --- I SETTE NUMERI, tutti DERIVABILI: nessuno dipende dai cicli ---
 ;   -1  passo 1: alla prima sveglia il frame dell'idle e' CTX_BANCO. La via
 ;       veloce e' stata presa davvero
 ;    1  passo 2, lo SFORAMENTO: la trap arriva mentre T gira, gia' nel banco
@@ -26,13 +30,11 @@
 ;    1  passo 3: H ha girato una volta
 ;    4  ...e quando gira, il frame dell'idle e' stato MATERIALIZZATO: PSW_FDIRTY,
 ;       cioe' un frame canonico col blocco float, allo stesso indirizzo
-;    6  passo 4: l'idle ha toccato i vettori, e la sveglia dopo passa per la via
-;       canonica: il frame dell'idle ha VDIRTY | FDIRTY
 ;    1  l'idle ritrova r2..r13 e r15
-;    1  ...i sedici float
-;    1  ...e v0, salvato dalla via canonica del passo 4
+;    1  ...e i sedici float
 ;
-; --- ROSSO, quattro volte: le mutazioni e le uscite sono in fondo al file ---
+; --- ROSSO, quattro volte (tre dal 27/12): le mutazioni e le uscite sono in
+;     fondo al file ---
 ;
 ; --- IL CANE DA GUARDIA, come in test_wait ---
 ; Il canale 1, sui millisecondi, a +20 ms: se qualcuno dorme per sempre stampa
@@ -49,7 +51,6 @@
 wT:         .res WAIT
 wH:         .res WAIT
 passo:      .word 0
-usa_vett:   .word 0        ; != 0: l'idle tocca i vettori, una volta
 fine:       .word 0        ; != 0: l'idle verifica e chiude
 cntI:       .word 0
 cntH:       .word 0
@@ -59,17 +60,16 @@ r_flag1:    .word 0
 r_integro:  .word 0
 r_persa:    .word 0
 r_flagH:    .word 0
-r_flag4:    .word 0
 
   .supertask tcbT
 tcbI:       .res TCB
 tcbH:       .res TCB
 
-stackT:     .space 4096        ; il frame canonico di T con float e vettori: 2192
+stackT:     .space 4096        ; il frame canonico di T coi float: 196
 stackT_top:
-stackI:     .space 4096        ; quello dell'idle al passo 4, idem
+stackI:     .space 4096        ; quello dell'idle, idem
 stackI_top:
-stackH:     .space 4096        ; H sporca anche i vettori
+stackH:     .space 4096        ; H sporca anche i float
 stackH_top:
 
   .text
@@ -247,24 +247,9 @@ p2_esito:
   call sveglia             ; qui gira H, poi l'idle, poi la sveglia di T
   call sporca
 
-  ; --- passo 4: l'idle tocca i VETTORI ---------------------------------------
-  li r1, passo
-  li r2, 4
-  sw r2, 0(r1)
-  li r1, usa_vett
-  li r2, 1
-  sw r2, 0(r1)
-  call sveglia             ; l'idle alza VDIRTY; questa sveglia e' canonica
-  li r1, tcbI
-  lw r1, TCB.sp(r1)
-  lw r1, 0(r1)
-  li r2, r_flag4
-  sw r1, 0(r2)             ; 6: VDIRTY | FDIRTY
-  call sporca              ; v0 compreso: l'idle lo deve ritrovare
-
   ; --- fine: l'idle verifica. T aspetta per sempre ---
   li r1, passo
-  li r2, 5
+  li r2, 4
   sw r2, 0(r1)
   li r1, fine
   li r2, 1
@@ -297,7 +282,7 @@ sveglia:
   ret
 
 ; ==========================================================================
-;  sporca: r1..r13, i float e v0 (VL = 64). Foglia: r14 e r15 no.
+;  sporca: r1..r13 e i float. Foglia: r14 e r15 no.
 ; ==========================================================================
 sporca:
   li r1, -1
@@ -329,9 +314,6 @@ sporca:
   fli f13, 99.0
   fli f14, 99.0
   fli f15, 99.0
-  li r1, 64
-  setvl r1, r1
-  vsplat v0, f0
   ret
 
 ; ==========================================================================
@@ -366,7 +348,7 @@ taskI:
   li r8, 1008
   li r9, 1009
   li r10, 1010
-  li r11, usa_vett
+  li r11, 1011
   li r12, fine
   li r13, cntI
   li r15, 777
@@ -391,14 +373,8 @@ loopI:
   addi r1, r1, 1
   sw r1, 0(r13)
   lw r1, 0(r12)
-  bne r1, r0, verifica
-  lw r1, 0(r11)
   beq r1, r0, loopI
-  sw r0, 0(r11)            ; una volta sola: l'idle tocca i vettori
-  li r1, 64
-  setvl r1, r1
-  vsplat v0, f0            ; v0 = 0.5 su tutte le corsie: VDIRTY
-  j loopI
+  j verifica
 
 verifica:
   cli                      ; r14 diventa un appoggio: nessuna trap da qui in poi
@@ -421,7 +397,7 @@ verifica:
   bne r9, r14, ver_int
   li r14, 1010
   bne r10, r14, ver_int
-  li r14, usa_vett
+  li r14, 1011
   bne r11, r14, ver_int
   li r14, fine
   bne r12, r14, ver_int
@@ -464,23 +440,6 @@ ver_f_ok:
   addi r12, r12, 4
   addi r11, r11, 1
   bne r11, r10, ver_f
-  ; --- v0: 0.5 su tutte le corsie ---
-  li r13, buf
-  vstore v0, r13
-  li r12, attesi           ; attesi[0] = 0.5
-  lw r3, 0(r12)
-  li r11, 0
-  li r10, 64
-  li r8, 1
-ver_v:
-  lw r2, 0(r13)
-  beq r2, r3, ver_v_ok
-  li r8, 0
-ver_v_ok:
-  addi r13, r13, 4
-  addi r11, r11, 1
-  bne r11, r10, ver_v
-
   li r1, r_flag1
   lw r5, 0(r1)
   dumps r5
@@ -496,12 +455,8 @@ ver_v_ok:
   li r1, r_flagH
   lw r5, 0(r1)
   dumps r5
-  li r1, r_flag4
-  lw r5, 0(r1)
-  dumps r5
   dumps r15                ; gli interi
   dumps r9                 ; i float
-  dumps r8                 ; v0
   halt
 
 ; ==========================================================================
@@ -534,7 +489,9 @@ attesi: .float 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5
 
 ; ==========================================================================
 ;  ROSSO, quattro mutazioni di lib_hal_banco (08/10/2026), con l'uscita
-;  prevista PRIMA di lanciarle:
+;  prevista PRIMA di lanciarle. Le uscite sono quelle di allora, coi nove
+;  numeri; dal 27/12/2026 i numeri sono sette (via il flag del passo 4 e v0),
+;  e R1 e R2 sono stati rifatti: vedi §3.123.
 ;
 ;  R1  irq_arm_banco registra la causa 0: la via veloce non combacia mai, ogni
 ;      sveglia passa per teb_torna e per la via canonica
@@ -552,7 +509,9 @@ attesi: .float 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5
 ;        passo 3 nessuno materializza l'idle. Lo stesso guasto, piu' grave
 ;  R4  niente controllo di VDIRTY
 ;        -1 1 1 1 4 -1 1 1 0   al passo 4 la via e' quella veloce, e v0
-;                              dell'idle e' perso
+;                              dell'idle e' perso. RITIRATO il 27/12/2026
+;                              (§3.123): il controllo e il passo 4 non ci
+;                              sono piu'
 ;
 ;  E R3 E' STATO VERDE DUE VOLTE prima di diventare rosso: allo sforamento T
 ;  aveva VDIRTY alto, e il controllo dei vettori copriva quello del banco. Il

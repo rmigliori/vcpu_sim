@@ -1670,6 +1670,12 @@ indietro con `reti`, perché sono una proprietà del task che riprende. Le lettu
 > anche i 2 KB dei vettori. `tests/test_fdirty.vasm` misura la taglia del frame
 > nei quattro casi: 68, 132, 2128, 2192 byte.
 
+> **Nel ramo `scalare`** (dal 27/12/2026) l'HAL salva solo i float: la CPU del
+> kernel non ha l'unità vettoriale (§2.3, `--vettoriale`), e il blocco dei
+> vettori non c'è più. I frame sono due, 132 byte (interi) e 196 (float); i bit
+> restano due perché sono della macchina, e una CPU con `--vettoriale` alza
+> ancora `VDIRTY`, ma nessuno lo legge.
+
 **`PSW_BANK` (bit 3 della psw): il banco alternativo dei registri.** Il bit
 **è** il banco, come un bit di `MODE1` nello SHARC: quando `mtpsw` o `reti` lo
 cambiano, `r2..r13`, `r15` e `f0..f15` si scambiano col banco alternativo.

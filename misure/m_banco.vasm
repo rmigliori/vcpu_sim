@@ -1,5 +1,6 @@
-; m_banco -- come m_attivazione_v (T vettoriale), ma con lib_hal_banco: la via
-; veloce. T parte nel banco alternativo e non tiene niente attraverso la wait:
+; m_banco -- come m_attivazione, ma con lib_hal_banco: la via veloce. Fino al
+; 27/12/2026 T era vettoriale, come in m_attivazione_v; nel ramo scalare
+; (§3.123) la CPU non ha l'unita' vettoriale, e T e' scalare. T parte nel banco alternativo e non tiene niente attraverso la wait:
 ; lo stato del giro sta in memoria. L'idle ha registri vivi e usa i float.
 ; Stampa L = (t - 5) - D per otto sveglie, come m_attivazione.
 .include "tcb/tcb.vinc"
@@ -86,9 +87,6 @@ giro:
   li r1, CMP_CTRL
   li r2, CMP_ARM0_CYC
   sw r2, 0(r1)
-  li r1, 64
-  setvl r1, r1
-  vsplat v0, f0            ; T e' vettoriale
   li r1, wT
   call wait
   .global dopo_wait

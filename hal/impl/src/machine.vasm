@@ -17,11 +17,12 @@
 ;   26/10/2026 (§3.106) ognuno INTERO, 8 byte con sd: fino ad allora era sw, e
 ;   un task ritrovava i suoi registri troncati a 32 bit. r14(sp) NON
 ;   e' nel frame: e' il puntatore-a-contesto stesso. I registri VETTORIALI (v*,
-;   vl, vmask) sono VOLATILI attraverso la preemption (la trap arriva solo al
-;   confine d'istruzione: nessuna corsia viva da salvare). Il layout resta
-;   privato dell'HAL: il kernel vede solo un puntatore opaco. La taglia sta in
-;   hal.vinc, perche' chi costruisce un frame senza passare da ctx_init non deve
-;   riscriverla a mano.
+;   vl, vmask) NON sono nel contesto: nel ramo scalare (27/12/2026, §3.123) la
+;   CPU del kernel non ha l'unita' vettoriale, e un'istruzione vettoriale ferma
+;   la macchina. Fino ad allora c'era un blocco da 2060 byte sotto VDIRTY.
+;   Il layout resta privato dell'HAL: il kernel vede solo un puntatore opaco.
+;   La taglia sta in hal.vinc, perche' chi costruisce un frame senza passare da
+;   ctx_init non deve riscriverla a mano.
 ;
 ;   LA PAROLA DI STATO E' NEL FRAME dal 05/09/2026 (§12.5 della proposta).
 ;   Prima non c'era, e il commento qui diceva perche': "epsw non e' scrivibile e
@@ -121,12 +122,11 @@ _trap_entry:
 ;  _trap_entry_banco: il vettore con la VIA VELOCE del super task (§3.86).
 ;
 ;  All'ingresso e' tutto vivo, come in _trap_entry, e la trap NON ha cambiato
-;  banco: siamo in quello dell'interrotto. Tre domande, prima di toccare un
+;  banco: siamo in quello dell'interrotto. Due domande, prima di toccare un
 ;  registro che non sia r1 (condiviso, e messo subito al suo posto nel frame):
 ;
 ;    l'interrotto era gia' nel banco alternativo?   lo sforamento, o una trap
 ;      dentro il super task: il banco e' suo e vivo -> via canonica
-;    aveva i vettori vivi?   il banco non li copre -> via canonica
 ;    e' la causa registrata?   questa si chiede GIA' nel banco alternativo, i
 ;      cui registri sono liberi per la regola della wait
 ;
@@ -143,9 +143,6 @@ _trap_entry_banco:
   sd r1, -16(r14)         ; r1 al suo posto: P + 180 (e anche nel frame canonico)
   mfepsw r1
   slli r1, r1, 60         ; PSW_BANK (bit 3) nel bit del segno
-  blt r1, r0, teb_canonico
-  mfepsw r1
-  slli r1, r1, 62         ; PSW_VDIRTY (bit 1) nel bit del segno
   blt r1, r0, teb_canonico
   li r1, PSW_BANK
   mtpsw r1                ; banco alternativo, IE = 0: r2..r13, r15 sono liberi
@@ -222,16 +219,12 @@ ctx_save:
   sd r1, 0(r14)           ; epc
 
   ; ------------------------------------------------------------------------
-  ;  L'ESTENSIONE -- float e vettori -- e SOLO cio' che il task ha toccato.
+  ;  L'ESTENSIONE -- i float -- e SOLO se il task li ha toccati (FDIRTY).
   ;
-  ;  Salvarla sempre costerebbe ~1600 cicli a commutazione contro i ~120 dello
-  ;  scalare -- un fattore dieci su OGNI commutazione, pagato anche dai task che
-  ;  non la sfiorano. I due bit sporchi sono la domanda; il percorso di chi non
-  ;  ne ha nessuno e' di quattro istruzioni, le stesse di quando il bit era uno.
-  ;
-  ;  I BLOCCHI SONO DUE dall'08/10/2026 (§3.86): i float (64 byte) e i vettori
-  ;  (2060). Prima i float viaggiavano dentro il blocco vettoriale, e un task
-  ;  solo float pagava i 2 KB dei vettori.
+  ;  Il percorso di chi non li ha toccati e' di quattro istruzioni. Dal
+  ;  27/12/2026 (§3.123, il ramo scalare) il blocco e' uno solo: i vettori non
+  ;  ci sono piu' (erano 2060 byte sotto VDIRTY, dall'08/10 in un blocco loro,
+  ;  §3.86). Il flag e' 0 o PSW_FDIRTY: un flag non nullo VUOL DIRE i float.
   ;
   ;  Il frame e' a TAGLIA VARIABILE, e la parola di flag e' l'ultima cosa
   ;  spinta -- cioe' quella all'indirizzo piu' basso, offset 0 del contesto
@@ -250,11 +243,9 @@ ctx_save:
   beq r1, r0, cs_clean
   mov r5, r1               ; r1..r13 sono gia' nel frame: tutti liberi
 
-  ; --- i 16 registri FLOAT, se il task li ha scritti. Fino al 12/09 non erano
-  ;     salvati MAI, e nessun commento lo dichiarava ---
-  li r2, PSW_FDIRTY
-  and r3, r5, r2
-  beq r3, r0, cs_vett
+  ; --- i 16 registri FLOAT: il flag non e' nullo, quindi il task li ha
+  ;     scritti. Fino al 12/09 non erano salvati MAI, e nessun commento lo
+  ;     dichiarava ---
   addi r14, r14, -4
   fsw f0, 0(r14)
   addi r14, r14, -4
@@ -287,46 +278,6 @@ ctx_save:
   fsw f14, 0(r14)
   addi r14, r14, -4
   fsw f15, 0(r14)
-
-  ; --- i VETTORIALI, se il task li ha scritti ---
-cs_vett:
-  li r2, PSW_VDIRTY
-  and r3, r5, r2
-  beq r3, r0, cs_flag
-
-  ; --- vl e vmask PRIMA dei registri vettoriali: il salvataggio usa setvl, che
-  ;     vl lo distrugge. vmask e' a 64 bit: una sd (fino al 26/10 erano due sw,
-  ;     e i byte sono gli stessi: little endian, la parola bassa sotto) ---
-  mfvmask r1
-  addi r14, r14, -8
-  sd r1, 0(r14)           ; vmask
-  mfvl r1
-  addi r14, r14, -4
-  sw r1, 0(r14)
-
-  ; --- VLMAX non e' cablato: setvl restituisce min(richiesta, VLMAX), quindi
-  ;     chiedere un numero assurdo E' il modo di farselo dire. Una costante qui
-  ;     sarebbe una seconda dichiarazione di quella di vcpu.h ---
-  li r3, 0x7fffffff
-  setvl r3, r3
-  slli r4, r3, 2          ; byte per registro vettoriale
-
-  sub r14, r14, r4
-  vstore v0, r14
-  sub r14, r14, r4
-  vstore v1, r14
-  sub r14, r14, r4
-  vstore v2, r14
-  sub r14, r14, r4
-  vstore v3, r14
-  sub r14, r14, r4
-  vstore v4, r14
-  sub r14, r14, r4
-  vstore v5, r14
-  sub r14, r14, r4
-  vstore v6, r14
-  sub r14, r14, r4
-  vstore v7, r14          ; v7 e' il piu' in basso: ctx_restore lo riprende per primo
 
 cs_flag:
   addi r14, r14, -4
@@ -384,17 +335,10 @@ ctx_restore:
   beq r1, r2, cr_banco
   li r2, CTX_LEGGERO
   beq r1, r2, cr_leggero
-  li r3, 12               ; la psw: dopo il flag (4), i blocchi e l'epc (8)
-  li r2, PSW_FDIRTY
-  and r4, r1, r2
-  beq r4, r0, crb_nof
-  addi r3, r3, 64
+  li r3, 12               ; la psw: dopo il flag (4), i float e l'epc (8)
+  beq r1, r0, crb_nof
+  addi r3, r3, 64         ; un flag non nullo e' il blocco float
 crb_nof:
-  li r2, PSW_VDIRTY
-  and r4, r1, r2
-  beq r4, r0, crb_nov
-  addi r3, r3, 2060
-crb_nov:
   add r3, r3, r14
   ld r3, 0(r3)            ; la psw del frame
   mfpsw r4
@@ -459,49 +403,11 @@ crb_verso_alt:
 crb_comune:
 .endif
 
-  lw r1, 0(r14)           ; il flag: quali blocchi dell'estensione stanno sotto?
+  lw r1, 0(r14)           ; il flag: c'e' il blocco dei float?
   addi r14, r14, 4
   beq r1, r0, cr_scalar
-  mov r5, r1              ; r1..r13 si ricaricano dal frame alla fine: liberi
 
-  ; --- i VETTORIALI, che stanno piu' in basso: si riprendono per primi ---
-  li r2, PSW_VDIRTY
-  and r3, r5, r2
-  beq r3, r0, cr_float
-
-  li r3, 0x7fffffff
-  setvl r3, r3            ; VL = VLMAX per ricaricare i registri PIENI
-  slli r4, r3, 2
-
-  vload v7, r14           ; in ordine inverso al salvataggio
-  add r14, r14, r4
-  vload v6, r14
-  add r14, r14, r4
-  vload v5, r14
-  add r14, r14, r4
-  vload v4, r14
-  add r14, r14, r4
-  vload v3, r14
-  add r14, r14, r4
-  vload v2, r14
-  add r14, r14, r4
-  vload v1, r14
-  add r14, r14, r4
-  vload v0, r14
-  add r14, r14, r4
-
-  lw r1, 0(r14)           ; vl del task: DOPO i vload, che lo avrebbero usato
-  addi r14, r14, 4
-  mtvl r1
-  ld r1, 0(r14)           ; vmask, intera (fino al 26/10: due lw ricomposte)
-  addi r14, r14, 8
-  mtvmask r1
-
-  ; --- i FLOAT ---
-cr_float:
-  li r2, PSW_FDIRTY
-  and r3, r5, r2
-  beq r3, r0, cr_scalar
+  ; --- i FLOAT: il flag non e' nullo ---
   flw f15, 0(r14)
   addi r14, r14, 4
   flw f14, 0(r14)
@@ -534,8 +440,8 @@ cr_float:
   addi r14, r14, 4
   flw f0, 0(r14)
   addi r14, r14, 4
-  ; NB: mtvl, mtvmask e flw rialzano VDIRTY e FDIRTY nella psw VIVA, che reti
-  ; sovrascrive con quella del frame. I bit che contano sono quelli, e ci sono:
+  ; NB: flw rialza FDIRTY nella psw VIVA, che reti sovrascrive con quella del
+  ; frame. I bit che contano sono quelli, e ci sono:
   ; lo stato e' stato salvato proprio perche' erano alzati quando il task e'
   ; uscito.
 
@@ -649,7 +555,7 @@ cr_leggero:
 ;  lib_hal_banco e' il frame LEGGERO (§3.86): attraverso la wait del super
 ;  task non si conserva niente, e il frame dice solo dove riprende e con quale
 ;  psw -- IE e il banco alternativo, SEMPRE: e' li' che il super task gira.
-;  I bit sporchi no: cio' che c'era nei float e nei vettori e' morto.
+;  I bit sporchi no: cio' che c'era nei float e' morto.
 ; ==========================================================================
 .ifdef BANCO
 hal_ctx_block_super:
@@ -669,7 +575,7 @@ hal_ctx_block:
   ; --- la psw con cui il task riprendera': IE:1 sempre, e i BIT SPORCHI COME
   ;     ADESSO ---
   ; Qui la epsw si COSTRUISCE invece di copiarla (non c'e' stata nessuna trap a
-  ; scriverla), e questo e' il punto in cui VDIRTY e FDIRTY andrebbero persi: un
+  ; scriverla), e questo e' il punto in cui FDIRTY andrebbe perso: un
   ; task che si blocca volontariamente riprenderebbe con i bit bassi, e alla
   ; preemption successiva il suo stato non verrebbe salvato. Tre istruzioni per
   ; non perderli, le stesse di quando il bit era uno.
