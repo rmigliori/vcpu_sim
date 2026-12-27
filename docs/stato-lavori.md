@@ -164,6 +164,13 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il ramo `scalare`)
+>
+> **Si lavora sul ramo `scalare`** (§3.122). La fase A è fatta (`83984b3`):
+> `dsp/` e `altimetro/` fuori dal ramo, restano su `master`. `ctest`
+> **147/147**, pulito con UBSan. Prossimo: **la fase B**, il kernel davvero
+> scalare; Claude ne propone la forma prima di toccare niente.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, notte)
 >
 > **§3.121: l'interfaccia CPU–SoC scritta** in `docs/interfaccia-cpu-soc.md`,
@@ -4351,6 +4358,45 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.122 IL RAMO `scalare`, FASE A: `dsp/` e `altimetro/` fuori (27/12/2026)
+
+**L'ordine confermato dall'utente** («l'ordine mi sembra ok»): il ramo
+scalare, fase A, poi fase B; il punto e (l'indice di `vloadx`) resta su
+`master`. **Da qui si lavora sul ramo `scalare`**, nato da `master` a
+`1dc0d8c`; `master` resta lo studio vettoriale, fermo (§3.119). Commit
+**`83984b3`**, la forma approvata dall'utente prima di toccare niente.
+
+```
+cancellati    dsp/ e altimetro/ interi (restano su master); le due misure
+              che usano dsp/, m_attivita e m_taratura; tools/fft_tables.py
+modificati    CMakeLists.txt: via add_subdirectory(dsp) e (altimetro)
+              misure/misura.sh: via i due -I di dsp/ e lib_fft.va dal link.
+              Tutte le misure linkavano lib_fft, anche quelle che non la
+              usano: senza, nel ramo nessuna misura si costruiva
+usciti da     12: fft_pos fft_neg fronte tracker barker msg altimetro
+ctest         altimetro_cal altimetro_acq altimetro_track altimetro_vera
+              cpuometro_altimetro
+restano       il simulatore con l'unita' vettoriale, i test della macchina
+(fase B)      coi vettori, gli esempi, il contesto vettoriale dell'HAL con
+              test_vectors e test_banco; tools/mare.py (lo usano test_eco
+              e altri due test della macchina) e tools/cpuometro.py
+```
+
+| verifica | risultato |
+|---|---|
+| `ctest`, build rifatta da zero | **147/147** (159 − 12) |
+| UBSan (`halt_on_error=1`) | 147/147, pulito |
+| `m_attivazione`, `m_attivazione_v`, `m_banco` con `misura.sh` | si costruiscono e girano; uscite **identiche** a `master` (worktree, md5) |
+| `equiv.py` | non serve: il simulatore non cambia |
+
+**Prossimo: la fase B** (§3.120): l'HAL senza il contesto vettoriale
+(VDIRTY, il banco, il frame da 2192 byte), una CPU senza unità vettoriale nel
+simulatore (un'istruzione vettoriale è una trap), i test e gli esempi
+vettoriali fuori, il cambio di contesto rimisurato. Prima di toccare niente,
+Claude propone la forma e aspetta.
 
 ---
 

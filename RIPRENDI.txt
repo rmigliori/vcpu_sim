@@ -1,21 +1,21 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, sera):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, ramo scalare):
 
-  Leggi docs/stato-lavori.md, §0 e poi §3.121, §3.120 e §3.119. Il ramo
-  scalare, fase A, se Roberto conferma l'ordine.
+  Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
+  poi §3.122, §3.121 e §3.120. Proponimi la forma della fase B.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Chiedere a Roberto se l'ordine consigliato va bene (non e' ancora
-  confermato): il ramo scalare, fase A (§3.121: escono solo dsp/ e
-  altimetro/ e le due misure che li usano, ctest verde), poi la fase B; il
-  punto e resta su master. Prima di toccare qualcosa Claude propone il nome del
-  ramo e l'elenco di cosa esce, e aspetta.
-  Un passo alla volta, una strada consigliata.
+  La fase B del ramo scalare (§3.120, §3.122): l'HAL senza il contesto
+  vettoriale, una CPU senza unita' vettoriale nel simulatore, i test e gli
+  esempi vettoriali fuori, il cambio di contesto rimisurato. Claude propone
+  la forma (cosa cambia, cosa esce, le verifiche) e aspetta. Un passo alla
+  volta, una strada consigliata.
 
 Lo stato (27/12/2026):
 
-- il codice e' a 0d4581d (fdiv IEEE, §3.120). ctest
-  159/159, pulito con UBSan, equiv.py identico al ciclo.
+- DUE LINEE (§3.122): il ramo scalare, dove si lavora (83984b3, fase A:
+  dsp/ e altimetro/ fuori, ctest 147/147, pulito con UBSan); master fermo
+  a 1dc0d8c, lo studio vettoriale (ctest 159/159).
 - L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
     1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
     6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
@@ -51,8 +51,10 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): VPS, Pi e GitHub tutti a 1ac4b8c (§3.120);
-  §3.121 e docs/interfaccia-cpu-soc.md non ancora committati. GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): master a 1dc0d8c su VPS, Pi e GitHub. Il
+  ramo scalare solo sul VPS finche' non si pusha: sulla Pi git push pi
+  scalare (Claude, quando gli e' chiesto), su GitHub git push origin
+  scalare (Roberto). GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad
