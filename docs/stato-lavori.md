@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, la fase B)
+>
+> **Sul ramo `scalare`, la fase B è fatta** (§3.123): `34d6cbb` una CPU senza
+> unità vettoriale (`--vettoriale` la accende, senza: codice 5), `75bc5b1`
+> l'HAL senza il contesto vettoriale (frame 132 e 196). `ctest` **151/151**,
+> pulito con UBSan. Trovato e non corretto: il mutante R6 di `test_banco` è
+> verde, anche con l'HAL di prima. Prossimo, a scelta dell'utente: il buco di
+> R6, o `docs/proposta-vc.md`.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il ramo `scalare`)
 >
 > **Si lavora sul ramo `scalare`** (§3.122). La fase A è fatta (`83984b3`):
@@ -4358,6 +4367,111 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.123 IL RAMO `scalare`, FASE B: il kernel davvero scalare (27/12/2026)
+
+**La forma proposta da Claude, approvata dall'utente («vai»).** Rispetto a
+§3.120 due cambi, detti prima: i test e gli esempi coi vettori **restano**,
+con un'opzione, perché il codice dell'unità vettoriale resta in `src/` (in
+comune con `master`, e servirà alla CPU vettoriale del SoC, §3.119); e
+un'istruzione vettoriale su una CPU senza unità **ferma la macchina**,
+invece di una trap (la decisione dell'utente di §3.110). Due commit.
+
+#### 1. Il simulatore: una CPU senza unità vettoriale (`34d6cbb`)
+
+```
+VCpu.vettoriale   per CPU, perche' e' la forma del SoC di §3.119. Nel ramo il
+                  default e' 0; --vettoriale lo accende su tutte (legacy e run)
+il guasto         un'istruzione vettoriale su una CPU senza: nessun effetto,
+                  nessun ciclo, pc fermo su di lei; la scheda si ferma col
+                  codice d'uscita 5 (machine_senza_vettori). Il messaggio:
+                  "istruzione vettoriale 'setvl r3, r2' senza unita'
+                  vettoriale, istruzione 3: la macchina si ferma"
+quali             e_vettoriale() in vcpu.c: TUTTE quelle che toccano v0..v7,
+                  vl, vmask, anche le letture (mfvl, mfvmask, dumpv,
+                  dumpmask), le store e le riduzioni. Non sporca_estensione:
+                  quella risponde a un'altra domanda (chi alza VDIRTY)
+```
+
+I 19 test che usano i vettori girano con `--vettoriale`. Due restavano
+**verdi per caso** senza: `guasto_rc` (vuole solo un codice non nullo, e il 5
+lo è) e `trace_vectors` (guarda la pagina, non il programma).
+
+| verifica | risultato |
+|---|---|
+| `test_senza_vettori`: `setvl`, `mfvl`, `vstore`, con e senza l'opzione (6) | **rossi** col simulatore di prima ("r1 = 2" e codice 0; "opzione sconosciuta") |
+| mutante: le vettoriali riconosciute dal bit sporco | rosso: passano `mfvl` e `vstore` |
+| mutante: il controllo dopo l'avanzamento di pc | rosso: "istruzione 4" |
+| mutante: l'opzione ignorata | rosso: i tre "con" si fermano |
+| `ctest` | **153/153** (147 + 6) |
+| UBSan | 153/153, pulito |
+| `equiv.py`, HEAD (senza l'opzione) contro il nuovo (con) | 111 programmi identici al ciclo, `tetto` a parte |
+
+`manual.md` (l'opzione, il codice 5) e `interfaccia-cpu-soc.md` (§7).
+
+#### 2. L'HAL senza il contesto vettoriale (`75bc5b1`)
+
+```
+ctx_save          via il blocco dei vettori (VDIRTY, 2060 byte); il flag e'
+ctx_restore       0 o PSW_FDIRTY, quindi un flag non nullo VUOL DIRE i float,
+                  e i due controlli FDIRTY ridondanti sono andati
+hal.vinc          PSW_EXT = PSW_FDIRTY (era VDIRTY | FDIRTY). PSW_VDIRTY resta
+                  definito: e' un bit della macchina
+i frame           132 (interi) e 196 (float); spariti 2192 e 2256
+la via veloce     _trap_entry_banco senza la domanda «aveva i vettori vivi?»;
+                  l'offset della psw in ctx_restore solo coi float
+test_vectors      RITIRATO, con trace_vectors. Con l'HAL nuovo e --vettoriale
+                  dava "12 10 20 18 25" invece di "0 0 20 19 39": i vettori
+                  si perdono sotto preemption, come voluto. Resta su master
+test_fdirty       da quattro casi a due: "132 196 1"
+test_banco        senza il passo 4 (l'idle coi vettori): sette numeri,
+                  "-1 1 1 1 4 1 1"; r11 dell'idle e' 1011
+le misure         m_attivazione_v ritirata; m_banco con T scalare
+```
+
+Il percorso di chi non usa i float è identico istruzione per istruzione:
+nessun altro test ha cambiato i numeri.
+
+| verifica | risultato |
+|---|---|
+| `ctest` | **151/151** (153 − `vectors` − `trace_vectors`) |
+| UBSan | 151/151, pulito |
+| R1 (`irq_arm_banco` registra la causa 0), rifatto | rosso: `banco` |
+| R2 (niente materializzazione), rifatto | rosso: `banco`, "word store out of bounds at 0xfffffffffffffff3" |
+| mutante: `ctx_save` salva sempre i float | rosso: `fdirty` |
+| **R6: l'offset della psw in `ctx_restore` senza i 64 byte dei float** | **VERDE**, vedi sotto |
+
+**Il cambio di contesto, rimisurato** (HEAD in un worktree contro il nuovo):
+
+```
+m_attivazione    task scalare, via canonica    302-304 -> 302-304, identico
+m_banco          la via veloce del banco       180-183 -> 177-180 (-3: la
+                                               domanda sui vettori)
+m_attivazione_v  task vettoriale               940-943 -> non esiste piu'
+```
+
+**`equiv.py` qui non prova niente sull'HAL**, ed è detto per non crederlo:
+confronta due *simulatori* sugli stessi programmi, presi dalla build nuova;
+nel commit 2 il simulatore non cambia, e l'uguaglianza (110 programmi,
+`tetto` a parte) era scontata. Per l'HAL contano `ctest`, i mutanti e le
+misure.
+
+#### Trovato, non corretto: il buco di R6
+
+R6 toglie dall'offset di `ctx_restore` (CONFIG banco) i 64 byte dei float:
+la psw di un frame coi float si legge in mezzo ai float. Resta verde perché
+in `test_banco` l'unico frame così che passa di lì è quello dell'idle, nel
+banco 0, e i suoi float (0.5, 1.5...) hanno il bit del banco a zero: la
+lettura sbagliata dà per caso la risposta giusta. **Era verde anche con
+l'HAL di HEAD** (provato in un worktree): non è nato qui. Per chiuderlo
+serve un frame coi float il cui banco giusto sia l'**alternativo**, ripreso
+dalla via canonica (per esempio uno sforamento con T che ha i float sporchi).
+Da proporre all'utente.
+
+**Prossimo:** l'utente sceglie fra il buco di R6 e la proposta di VC per il
+ramo (`docs/proposta-vc.md`, punto 17).
 
 ---
 

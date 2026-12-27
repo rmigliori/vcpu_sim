@@ -1,21 +1,26 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, ramo scalare):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, fase B):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi §3.122, §3.121 e §3.120. Proponimi la forma della fase B.
+  poi §3.123, §3.122 e §3.119. Chiedimi se prima il buco di R6 o la
+  proposta di VC.
 
 IL PROSSIMO PASSO, esattamente:
 
-  La fase B del ramo scalare (§3.120, §3.122): l'HAL senza il contesto
-  vettoriale, una CPU senza unita' vettoriale nel simulatore, i test e gli
-  esempi vettoriali fuori, il cambio di contesto rimisurato. Claude propone
-  la forma (cosa cambia, cosa esce, le verifiche) e aspetta. Un passo alla
-  volta, una strada consigliata.
+  Roberto sceglie fra due cose, e Claude propone la forma prima di toccare
+  niente:
+    - il buco di R6 (§3.123): un passo di test_banco con un frame coi
+      float nel banco ALTERNATIVO ripreso dalla via canonica;
+    - docs/proposta-vc.md, il VC scalare (punto 17 di §3.118), che
+      Roberto legge prima del commit.
+  Un passo alla volta, una strada consigliata.
 
 Lo stato (27/12/2026):
 
-- DUE LINEE (§3.122): il ramo scalare, dove si lavora (83984b3, fase A:
-  dsp/ e altimetro/ fuori, ctest 147/147, pulito con UBSan); master fermo
-  a 1dc0d8c, lo studio vettoriale (ctest 159/159).
+- DUE LINEE (§3.122): il ramo scalare, dove si lavora; master fermo a
+  1dc0d8c, lo studio vettoriale (ctest 159/159). Sul ramo: fase A 83984b3
+  (dsp/ e altimetro/ fuori); fase B 34d6cbb (CPU senza unita' vettoriale,
+  --vettoriale, codice 5) e 75bc5b1 (HAL senza contesto vettoriale, frame
+  132 e 196). ctest 151/151, pulito con UBSan.
 - L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
     1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
     6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
@@ -51,10 +56,10 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (27/12, ls-remote): master a 1dc0d8c su VPS, Pi e GitHub. Il
-  ramo scalare solo sul VPS finche' non si pusha: sulla Pi git push pi
-  scalare (Claude, quando gli e' chiesto), su GitHub git push origin
-  scalare (Roberto). GitHub lo fa Roberto DAL VPS
+- PUSH (27/12, ls-remote): master a 1dc0d8c su VPS, Pi e GitHub; scalare
+  a 5c2cdc6 sulla Pi e su GitHub, i commit della fase B solo sul VPS
+  finche' non si pusha: sulla Pi git push pi scalare (Claude, quando gli
+  e' chiesto), su GitHub git push origin scalare (Roberto). GitHub lo fa Roberto DAL VPS
   (git push origin master), la Pi Claude quando gli e' chiesto.
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad
