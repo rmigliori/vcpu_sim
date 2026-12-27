@@ -1,19 +1,18 @@
-LA FRASE PER RIPRENDERE (dopo il 27/12/2026, il secondo passo di vc):
+LA FRASE PER RIPRENDERE (dopo il 27/12/2026, il terzo passo di vc):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi §3.127 e §3.126, e docs/proposta-vc.md. Proponimi la forma del
-  terzo passo di vc.
+  poi §3.128, §3.127 e §3.126, e docs/proposta-vc.md. Proponimi la forma
+  del quarto passo di vc, l'oracolo.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il terzo passo di vc: sint32, con le promozioni e i confronti con segno
-  (§3.127, la fine). Il secondo e' fatto (69986ab): le locali, if/else,
-  while, return anticipato, i confronti, && || !, boolean, types.c e vc
-  --check; quattro regole nuove in docs/proposta-vc.md 4.5. Claude propone
-  prima la forma (cosa entra, il test che lo vede rosso: c'e' anche il
-  mutante "confronto con segno", che su uint32 resta verde). Roberto
-  approva, poi il codice. Aperto: come gcc vede i typedef di VC (#include
-  o -include), lo decide il passo dell'oracolo. Il punto e resta su
+  Il quarto passo di vc, consigliato da Claude in §3.128: l'ORACOLO, gcc
+  sullo stesso sorgente VC (docs/proposta-vc.md, sezione 2), prima delle
+  chiamate. Il terzo e' fatto (dd45aab): sint32, le costanti con segno, il
+  meno, (uint32) e (sint32), i confronti con segno. Claude propone prima
+  la forma; porta con se' i due punti aperti: come gcc vede i typedef di
+  VC e TRUE/FALSE (#include o -include), e gcc-multilib per -m32, che
+  installa Roberto. Roberto approva, poi il codice. Il punto e resta su
   master.
 
 Lo stato (27/12/2026):
@@ -25,8 +24,8 @@ Lo stato (27/12/2026):
   132 e 196). Il buco di R6 chiuso in 57e73b1 (§3.124, test_banco col
   passo 4 nuovo). ctest 151/151, pulito con UBSan.
 - VC (src/vc/): il primo passo 9afbea1 (§3.126), funzioni foglia
-  uint32; il secondo 69986ab (§3.127), il corpo di una funzione e i tipi.
-  ctest 164/164, pulito con UBSan.
+  uint32; il secondo 69986ab (§3.127), il corpo di una funzione e i tipi;
+  il terzo dd45aab (§3.128), sint32. ctest 170/170, pulito con UBSan.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
   confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
   convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.

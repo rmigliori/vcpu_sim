@@ -22,6 +22,8 @@
 4   l'aritmetica dei puntatori: solo indici e ++ su un array
 4   gli inizializzatori designati, per le variabili globali
 4   cinque routine dello scheduler restano in assembly, per ora
+3   uint32 e sint32: le costanti, niente mescolanze, il meno, (sint32)
+    modulo 2^32 (col terzo passo)
 4   quattro regole del corpo di una funzione (4.5, col secondo passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -167,6 +169,34 @@ macchina della Pico. Serve il pacchetto `gcc-multilib`, e l'installazione
 la fa l'utente: sul VPS oggi `-m32` non linka. Si installa quando
 l'oracolo comincia a servire. (L'altra strada, scartata: `vc --check` che
 vieta `sizeof` sui tipi con puntatori.)
+
+### Deciso il 27/12, col terzo passo di `vc`: uint32 e sint32
+
+Il C converte in silenzio un `int` in `unsigned` quando li si mescola: `-1 <
+1u` è falso, perché −1 diventa 4294967295. MISRA lo chiude con i «tipi
+essenziali» (regole 10.x); VC prende le regole che servono ai due tipi a 32
+bit (§3.128):
+
+```
+le costanti        1 e' sint32 (un int del C, a 32 bit) e deve starci;
+                   1u e' uint32. 0x80000000 senza u e' rifiutato   MISRA 7.2
+niente mescolanze  i due operandi di + - e dei confronti, e un valore
+                   e la variabile (o il return) che lo riceve, hanno
+                   lo stesso tipo: uint32 u = 0; e' rifiutato      MISRA 10.4, 10.3
+le conversioni     (uint32)s e (sint32)u, e solo fra questi due:
+                   un boolean resta fuori
+il meno            solo su sint32: -u e' rifiutato                 MISRA 10.1
+(sint32)u          oltre 0x7FFFFFFF da' il valore modulo 2^32:
+                   (sint32)0xFFFFFFFFu e' -1. Il C lo lascia
+                   all'implementazione (6.3.1.3); e' quello di gcc
+```
+
+Nel registro a 64 bit un `uint32` sta esteso con zeri e un `sint32` esteso
+col segno: è il patto con chi chiama, anche per il valore restituito.
+
+I tipi stretti (`uint8`, `sint16`...), dove il C promuove davvero
+(`uint8 + uint8` è un `int`), vengono con le strutture: il kernel li usa
+solo in memoria.
 
 ---
 

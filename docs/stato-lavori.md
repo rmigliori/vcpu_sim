@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il terzo passo di `vc`)
+>
+> **§3.128: il terzo passo di `vc` è fatto** (`dd45aab`): `sint32`, le
+> costanti con segno, il meno, `(uint32)` e `(sint32)`, i confronti con
+> segno. Quattro regole nuove, in `docs/proposta-vc.md` sezione 3. Sei
+> mutanti rossi coi numeri calcolati prima; `ctest` **170/170**, pulito con
+> UBSan. Prossimo, consigliato: **l'oracolo** (`gcc` sullo stesso
+> sorgente), di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il secondo passo di `vc`)
 >
 > **§3.127: il secondo passo di `vc` è fatto** (`69986ab`): le locali,
@@ -4402,6 +4411,89 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.128 IL TERZO PASSO DI `vc`: sint32 (27/12/2026)
+
+**La forma, approvata dall'utente prima del codice**, con quattro regole
+nuove. Un commit, `dd45aab`.
+
+**Perché.** Il kernel usa `sint32` in tre posti: le risorse del semaforo
+(negative quando qualcuno aspetta), il contatore della mailbox (−1),
+`WAIT.pending` (−1). Il punto delicato è mescolarlo con `uint32`: in C
+`-1 < 1u` è falso.
+
+**Deciso il 27/12, le quattro regole** (scritte anche in
+`docs/proposta-vc.md`, sezione 3):
+
+```
+1 e' sint32 e deve starci, 1u e' uint32                    MISRA 7.2
+niente mescolanze negli operatori, negli assegnamenti e
+nei return; si converte con (uint32) e (sint32), solo
+fra loro due                                               MISRA 10.4, 10.3
+il meno solo su sint32                                     MISRA 10.1
+(sint32) oltre 0x7FFFFFFF e' modulo 2^32, come gcc         C11 6.3.1.3
+```
+
+La regola stretta (`uint32 u = 0;` rifiutato) è più severa di MISRA 10.3,
+che ha un'eccezione per le costanti; è coerente col primo passo, dove ogni
+costante `uint32` aveva la `u`. Il messaggio del primo passo «in VC una
+costante intera ha il suffisso u» non esiste più: `1` è un `sint32`, e `a +
+1` si ferma sulla mescolanza.
+
+**La macchina.** Nel registro un `sint32` sta esteso col segno (il patto con
+chi chiama: `li r1, -5`). Dopo ogni conto su `sint32` un `sext32` (`slli 32`,
+`srai 32`); i confronti con `slt`, `blt`, `bge` e le pseudo `bgt`, `ble`. Il
+meno è `sub` da zero più `sext32`. Le conversioni non hanno un'operazione
+propria: un `zext32` o un `sext32`; quella di una costante la fa il backend
+(`li` del valore già esteso).
+
+**L'IR** ha `sext32` e i confronti `<s <=s >s >=s` accanto a quelli `u`.
+Il segno è una regola del C, non della CPU: l'IR continua a non conoscerla.
+
+**Fuori, apposta:** i tipi stretti, dove il C promuove davvero; vengono con
+le strutture.
+
+**Il test.** `tests/vc/segno.c` (`paga`, `in_attesa`, `massimo`, `opposto`,
+`come_uint`, `come_sint`) chiamato da `tests/test_vc_segno.vasm`: `-1
+2147483647 1 0 3 -5 -2147483648 4294967295 -1`. Cinque errori nuovi in
+`tests/vc/errori/` (`mescola_confronto`, `mescola_valore`, `meno_uint`,
+`costante_grande`, `cast_boolean`).
+
+**Visto rosso** con `vc` di prima (`segno.c:10: 'sint32': non ancora in vc`;
+i cinque errori rossi), e coi sei mutanti. **I numeri dei mutanti li ho
+calcolati con Python prima del codice**, e scritti nel chiamante prima di
+vederli: tutti confermati.
+
+```
+sext32 con srli                 paga(0) = 4294967295
+confronti senza segno           in_attesa(-1) = 0, massimo(-5, 3) = -5
+zext32 dopo i conti su sint32   paga(0) = 4294967295
+(uint32) senza zext32           come_uint(-1) = -1
+(sint32) senza sext32           come_sint(0xFFFFFFFF) = 4294967295
+il meno senza sext32            opposto(-2147483648) = 2147483648
+```
+
+Il secondo è il mutante che nel secondo passo restava verde (§3.127): con
+`sint32` è rosso.
+
+**Provati a mano** i rami fuori dal test, 15 numeri tutti giusti: ogni
+confronto con segno come valore e come salto, una locale `sint32` che scende
+sotto zero in un `while`, `(sint32)0xFFFFFFFFu + -(-2)`, `(uint32)-1`,
+`-2147483647 - 1`, `(sint32)5u` (la costante convertita dal backend). I
+campioni del primo e del secondo passo, ricompilati, danno gli stessi
+numeri. E quattordici messaggi d'errore.
+
+**`ctest` 170/170** (164 + 6), **pulito con UBSan**, anche sulle prove a
+mano. Le righe di `vc`: da 1974 a **2118**, +144 contro una stima di
+300–500: questa volta alta.
+
+**Prossimo, consigliato da Claude:** l'**oracolo** come quarto passo, prima
+delle chiamate. Il confronto con `gcc` rende di più sul segno e sulle
+conversioni. Porta con sé i due punti aperti: come `gcc` vede i `typedef`
+(e `TRUE`, `FALSE`), e `gcc-multilib`, che installa l'utente. Claude ne
+propone la forma prima del codice.
 
 ---
 
