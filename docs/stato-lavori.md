@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, la proposta di VC)
+>
+> **§3.125: `docs/proposta-vc.md` scritta e approvata** (`7a907dd`). VC è
+> il linguaggio della CPU scalare, senza vettori; la sezione 4 è il
+> confine, letto nel codice del kernel; la sezione 8 ha un linguaggio
+> intermedio (IR) che non conosce la CPU. Tutte le voci approvate
+> dall'utente. Prossimo: **il primo passo di `vc`**, di cui Claude
+> propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 27/12/2026, il buco di R6)
 >
 > **§3.124: il buco di R6 è chiuso** (`57e73b1`, solo test): `test_banco`
@@ -4375,6 +4384,73 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.125 `docs/proposta-vc.md`: VC, il linguaggio della CPU scalare, APPROVATO (27/12/2026)
+
+Il punto 17 di §3.118. L'utente ha approvato prima la forma (le nove
+sezioni di §3.118, con tre cambi dovuti a §3.119), poi il testo, poi
+**tutte le voci** proposte. Un commit, `7a907dd`, solo documentazione.
+Si legge con `glow -p docs/proposta-vc.md`.
+
+**I tre cambi rispetto alla forma di §3.118:**
+- sezione 7: **niente vettori** in VC. La CPU scalare non ha l'unità
+  vettoriale (§3.123); i vettori e il punto e vanno al VC vettoriale, il
+  cui seme è `docs/proposta-linguaggio-alto-livello.md`;
+- sezione 9: il debito «b» del punto 18 (il test di DECIDI) passa alla
+  linea vettoriale, perché sul ramo l'altimetro non c'è; il «c» resta e va
+  alla Pico;
+- sezione 1: due righe sul perché dei due documenti.
+
+**Il confine, nuovo (sezione 4).** Letto il kernel sul ramo `scalare`
+(`rtos/scheduler`, `rtos/services`, `rtos/timeout_manager`, `generic/`:
+10 file, ~3200 righe). Contato con `grep`: solo parole a 32 bit (anche i
+puntatori); nessuna istruzione float, a byte, a 64 bit, shift, divisione o
+salto indiretto; una `mul` sola (`prio_pcb`). L'elenco di cosa entra in VC
+(strutture annidate, puntatori e confronti fra puntatori, array globali,
+cicli limitati, parametri di uscita, funzioni che non tornano, `#include`
+`#define` `#ifdef`) e di cosa resta fuori (puntatori a funzione,
+ricorsione, memoria dinamica, `union`, `goto`, `switch`, `volatile`, macro
+con argomenti).
+
+**Il linguaggio intermedio (IR), proposto dall'utente.** Claude ha
+consigliato un IR piccolo e nostro, a tre indirizzi, senza SSA, niente
+LLVM IR, visibile con `vc --emit-ir`; l'utente ha chiesto se serve anche
+per ARM e RISC-V. Deciso: **l'IR non conosce la CPU** (niente r14/r15,
+la misura dei puntatori è un parametro); un backend RISC-V per l'Hazard3
+resta *possibile*, non nel piano: per la Pico c'è `gcc`. Le fasi di `vc`
+sono cinque: sintassi, tipi (`vc --check`), abbassamento all'IR, backend,
+toolchain di oggi.
+
+**Le voci approvate dall'utente il 27/12:**
+
+```
+3   i puntatori a 32 bit su ogni bersaglio; l'oracolo e' gcc -m32 (serve
+    gcc-multilib, lo installa l'utente quando l'oracolo comincia a servire)
+4   il cast fra una struttura e il suo primo campo, solo in quella forma
+    (le liste intrusive; MISRA 11.3 lo scoraggerebbe)
+4   le costanti con #define e suffisso u, senza enum (le costanti di un
+    enum sono int)
+4   l'aritmetica dei puntatori: solo indici e ++ su un array; pool_fill
+    diventa una funzione per classe di blocchi
+4   gli inizializzatori designati per le globali (il TCB del super task)
+4   task_block, task_yield, task_block_super, sched_isr_exit, dispatcher
+    restano in .vasm: maneggiano il loro indirizzo di ritorno
+6   l'header C sorgente unica, vc genera i .vinc (da §3.109)
+8   vc scritto in C, come l'assemblatore e il linker
+8   la convenzione di chiamata: argomenti r1..r4, ritorno r1, r1..r9 del
+    chiamante, r10..r13 del chiamato, r14 sp, r15 ra
+8   gli adattatori .vasm verso il kernel in assembly (queue_peek e
+    dequeue_head_nc restituiscono in r2, irq_save in r5)
+```
+
+**Il traguardo** resta quello di §3.109: `semaphore` in VC, linkato col
+resto, con gli stessi `dumps` di `test_semaphore`; poi la misura in cicli.
+
+**Prossimo:** il primo passo di `vc`. Claude ne propone la forma (dove vive
+nel repo, cosa fa, il test che lo vede rosso) prima di toccare niente. Il
+punto e resta su `master`.
 
 ---
 
