@@ -4444,6 +4444,57 @@ il contratto scritto.
 
 ---
 
+### 3.132 LA FORMA DEI PUNTATORI, `T* p`, e la forma del settimo passo (28/12/2026)
+
+**Un commit piccolo, `80e426d`, nessuna funzione nuova.** Discutendo la
+forma del settimo passo l'utente ha chiesto due cose.
+
+**Perché `uint8 *p` e non `uint8* p`.** «Il puntatore in C è al tipo.»
+L'utente ha lavorato una vita in assembly ma ha **studiato il Pascal**, dove
+il tipo sta tutto a destra del nome (`p: ^Integer`) e la dichiarazione non
+imita l'uso (`p^`). La forma `T *p` viene da Ritchie («la dichiarazione
+imita l'uso») e protegge da `T* a, b;`, dove `b` non è un puntatore. In VC
+quella trappola non c'è, perché c'è un nome per dichiarazione; e in `vc`
+«puntatore a T» è già un tipo, con un indice suo nella tabella. **Deciso:**
+in VC si scrive `T* p` (`docs/proposta-vc.md`, sezione 3). `vc` accetta
+tutte e due le scritture, che sono lo stesso C. Cambiati i sorgenti dei
+test, i documenti e i messaggi (`LINK*`, `TCB**`, `(LINK*)`, `void*`).
+Visto rosso: con `vc` di prima i sei test d'errore che nominano un tipo
+puntatore. `ctest` 202/202.
+
+Una nota a margine, detta all'utente: molte regole di VC prese da MISRA
+sono disciplina Pascal riportata nel C (il boolean distinto, la condizione
+boolean, l'assegnamento come istruzione, niente aritmetica dei puntatori,
+il contatore del `for` intoccabile). La discendenza di Wirth: Modula-2
+(1978), Ada (1983), il linguaggio dell'avionica e dello spazio.
+
+**Perché lo scheduler l'avevo «riscritto in assembly in C».** Per mostrare
+il settimo passo avevo scritto `sched_init` e `sched_ready_above` col
+puntatore che avanza e l'indirizzo dopo l'ultimo: la forma di
+`scheduler.vasm`, una traslitterazione. In C si scrivono con un indice
+(`pcb[i]`); `gcc` riduce da solo l'indice a un puntatore che avanza, `vc`
+no (una `mul` a ogni accesso): lo dirà la misura di `semaphore`. Ne viene
+un settimo passo più piccolo: **niente `p++`** e niente `&a[N]`
+(l'indirizzo dopo l'ultimo); il `<` fra puntatori resta, perché in questo
+kernel la priorità è l'indirizzo del `PCB` (§7.3). La 4.3c, che diceva
+«indici e `++`», l'avevo scritta leggendo l'assembly: **`p++` è rimandato,
+non tolto** («prima o poi inseriremo p++», l'utente).
+
+**La forma del settimo passo, approvata:** gli array globali (`T a[N]`,
+elementi `uint32`, `sint32`, puntatori, strutture; `extern` con la misura;
+un parametro si scrive `T* a`, non `T a[]`), `a[i]` solo su un array, con
+un indice `uint32` o `sint32` (costante: sotto `N`, controllato; variabile:
+di chi scrive), il nome dell'array da solo vale `&a[0]`; `x++` e `x--`
+sugli interi, da soli o nel passo del `for` (MISRA 13.3); `<` `<=` `>`
+`>=` fra puntatori dello stesso tipo, senza segno (che puntino nello stesso
+array è di chi scrive, MISRA 18.3); il `for` coi tre campi, la variabile
+dichiarata nel `for` vive nel `for`, il ciclo infinito è `while (TRUE)`.
+Nell'IR una sola operazione nuova, `mul`, per scalare l'indice. Un mutante
+resterà verde per costruzione: il `<` col segno fra puntatori, perché su
+`vcpu_sim` gli indirizzi stanno sotto 4 MiB (come §3.127 coi `uint32`).
+
+---
+
 ### 3.131 IL SESTO PASSO DI `vc`: le strutture e i puntatori (28/12/2026)
 
 **La forma, approvata dall'utente prima del codice**, dopo una discussione

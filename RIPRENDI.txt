@@ -1,18 +1,20 @@
 LA FRASE PER RIPRENDERE (dopo il 28/12/2026, le strutture e i puntatori):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi da §3.131 a §3.126, e docs/proposta-vc.md. Proponimi la forma del
-  settimo passo di vc, gli array.
+  poi da §3.132 a §3.126, e docs/proposta-vc.md. Il settimo passo di vc,
+  gli array, nella forma approvata in §3.132.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il settimo passo di vc: gli array globali, a[i], &a[i], p++ e il < fra
-  puntatori (MISRA 18.3: definito solo dentro lo stesso array). La strada
+  Il settimo passo di vc, la forma APPROVATA il 28/12 (§3.132): gli array
+  globali, a[i], &a[i], x++ e x-- sugli interi, il < fra puntatori, il
+  for. Niente p++ (rimandato, non tolto) e niente &a[N]. La strada
   fino al semaforo e' in docs/proposta-vc.md sezione 9: 7 gli array, 8 le
   locali in memoria (locale struttura, tipo in un blocco, copia intera,
   &locale), 9 il preprocessore e l'header che genera i .vinc, 10 gli
   adattatori e semaphore. I tipi stretti dopo semaphore.
-  Il sesto e' fatto (bae9deb, §3.131). Aperto per Roberto: MISRA 2.7, i
+  Il sesto e' fatto (bae9deb, §3.131); i puntatori si scrivono T* p
+  (80e426d, §3.132). Aperto per Roberto: MISRA 2.7, i
   parametri inutilizzati (oggi li rifiuta solo l'oracolo, con gcc
   -Werror). Claude propone prima la forma, Roberto approva, poi il codice.
   Il punto e resta su master.
@@ -74,7 +76,8 @@ Lo stato (27/12/2026):
 
 - PUSH (28/12, verificato con ls-remote): master a 1dc0d8c e scalare a
   260a91e su VPS, Pi e GitHub. Solo sul VPS: 899f992 (RIPRENDI), bae9deb
-  (il sesto passo) e il commit del diario che scrive questa riga; un
+  (il sesto passo), b805994 (il suo diario), 80e426d (T* p) e il commit
+  del diario che scrive questa riga; un
   commit nuovo resta solo sul VPS finche' non si pusha
   (git log --oneline 260a91e..scalare).
   Sulla Pi git push pi scalare (Claude, quando gli e' chiesto), su GitHub
