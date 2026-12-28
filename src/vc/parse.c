@@ -50,13 +50,13 @@
 //
 //  E QUELLE DEL 28/12 (§3.131):
 //    typedef struct T { ... } T; il tag e' il nome. Dentro la struttura, e
-//    per un tipo definito dopo, si scrive struct T *
+//    per un tipo definito dopo, si scrive struct T*
 //    i campi: uint32, sint32, puntatori, strutture gia' definite (annidate
 //    per valore). Un boolean in memoria e' un byte: non ancora in vc
 //    una struttura non si passa e non si restituisce per valore: MAI. Si
 //    passa un puntatore
 //    una locale struttura: non ancora in vc (le locali in memoria)
-//    void * non e' VC: un puntatore ha il tipo di cio' a cui punta
+//    void* non e' VC: un puntatore ha il tipo di cio' a cui punta
 //    una globale parte a zero: l'inizializzatore non ancora in vc
 //
 //  LA DISPOSIZIONE IN MEMORIA e' quella del C coi puntatori a 4 byte
@@ -254,9 +254,9 @@ static int parse_type(Parser* p, Type* out, int allow_void)
     return vc_fail(t->line, "atteso un tipo, trovato '%s'", shown(t));
 
   if (base == TY_VOID && is_punct(peek(p), "*"))
-    return vc_fail(t->line, "'void *' non e' VC: un puntatore ha il tipo di cio' a cui punta");
+    return vc_fail(t->line, "'void*' non e' VC: un puntatore ha il tipo di cio' a cui punta");
   if (base == TY_BOOL && is_punct(peek(p), "*"))
-    return vc_fail(t->line, "'boolean *': un boolean in memoria non ancora in vc");
+    return vc_fail(t->line, "'boolean*': un boolean in memoria non ancora in vc");
   while (is_punct(peek(p), "*"))
   {
     next(p);
@@ -772,7 +772,7 @@ static int parse_params(Parser* p)
     if (parse_name(p, "di un parametro", name, &line)) return -1;
     if (vc_is_struct(type))
       return vc_fail(line, "'%s': una struttura non si passa per valore: si passa un "
-                     "puntatore (%s *)", name, vc_type_name(type));
+                     "puntatore (%s*)", name, vc_type_name(type));
     if (add_var(p, name, type, line, 1) < 0) return -1;
     ++f->nparams;
     if (!is_punct(peek(p), ",")) return 0;
@@ -807,7 +807,7 @@ static int parse_func(Parser* p)
   if (parse_name(p, "di una funzione", g->name, NULL)) return -1;
   if (vc_is_struct(g->ret))
     return vc_fail(g->line, "'%s': una struttura non si restituisce per valore: si "
-                   "restituisce un puntatore (%s *)", g->name, vc_type_name(g->ret));
+                   "restituisce un puntatore (%s*)", g->name, vc_type_name(g->ret));
   if (find_global(p, g->name) >= 0 || is_struct_name(p, g->name))
     return vc_fail(g->line, "'%s' e' gia' il nome di una globale o di un tipo", g->name);
   if (expect(p, "(")) return -1;

@@ -36,7 +36,7 @@ src/vc/backend.c.
 --- I PUNTATORI (§3.131) ---
 
 Una funzione del sorgente puo' prendere o restituire un puntatore (vc
---firme scrive `LINK * togli(HEAD *)`), ma un caso no: un .casi non sa
+--firme scrive `LINK* togli(HEAD*)`), ma un caso no: un .casi non sa
 passare un indirizzo, e stampare un puntatore direbbe dove il link ha messo
 le cose, non se vc ha ragione. Le funzioni chiamate dai casi hanno solo
 uint32, sint32 e boolean, e il main in C dichiara solo quelle: le altre

@@ -33,6 +33,8 @@
 4   MISRA 13.2 e' una regola per chi scrive, non un controllo di vc
     (4.6, 28/12)
 3   i tipi stretti dopo semaphore (28/12)
+3   la forma dei puntatori: T* p, l'asterisco col tipo (28/12)
+4   p++ sui puntatori rimandato, non tolto (4.3c, 28/12)
 8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -177,6 +179,19 @@ uint8 a = 200, b = 100;  a + b > 255u    vero (300), come in C
 uint32 x = 0xFFFFFFFFu;  x + 1u          0, come in C (nel registro: 2^32)
 ```
 
+### Deciso il 28/12: la forma, `T* p`
+
+In VC un puntatore si scrive **con l'asterisco attaccato al tipo**:
+`LINK* n`, `(TCB*)n`, `LINK** pp`, `struct PCB* pcb`. «Puntatore a `LINK`»
+è un tipo, come in Pascal (`n: ^Link`), e come lo tratta il C stesso nei
+cast, nei tipi restituiti e nei `typedef`; in `vc` ha un indice suo nella
+tabella dei tipi. La forma del C classico, `LINK *n`, viene da un'idea di
+Ritchie (la dichiarazione imita l'uso: `*n` è un `LINK`) e protegge da una
+trappola, `LINK* a, b;` dove `b` non è un puntatore. In VC la trappola non
+c'è: un nome per dichiarazione. `vc` accetta tutte e due le scritture,
+perché sono lo stesso C; la forma dei sorgenti, dei documenti e dei
+messaggi di `vc` è `T* p`.
+
 ### Deciso il 27/12: i puntatori a 32 bit
 
 Un puntatore in VC occupa **4 byte**, su ogni bersaglio di VC.
@@ -271,7 +286,7 @@ puntatori.
 | variabili globali e `static` | `current` (globale), `g_resched` (solo dello scheduler), `tmo_now` |
 | `if`/`else`, `while`, `for`, `return` anticipato | ovunque; i cicli di scansione sono **limitati da un contatore** (`queue_api.vinc`, `queue_peek`), mai dalla fine di una lista che potrebbe essere corrotta |
 | funzioni con fino a 4 argomenti, un valore di ritorno | `timeout_arm` ne ha 4 |
-| parametri di uscita, `T **` | oggi alcune routine restituiscono due cose (`buf_alloc`: l'esito in r1 e il blocco in r2). In C: l'esito come valore, il blocco attraverso un puntatore |
+| parametri di uscita, `T**` | oggi alcune routine restituiscono due cose (`buf_alloc`: l'esito in r1 e il blocco in r2). In C: l'esito come valore, il blocco attraverso un puntatore |
 | una funzione che non torna | `dispatcher`, il ciclo di `tmgr_task`, il `halt` di una seconda `receive`. In C11: `_Noreturn` |
 | `#include`, `#define` di costanti, `#ifdef` | gli header; `READY`, `QUEUE_OK`, `POOL_D16`...; la strumentazione `MARKS` |
 
@@ -324,8 +339,8 @@ lista della macchina.
 a volte messaggi. In C serve un cast:
 
 ```c
-LINK *n = (LINK *)tcb;        /* la struttura -> il suo primo campo */
-TCB  *t = (TCB *)n;           /* e indietro */
+LINK* n = (LINK*)tcb;         /* la struttura -> il suo primo campo */
+TCB*  t = (TCB*)n;            /* e indietro */
 ```
 
 Il C lo permette (C11 §6.7.2.1, comma 15). MISRA lo scoraggia (regola
@@ -345,8 +360,14 @@ verifica.
 kernel scorre gli array (`PCB`, `DESCRIPTOR`) con un puntatore che avanza
 di un elemento: in C, `p++` o `&a[i]`. L'unica eccezione è `pool_fill`,
 che avanza di una misura passata come argomento (16 o 32 byte di dati).
-**Deciso:** niente aritmetica su `uint8 *`; `pool_fill` diventa una
+**Deciso:** niente aritmetica su `uint8*`; `pool_fill` diventa una
 funzione per classe di blocchi, ognuna sul suo array tipato.
+
+**Riletto il 28/12 (§3.132): `p++` rimandato, non tolto.** Il «puntatore che
+avanza» l'avevo preso dall'assembly, ed era una traslitterazione: in C le
+scansioni del kernel si scrivono con un indice (`pcb[i]`), e il settimo
+passo non ha `p++`. Resta nel confine: entra quando un programma lo chiede,
+e l'utente ha detto che prima o poi servirà.
 
 **d. Gli inizializzatori designati, per le globali.** Il TCB del super
 task nasce con `nopreempt = 1`: oggi lo fa la direttiva `.supertask`
@@ -451,7 +472,7 @@ chiamata.
 
 ```
 le strutture   typedef struct T { ... } T; il tag e' il nome. Dentro
-               la struttura, e per un tipo definito dopo, struct T *.
+               la struttura, e per un tipo definito dopo, struct T*.
                I tipi si dichiarano a livello di file
 i campi        uint32, sint32, puntatori, strutture gia' definite
                (annidate per valore). boolean e i tipi stretti: non
@@ -460,7 +481,7 @@ per valore     una struttura non si passa e non si restituisce: MAI
 le locali      la locale struttura, il tipo in un blocco, la copia
                intera, &locale: col passo delle locali in memoria
 i puntatori    a uint32, sint32, a una struttura, a un puntatore; come
-               parametri, locali, valore restituito. void * non e' VC
+               parametri, locali, valore restituito. void* non e' VC
 NULL           l'unica costante puntatore nullo: p == 0 rifiutato,
                la condizione si scrive p != NULL               MISRA 11.9
 i cast         fra puntatori solo struttura <-> primo campo, anche a
@@ -692,7 +713,8 @@ critica con `irq_save`/`irq_restore`, e la chiamata a `task_block`.
 strutture e i puntatori), nell'ordine:
 
 ```
-7  gli array: a[i], &a[i], p++, il < fra puntatori
+7  gli array: a[i], &a[i], il < fra puntatori, il for, x++ e x--
+   (p++ rimandato, 4.3c)
 8  le locali in memoria: la locale struttura, il tipo in un blocco, la
    copia intera, &locale
 9  il preprocessore (#include, #define delle costanti) e l'header che

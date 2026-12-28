@@ -13,8 +13,8 @@
 
 typedef struct LINK
 {
-  struct LINK *fwd;
-  struct LINK *bwd;
+  struct LINK* fwd;
+  struct LINK* bwd;
 } LINK;
 
 typedef struct HEAD
@@ -27,7 +27,7 @@ typedef struct TCB
 {
   LINK        pointers;
   uint32      sp;
-  struct PCB *pcb;
+  struct PCB* pcb;
   uint32      state;
   uint32      crit;
   uint32      nopreempt;
@@ -36,7 +36,7 @@ typedef struct TCB
 typedef struct PCB
 {
   HEAD queue;
-  TCB *preempted;
+  TCB* preempted;
 } PCB;
 
 typedef struct SEMAPHORE
@@ -45,33 +45,33 @@ typedef struct SEMAPHORE
   sint32 resources;
 } SEMAPHORE;
 
-extern TCB *current;
+extern TCB* current;
 uint32 chiamate;
 
-uint32 stato(TCB *t)
+uint32 stato(TCB* t)
 {
   return t->state;
 }
 
-PCB *livello(TCB *t)
+PCB* livello(TCB* t)
 {
   return t->pcb;
 }
 
-uint32 in_coda(PCB *p)
+uint32 in_coda(PCB* p)
 {
   return p->queue.count;
 }
 
-TCB *interrotto(PCB *p)
+TCB* interrotto(PCB* p)
 {
   return p->preempted;
 }
 
-TCB *primo(PCB *p)
+TCB* primo(PCB* p)
 {
-  LINK *n = p->queue.pointers.fwd;
-  return (TCB *)n;
+  LINK* n = p->queue.pointers.fwd;
+  return (TCB*)n;
 }
 
 uint32 crit_corrente(void)
@@ -80,22 +80,22 @@ uint32 crit_corrente(void)
   return current->crit;
 }
 
-sint32 risorse(SEMAPHORE *s)
+sint32 risorse(SEMAPHORE* s)
 {
   return s->resources;
 }
 
-void paga(SEMAPHORE *s)
+void paga(SEMAPHORE* s)
 {
   s->resources = s->resources - 1;
 }
 
-void metti_nopreempt(TCB *t, uint32 v)
+void metti_nopreempt(TCB* t, uint32 v)
 {
   t->nopreempt = v;
 }
 
-uint32 *dove_sp(TCB *t)
+uint32* dove_sp(TCB* t)
 {
   return &t->sp;
 }

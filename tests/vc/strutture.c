@@ -14,8 +14,8 @@
 
 typedef struct LINK
 {
-  struct LINK *fwd;
-  struct LINK *bwd;
+  struct LINK* fwd;
+  struct LINK* bwd;
 } LINK;
 
 typedef struct HEAD
@@ -42,20 +42,20 @@ static DUE code;
 static NODO n1;
 static NODO n2;
 static NODO n3;
-static LINK *ultimo_tolto;
+static LINK* ultimo_tolto;
 uint32 contatore;
-static uint32 *dove;
+static uint32* dove;
 
-void coda_vuota(HEAD *h)
+void coda_vuota(HEAD* h)
 {
   h->pointers.fwd = &h->pointers;
   h->pointers.bwd = &h->pointers;
   h->count = 0u;
 }
 
-void in_fondo(HEAD *h, LINK *n)
+void in_fondo(HEAD* h, LINK* n)
 {
-  LINK *ultimo = h->pointers.bwd;
+  LINK* ultimo = h->pointers.bwd;
   n->fwd = &h->pointers;
   n->bwd = ultimo;
   ultimo->fwd = n;
@@ -63,13 +63,13 @@ void in_fondo(HEAD *h, LINK *n)
   h->count = h->count + 1u;
 }
 
-LINK *togli_primo(HEAD *h)
+LINK* togli_primo(HEAD* h)
 {
-  LINK *n = h->pointers.fwd;
+  LINK* n = h->pointers.fwd;
   if (n == &h->pointers) {
     return NULL;
   }
-  LINK *dopo = n->fwd;
+  LINK* dopo = n->fwd;
   h->pointers.fwd = dopo;
   dopo->bwd = &h->pointers;
   n->fwd = NULL;
@@ -78,24 +78,24 @@ LINK *togli_primo(HEAD *h)
   return n;
 }
 
-sint32 somma(HEAD *h)
+sint32 somma(HEAD* h)
 {
   sint32 s = 0;
-  LINK *n = h->pointers.fwd;
+  LINK* n = h->pointers.fwd;
   while (n != &h->pointers) {
-    NODO *x = (NODO *)n;
+    NODO* x = (NODO*)n;
     s = s + x->valore;
     n = n->fwd;
   }
   return s;
 }
 
-boolean coerente(HEAD *h)
+boolean coerente(HEAD* h)
 {
   return h->pointers.fwd->bwd == &h->pointers && h->pointers.bwd->fwd == &h->pointers;
 }
 
-void azzera(LINK **pp)
+void azzera(LINK** pp)
 {
   *pp = NULL;
 }
@@ -109,7 +109,7 @@ sint32 lista(sint32 a, sint32 b, sint32 c)
   n2.valore = b;
   n3.valore = c;
   in_fondo(&code.seconda, &n1.pointers);
-  in_fondo(&code.seconda, (LINK *)&n2);
+  in_fondo(&code.seconda, (LINK*)&n2);
   in_fondo(&code.seconda, &n3.pointers);
   sint32 s = somma(&code.seconda);
   return s;
@@ -146,7 +146,7 @@ sint32 tolto(void)
   if (ultimo_tolto == NULL) {
     return -1;
   }
-  NODO *x = (NODO *)ultimo_tolto;
+  NODO* x = (NODO*)ultimo_tolto;
   return x->valore;
 }
 
@@ -163,7 +163,7 @@ boolean integra(uint32 k)
 sint32 valore_di(sint32 v)
 {
   n1.valore = v;
-  NODO *x = &n1;
+  NODO* x = &n1;
   return x->valore;
 }
 
@@ -171,14 +171,14 @@ sint32 valore_di(sint32 v)
 uint32 peso(uint32 p)
 {
   n3.peso = p;
-  NODO *x = &n3;
+  NODO* x = &n3;
   return x->peso;
 }
 
 boolean pesante(uint32 p)
 {
   n2.peso = p;
-  NODO *x = &n2;
+  NODO* x = &n2;
   return x->peso > 0x7FFFFFFFu;
 }
 
@@ -187,7 +187,7 @@ uint32 indiretto(uint32 v)
 {
   dove = &contatore;
   *dove = v;
-  uint32 *q = &n1.peso;
+  uint32* q = &n1.peso;
   *q = contatore + 1u;
   return n1.peso;
 }

@@ -260,7 +260,8 @@ int  vc_is_struct(Type t);
 Type vc_pointee(Type t);
 const Struct* vc_struct_of(Type t);   // NULL se t non e' una struttura
 
-// "uint32", "boolean", "void", "NULL", "LINK", "LINK *", "TCB **". Il testo
+// "uint32", "boolean", "void", "NULL", "LINK", "LINK*", "TCB**" (la forma
+// di VC, §3.132: il puntatore fa parte del tipo). Il testo
 // vive fino a qualche chiamata dopo: basta per un messaggio.
 const char* vc_type_name(Type t);
 

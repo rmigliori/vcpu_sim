@@ -172,7 +172,7 @@ const char* vc_type_name(Type t)
     default:        break;
   }
   if (vc_is_struct(t)) return vc_struct_of(t)->name;
-  // un puntatore: cio' a cui punta, poi gli asterischi (LINK *, TCB **)
+  // un puntatore: cio' a cui punta, poi gli asterischi attaccati (LINK*, TCB**)
   static char buf[8][VC_NAME + 16];
   static int  next;
   char* b = buf[next++ % 8];
@@ -182,7 +182,7 @@ const char* vc_type_name(Type t)
     ++stars;
     t = vc_pointee(t);
   }
-  snprintf(b, sizeof buf[0], "%s %.*s", vc_type_name(t), stars, "********");
+  snprintf(b, sizeof buf[0], "%s%.*s", vc_type_name(t), stars, "********");
   return b;
 }
 
