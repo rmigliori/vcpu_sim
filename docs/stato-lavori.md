@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, gli array)
+>
+> **§3.133: il settimo passo di `vc`, gli array e il `for`, è fatto**
+> (`aaa72a6`); prima, §3.132 (`80e426d`): i puntatori si scrivono `T* p`, e
+> `p++` è rimandato. Trovato e chiuso un difetto serio: `*p++` veniva letto
+> `(*p)++`, in silenzio; ora è rifiutato. Sette mutanti, sei rossi e uno
+> verde come previsto; `ctest` **216/216**, pulito con UBSan. Prossimo:
+> **l'ottavo passo, le locali in memoria**, di cui Claude propone prima la
+> forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, le strutture e i puntatori)
 >
 > **§3.131: il sesto passo di `vc`, le strutture e i puntatori, è fatto**
@@ -4441,6 +4451,111 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.133 IL SETTIMO PASSO DI `vc`: gli array e il `for` (28/12/2026)
+
+**La forma, approvata dall'utente prima del codice** (§3.132, senza `p++` e
+senza `&a[N]`). Un commit, `aaa72a6`.
+
+**Cosa entra.** Gli array globali (`T a[N]`, anche `extern` con la misura;
+elementi `uint32`, `sint32`, puntatori, strutture), `a[i]` e `&a[i]` con un
+indice `uint32` o `sint32`, il nome dell'array che vale `&a[0]`, `x++` e
+`x--` sugli interi, `<` `<=` `>` `>=` fra puntatori dello stesso tipo, il
+`for` coi tre campi e la sua locale. Le regole in `docs/proposta-vc.md` 4.8.
+
+**Quattro regole aggiunte scrivendo il codice**, segnate a parte in 4.8 per
+l'utente:
+
+```
+*p++          rifiutato. In C e' *(p++): il ++ postfisso lega piu' del *,
+              e cambia p. vc leggeva *p, poi ++, e cresceva *p: un altro
+              senso, in silenzio (col vc di prima: rc 0). Si scrive (*p)++
+++x           rifiutato: in VC una forma sola, x++
+p < NULL      rifiutato: in C un confronto d'ordine col puntatore nullo
+              non e' definito
+il passo del  x++, x-- o un assegnamento, non una chiamata
+for
+```
+
+La prima l'ho trovata preparando le prove a mano: e' il difetto piu'
+serio del passo, perche' il senso sbagliato non dava nessun errore.
+
+**L'IR**: `t = mul a, b`, solo per scalare l'indice. Un indice costante e'
+un offset (`pcb[3].queue.count` → `load32u [t + 56]`). **Un errore mio,
+trovato dall'oracolo**: calcolavo prima l'indirizzo dell'array e poi
+l'indice, e `segni[j] + segni[0] - segni[j - 1]` in una foglia con tre
+locali chiedeva quattro registri fra i temporanei (ce ne sono tre). Ora
+l'indice scalato viene prima: l'indice non ha chiamate ne' effetti, e
+l'ordine non cambia niente. Non e' lo spill dei temporanei, che non c'e'
+(§3.127): e' solo un ordine migliore.
+
+**Il costo, da misurare.** Nessuna ottimizzazione: ogni `pcb[i]` ricalcola
+`li 16`, `mul`, `li pcb`, `add`. Il ciclo di `sched_ready_above` scritto a
+indice e' circa 20 istruzioni per livello, contro le 7 dell'assembly.
+`gcc` lo riduce da solo a un puntatore che avanza (la *strength
+reduction*); `vc` no. Lo dirà la misura di `semaphore`.
+
+**Il test:**
+- `tests/vc/array.c` con l'oracolo (26 casi): array di `uint32`, `sint32`,
+  puntatori e di una struttura come il `PCB`; il `for` con una locale e con
+  un assegnamento; `x--`; `giri++` su una globale; `(*p)++`; il nome
+  dell'array passato a una funzione; i confronti fra puntatori; due `for`
+  di fila con la stessa `i`. L'ultimo l'ho aggiunto scrivendo le previsioni
+  dei mutanti: senza, il mutante «la variabile del `for` resta visibile»
+  sarebbe rimasto verde.
+- `vc_disposizione` cresce: otto `PCB` contigui riservati dall'assembly con
+  `.res PCB` (come `pcb0..pcb7`), visti da VC come `extern PCB
+  livelli[8]`: `48 9 0 1` in coda.
+- Quattordici errori nuovi; `relazione_puntatori` esce, perche' il `<` e'
+  VC.
+
+**Visto rosso** (`array.c:30: atteso ';', trovato '['`, i tredici errori;
+poi `stella_piu_piu`, rc 0 col `vc` di prima). Due volte il `;` di CMake
+nell'atteso (`a[N];)`): messo un `.`. **I mutanti, coi numeri scritti
+prima:**
+
+```
+l'indice variabile non scalato     oracolo: somma_numeri(0u) gcc 45, vc 758001197;
+                                   disposizione "... 3 0 1 1"               previsto
+l'indice costante non scalato      oracolo: confronti(0u) gcc 11, vc 1101;
+                                   disposizione verde                       previsto
+x-- che somma                      previsto TIMEOUT. Invece rc 3: i sale da
+                                   10 e numeri[i] arriva ai registri dei
+                                   dispositivi ("MMIO load from unmapped
+                                   register 0x100014"). Come r15 in §3.130
+il passo del for prima del corpo   oracolo: somma_numeri(0u) gcc 45, vc 55;
+                                   disposizione "... 48 9 1 1"              previsto
+la variabile del for resta         array.c:170: 'i' nasconde la locale
+visibile                           della riga 167                           previsto
+< col segno fra puntatori          VERDE, previsto: gli indirizzi stanno
+                                   sotto 4 MiB. Verificato che il mutante
+                                   cambia il codice (bgeu -> bge, bltu -> blt)
+l'array come valore letto, non     previsto rosso su somma_numeri(0u). Quel
+il suo indirizzo                   caso passa per coincidenza (0 come
+                                   indirizzo legge uno 0); rosso al secondo
+                                   (1045 invece di 1145), e rc 3 al terzo
+```
+
+Due volte, con un mutante che rompe la build, `ctest` ha fatto girare i
+binari del mutante prima: il rosso vero e' la build che si ferma. La
+build pulita li rimette a posto.
+
+**Provati a mano**: un campione di 12 casi con `sched_init` e
+`sched_ready_above` scritti a indice, un ciclo `for` su una catena di
+`LINK*`, `(*p)--` e `a[2]--`, l'indice `sint32`: d'accordo con `gcc`.
+Quindici messaggi d'errore (`a[-1]`, la misura 0 e 2^20+1, `p < NULL`,
+`++x`, una chiamata nell'indice e nel passo, `extern` con un'altra misura,
+`p--`, un array di `boolean` e di `void`).
+
+**`ctest` 216/216** (202 + 14), **pulito con UBSan**. Le righe di `vc`: da
+3512 a **3830**, +318; i test circa 430. In tutto ~750, dentro la stima di
+500–800.
+
+**Prossimo:** l'ottavo passo, **le locali in memoria** (la locale
+struttura, il tipo in un blocco, la copia intera, `&locale`). Claude ne
+propone la forma prima del codice.
 
 ---
 
