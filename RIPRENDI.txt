@@ -1,18 +1,21 @@
-LA FRASE PER RIPRENDERE (dopo il 28/12/2026, le chiamate):
+LA FRASE PER RIPRENDERE (dopo il 28/12/2026, le strutture e i puntatori):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi da §3.130 a §3.126, e docs/proposta-vc.md. Proponimi la forma del
-  sesto passo di vc, le strutture e i puntatori.
+  poi da §3.131 a §3.126, e docs/proposta-vc.md. Proponimi la forma del
+  settimo passo di vc, gli array.
 
 IL PROSSIMO PASSO, esattamente:
 
-  Il sesto passo di vc: le strutture e i puntatori, con le globali e i
-  tipi stretti in memoria (il confine e' docs/proposta-vc.md sezione 4).
-  Il quinto e' fatto (542d2ff, §3.130): le chiamate, le dichiarazioni,
-  void, (void)f(x), il frame con r10..r13 e le celle. Aperto per Roberto:
-  MISRA 2.7, i parametri inutilizzati (oggi li rifiuta solo l'oracolo, con
-  gcc -Werror). Claude propone prima la forma, Roberto approva, poi il
-  codice. Il punto e resta su master.
+  Il settimo passo di vc: gli array globali, a[i], &a[i], p++ e il < fra
+  puntatori (MISRA 18.3: definito solo dentro lo stesso array). La strada
+  fino al semaforo e' in docs/proposta-vc.md sezione 9: 7 gli array, 8 le
+  locali in memoria (locale struttura, tipo in un blocco, copia intera,
+  &locale), 9 il preprocessore e l'header che genera i .vinc, 10 gli
+  adattatori e semaphore. I tipi stretti dopo semaphore.
+  Il sesto e' fatto (bae9deb, §3.131). Aperto per Roberto: MISRA 2.7, i
+  parametri inutilizzati (oggi li rifiuta solo l'oracolo, con gcc
+  -Werror). Claude propone prima la forma, Roberto approva, poi il codice.
+  Il punto e resta su master.
 
 Lo stato (27/12/2026):
 
@@ -26,7 +29,12 @@ Lo stato (27/12/2026):
   uint32; il secondo 69986ab (§3.127), il corpo di una funzione e i tipi;
   il terzo dd45aab (§3.128), sint32; il quarto e78241b (§3.129),
   l'oracolo (gcc -m32, gcc-multilib installato il 27/12); il quinto
-  542d2ff (§3.130), le chiamate. ctest 184/184, pulito con UBSan.
+  542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
+  e i puntatori. ctest 202/202, pulito con UBSan.
+- DECISO IL 28/12 discutendo (§3.131): una struttura per valore MAI, ma la
+  copia voluta in una locale entra (l'MDX di Roberto); MISRA 13.2 e' una
+  regola per chi scrive, vc fa prima la chiamata e poi l'indirizzo (gcc
+  -m32 il contrario, misurato).
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
   confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
   convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.
@@ -65,14 +73,13 @@ Lo stato (27/12/2026):
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (28/12, verificato con ls-remote): master a 1dc0d8c e scalare a
-  260a91e su VPS, Pi e GitHub. Solo sul VPS il commit che scrive questa
-  riga; un commit nuovo resta solo sul VPS finche' non si pusha
+  260a91e su VPS, Pi e GitHub. Solo sul VPS: 899f992 (RIPRENDI), bae9deb
+  (il sesto passo) e il commit del diario che scrive questa riga; un
+  commit nuovo resta solo sul VPS finche' non si pusha
   (git log --oneline 260a91e..scalare).
   Sulla Pi git push pi scalare (Claude, quando gli e' chiesto), su GitHub
   git push origin scalare (Roberto, dal VPS).
-- RIAVVIO DEL VPS IN SOSPESO (dal 27/12): apt ha installato il kernel
-  7.0.0-48, gira il 7.0.0-38. Lo fa Roberto (sudo shutdown -r now), a
-  lavoro committato; chiude la sessione e tmux. Dopo, la frase in cima.
+- RIAVVIO DEL VPS: FATTO (il 28/12 gira il 7.0.0-48, uname -r).
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta; ctest; un build UBSan nello scratchpad
   (halt_on_error=1); equiv.py contro HEAD. Poi due commit: il codice, e il

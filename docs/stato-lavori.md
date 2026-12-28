@@ -164,6 +164,17 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, le strutture e i puntatori)
+>
+> **§3.131: il sesto passo di `vc`, le strutture e i puntatori, è fatto**
+> (`bae9deb`): `typedef struct`, `-> . & *`, `NULL`, il cast al primo
+> campo, le globali; un tipo è un indice in una tabella. Due regole
+> cambiate discutendo: una struttura per valore MAI, ma la locale
+> struttura e la copia apposta entrano (le locali in memoria); MISRA 13.2 è
+> una regola per chi scrive. Sei mutanti rossi; `ctest` **202/202**, pulito
+> con UBSan. I tipi stretti dopo `semaphore`. Prossimo: **il settimo passo,
+> gli array**, di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, le chiamate)
 >
 > **§3.130: il quinto passo di `vc`, le chiamate, è fatto** (`542d2ff`):
@@ -4430,6 +4441,138 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.131 IL SESTO PASSO DI `vc`: le strutture e i puntatori (28/12/2026)
+
+**La forma, approvata dall'utente prima del codice**, dopo una discussione
+che ha cambiato due regole (sotto). Un commit, `bae9deb`.
+
+**Diviso in due.** `RIPRENDI.txt` metteva insieme strutture, puntatori,
+globali e tipi stretti: troppo per un commit. In più, sotto c'era un lavoro
+che tocca tutto `vc`: `Type` era un `enum` di quattro valori, e diventa un
+indice in una tabella dei tipi (base, puntatore a, struttura n; lo stesso
+puntatore ha lo stesso indice, quindi due tipi sono uguali se sono lo
+stesso numero). Il sesto passo tiene cio' che serve a `sem_wait` senza gli
+array; gli array sono il settimo.
+
+**Cosa entra.** `typedef struct T { ... } T;` con i campi `uint32`,
+`sint32`, puntatori e strutture annidate per valore; i puntatori come
+parametri, locali e valore restituito; `p->f`, `g.f`, le catene
+(`pcb->queue.count`); `&` su una globale o un campo, `*p`; `NULL`, `==` e
+`!=` fra puntatori; il cast al primo campo (4.3a); le globali definite nel
+file, `static` ed `extern`.
+
+**Le regole, decise il 28/12** (scritte in `docs/proposta-vc.md` 4.7, 4.2 e
+4.6):
+
+```
+typedef struct T { ... } T; il tag e' il nome; struct T * prima
+i campi: uint32, sint32, puntatori, strutture gia' definite
+una struttura per valore (parametro, ritorno): MAI
+locale struttura, copia intera, &locale: col passo delle locali in memoria
+void * non e' VC
+NULL l'unica costante nulla                                     MISRA 11.9
+i cast fra puntatori solo al primo campo, anche a catena        MISRA 11.3
+niente puntatore <-> numero                                     MISRA 11.4
+== e != fra puntatori; il < con gli array                       MISRA 18.3
+niente aritmetica sui puntatori (4.3c)                          MISRA 18.4
+le globali partono a zero, senza inizializzatore
+```
+
+**La discussione, due regole cambiate.**
+
+- *La struttura per valore.* Claude aveva proposto di escludere insieme
+  parametri, ritorni, locali e copia intera, prima come «non ancora», poi
+  come «mai». L'utente ha separato le due cose. Passare per valore e' una
+  copia nascosta, e non la farebbe «mai e poi mai». Copiare **apposta**
+  e' un'altra cosa: nel suo **MDX** (MulicoreDataeXchange, scambio
+  messaggi multiprocessore a puntatori su anelli MPMC col solo lock in
+  scrittura) una procedura dichiara al suo interno la struttura in cui
+  copia cio' che legge dall'anello, libera lo slot e lavora sulla copia.
+  Quindi: per valore MAI; la locale struttura, il tipo in un blocco e la
+  copia intera entrano, col passo delle locali in memoria. A margine,
+  l'anello di Vyukov: due produttori non si corrompono (la CAS), ma un
+  produttore prelazionato fra la prenotazione e la pubblicazione ferma i
+  consumatori, e su un core con un consumatore piu' prioritario che
+  aspetta girando e' un blocco totale. Il lock in scrittura dell'utente
+  rende la finestra esplicita.
+- *MISRA 13.2.* Claude aveva proposto una dodicesima regola: con una
+  chiamata a destra di un assegnamento, l'indirizzo a sinistra non legge la
+  memoria (`current->state = f(a)` rifiutato). L'utente: e' un baco di chi
+  scrive, come un puntatore che punta al posto sbagliato, e il compilatore
+  non lo deve controllare. Accolto: la regola diventa **per chi scrive**,
+  scritta in 4.6, e `vc` fa prima la chiamata e poi l'indirizzo. Misurato:
+  `gcc -m32` fa il contrario, legge `current` prima della chiamata, a
+  `-O0`, `-O1` e `-O2` (`a=7 b=0`, lo stato nel TCB vecchio). E `x = f() +
+  g()` con f e g che scrivono la stessa `n` da' 11, `g() + f()` da' 1: la
+  somma resta commutativa, cambiano i valori che somma. La regola gia'
+  decisa «una chiamata per istruzione» resta, ma col motivo del backend
+  (nessun temporaneo attraversa una chiamata), non piu' con MISRA 13.2.
+
+**L'IR**: `t = addr g`, `t = load32u [a + 8]` o `load32s` (la load dice
+come estende, cosi' il valore entra gia' nella forma del patto; la sezione
+8 aveva `load32` piu' `sext32`, corretta), `store32 [a + 8], b`. Gli offset
+li calcola il parser, coi puntatori a `VC_PTR_SIZE` = 4. Il cast al primo
+campo non e' niente: offset 0. **Il backend**: `li r, g`, `lwu`, `lw`,
+`sw`; le globali definite in `.data` con `.space` (che conta parole) e
+`.global` se non `static`; le `extern` usate con `.extern`.
+
+**Il test, due sorgenti**, perche' l'oracolo non vede gli offset (`gcc` e
+`vc` sarebbero d'accordo anche sbagliando, ognuno coerente con se'):
+- `tests/vc/strutture.c` con l'oracolo (`strutture.casi`, 31 casi): una
+  lista intrusiva su globali del file (`LINK` dentro `HEAD` e `NODO`, due
+  code in `DUE` con `seconda.count` a +20), il cast `(NODO *)` e
+  `(LINK *)`, `LINK **`, `NULL` restituito, un campo `sint32` e uno
+  `uint32` letti dritti (−1, 2^31), `uint32 *` su una globale e su un
+  campo. `vc --firme` ora scrive `LINK * togli_primo(HEAD *)`, e
+  `tools/oracolo.py` dichiara solo le funzioni dei casi, che devono avere
+  solo `uint32`, `sint32` e `boolean`.
+- `tests/vc/disposizione.c` col chiamante `tests/test_vc_disposizione.vasm`,
+  che include i **veri** `tcb.vinc` e `semaphore.vinc`: `3 0 5 0 0 2 1 -1
+  -2 77 1 2 8`. `current` e' dell'assembly (`extern`), `chiamate` di VC.
+- Sedici errori nuovi in `tests/vc/errori/`.
+
+**Visto rosso** con `vc` di prima (`disposizione.c:14: atteso un tipo,
+trovato 'typedef'`, e i sedici errori). **Uno era verde lo stesso**:
+`senza_tag`, perche' il `;` nell'atteso (`... } T;`) per CMake separa una
+lista, e basta che combaci `rc=1`. E' la trappola di §3.129; tolto il `;`.
+
+**I mutanti, coi numeri scritti prima:**
+
+```
+l'offset annidato sovrascritto      oracolo: conteggi(): gcc 4294967293, vc 0
+(= invece di +=)                    disposizione verde (queue sta a 0)      previsto
+lwu anche sui sint32                valore_di(-1): vc 4294967295;
+                                    disposizione: risorse 4294967295        previsto
+sd al posto di sw                   disposizione: la guardia -1;
+                                    oracolo: TIMEOUT (liste rotte)          previsto
+il cast al primo campo sposta di 4  disposizione: primo - tcb1 = 4;
+                                    oracolo: lista(1, 20, 300) = 272        previsto
+                                    (≠ 321; 272 perche' si spostano
+                                    tutti e due i cast)
+nessuna globale e' .global          ld: undefined reference to 'chiamate'  previsto
+lw anche sugli uint32               peso(0xFFFFFFFFu): vc -1;
+                                    disposizione verde                      previsto
+```
+
+**Provati a mano**: un campione di 5 casi con la catena di cast (`PCB ->
+LINK -> PCB -> HEAD`), `(TCB *)NULL`, `extern` seguito dalla definizione,
+sette puntatori vivi attraverso una chiamata (`frame di 80 byte: r15 r10
+r11 r12 r13, 5 celle`): d'accordo con `gcc`. Un caso apposta sull'ordine,
+`corrente->prio = cambia()`: `gcc -7, vc 7`, la divergenza documentata, e
+l'oracolo la mostra. Ventun messaggi d'errore; e il `.vasm` di `p->l.fwd =
+g()`: prima `call g`, poi `sw` su `r10`.
+
+**`ctest` 202/202** (184 + 18), **pulito con UBSan**. Le righe di `vc`: da
+2698 a **3509**, +811; i test circa 650. In tutto ~1460, sopra la stima di
+800–1200: la tabella dei tipi e le regole hanno chiesto piu' del previsto.
+
+**Aperto per l'utente, come prima:** MISRA 2.7 (i parametri inutilizzati).
+
+**Prossimo:** il settimo passo, **gli array** (`a[i]`, `&a[i]`, `p++`, il
+`<` fra puntatori). Claude ne propone la forma prima del codice.
 
 ---
 
