@@ -777,7 +777,7 @@ vasm_object(t_vc_disposizione_main
             SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_disposizione.vasm
             INTERFACES vinc_tcb vinc_semaphore)
 vasm_program(test_vc_disposizione OBJECTS t_vc_disposizione_main t_vc_disposizione)
-vasm_check(vc_disposizione MODE DUMPS EXPECT "3 0 5 0 0 2 1 -1 -2 77 1 2 8"
+vasm_check(vc_disposizione MODE DUMPS EXPECT "3 0 5 0 0 2 1 -1 -2 77 1 2 8 48 9 0 1"
            PROGRAM test_vc_disposizione)
 # vc --check si ferma dopo i tipi: niente da dire, niente scritto.
 add_test(NAME vc_check
@@ -789,7 +789,8 @@ set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
 # quattro decise il 27/12 (§3.127) e il return mancante; dal terzo le quattro
 # di sint32 (§3.128); dal quinto quelle delle chiamate (§3.130); dal sesto
-# quelle delle strutture e dei puntatori (§3.131). cond_intera passa anche da --check, che deve fermarsi
+# quelle delle strutture e dei puntatori (§3.131); dal settimo quelle degli
+# array e del for (§3.133). cond_intera passa anche da --check, che deve fermarsi
 # sugli stessi errori.
 set(_vc_err_int "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32")
 set(_vc_err_cond_intera "cond_intera[.]c:4: la condizione di 'if' non e' boolean: si confronta, per esempio n != 0u")
@@ -827,8 +828,21 @@ set(_vc_err_inizializzatore_globale "inizializzatore_globale[.]c:6: 'g': l'inizi
 set(_vc_err_campo_inesistente "campo_inesistente[.]c:8: 'LINK' non ha il campo 'avanti'")
 set(_vc_err_freccia_non_puntatore "freccia_non_puntatore[.]c:8: '->' su un uint32: ci vuole un puntatore a una struttura")
 set(_vc_err_void_puntatore "void_puntatore[.]c:6: 'void[*]' non e' VC: un puntatore ha il tipo di cio' a cui punta")
-set(_vc_err_relazione_puntatori "relazione_puntatori[.]c:8: '<' fra due puntatori: non ancora in vc [(]viene con gli array, MISRA 18[.]3[)]")
 set(_vc_err_cond_puntatore "cond_puntatore[.]c:8: la condizione di 'if' non e' boolean: si confronta, per esempio p != NULL")
+set(_vc_err_indice_puntatore "indice_puntatore[.]c:8: '\\[\\]' su un puntatore: l'indice si usa su un array [(]4[.]3c[)]")
+set(_vc_err_indice_fuori "indice_fuori[.]c:9: 'a\\[8\\]': fuori dall'array, che ha 8 elementi")
+set(_vc_err_parametro_array "parametro_array[.]c:6: 'a': un parametro si scrive uint32[*] a, non uint32 a\\[\\]")
+set(_vc_err_array_locale "array_locale[.]c:8: 'a': un array locale non ancora in vc")
+set(_vc_err_array_campo "array_campo[.]c:8: 'v': un array in una struttura non ancora in vc")
+set(_vc_err_array_2d "array_2d[.]c:6: 'm': un array di array non ancora in vc")
+set(_vc_err_array_assegnato "array_assegnato[.]c:10: 'a' e' un array: un array non si assegna [(]nemmeno in C[)]")
+set(_vc_err_piu_piu_puntatore "piu_piu_puntatore[.]c:8: '[+][+]' su un puntatore: non ancora in vc [(]rimandato, 4[.]3c[)]")
+set(_vc_err_incremento_espressione "incremento_espressione[.]c:8: '[+][+]' dentro un'espressione: x[+][+] sta da solo, come istruzione [(]MISRA 13[.]3[)]")
+set(_vc_err_for_senza_campo "for_senza_campo[.]c:8: il for ha tre campi: il ciclo infinito si scrive while [(]TRUE[)]")
+set(_vc_err_indice_boolean "indice_boolean[.]c:9: l'indice di 'a' e' boolean: un indice e' uint32 o sint32")
+set(_vc_err_extern_senza_misura "extern_senza_misura[.]c:6: 'a': un array ha la sua misura, anche extern [(]extern T a\\[N\\].[)]")
+set(_vc_err_indirizzo_array "indirizzo_array[.]c:9: '&a' su un array: si scrive &a\\[0\\], o a")
+set(_vc_err_stella_piu_piu "stella_piu_piu[.]c:8: '[*]p[+][+]' in C e' [*][(]p[+][+][)], e cambia p: per cambiare [*]p si scrive [(][*]p[)][+][+]")
 set(_vc_err_senza_tag "senza_tag[.]c:2: la struttura ha un tag uguale al suo nome: typedef struct T [{] [.][.][.] [}] T.")
 foreach(caso int cond_intera boolean_intero boolean_aritmetica
              locale_senza_valore nome_nascosto if_senza_graffe
@@ -842,7 +856,11 @@ foreach(caso int cond_intera boolean_intero boolean_aritmetica
              assegnamento_struttura null_zero cast_non_primo cast_intero
              aritmetica_puntatore indirizzo_locale inizializzatore_globale
              campo_inesistente freccia_non_puntatore void_puntatore
-             relazione_puntatori cond_puntatore senza_tag)
+             cond_puntatore senza_tag
+             indice_puntatore indice_fuori parametro_array array_locale
+             array_campo array_2d array_assegnato piu_piu_puntatore
+             incremento_espressione for_senza_campo indice_boolean
+             extern_senza_misura indirizzo_array stella_piu_piu)
   add_test(NAME vc_errore_${caso}
            COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/${caso}.c
@@ -872,6 +890,8 @@ vc_oracolo(chiamate   SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.casi)
 vc_oracolo(strutture  SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/strutture.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/strutture.casi)
+vc_oracolo(array      SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/array.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/array.casi)
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES

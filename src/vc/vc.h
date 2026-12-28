@@ -25,8 +25,9 @@
 //  costanti con segno, il meno, (uint32) e (sint32), i confronti con segno.
 //  Il quinto (§3.130): le chiamate -- le dichiarazioni, void, (void)f(x), il
 //  frame sullo stack. Il sesto (§3.131): le strutture e i puntatori, NULL,
-//  -> . & *, il cast al primo campo, le globali. Tutto il resto e' un errore
-//  con file e riga, mai un silenzio.
+//  -> . & *, il cast al primo campo, le globali. Il settimo (§3.133): gli
+//  array globali, a[i], il for, x++ e x--, < fra puntatori. Tutto il resto
+//  e' un errore con file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -103,7 +104,8 @@ typedef enum
 {
   TC_BASE,
   TC_PTR,                   // un puntatore a `to`
-  TC_STRUCT                 // la struttura Unit.st[st]
+  TC_STRUCT,                // la struttura Unit.st[st]
+  TC_ARRAY                  // n elementi di tipo `to` (§3.133)
 } TypeClass;
 
 typedef struct
@@ -111,6 +113,7 @@ typedef struct
   TypeClass cls;
   Type      to;
   int       st;
+  int       n;
 } TypeInfo;
 
 // Una struttura: typedef struct T { ... } T; (§3.131). `struct T` prima della
@@ -160,7 +163,8 @@ typedef enum
   EX_CALL,                  // callee(args...)
   EX_MEMBER,                // l.name, o l->name se arrow
   EX_DEREF,                 // *l
-  EX_ADDR                   // &l
+  EX_ADDR,                  // &l
+  EX_INDEX                  // l[r]: l e' un array
 } ExprKind;
 
 typedef struct Expr
@@ -178,6 +182,8 @@ typedef struct Expr
   char         name[VC_NAME];   // EX_MEMBER: il campo
   int          arrow;           // EX_MEMBER: scritto ->
   int          off;             // EX_MEMBER: l'offset del campo, da types.c
+  int          decay;           // EX_GLOBAL: un array usato come valore vale
+                                // &a[0] (types.c), e type e' gia' il puntatore
 } Expr;
 
 typedef enum
@@ -187,7 +193,9 @@ typedef enum
   ST_IF,                    // if (e) body else els
   ST_WHILE,                 // while (e) body
   ST_RETURN,                // return e; e NULL in una funzione void
-  ST_CALL                   // e, una chiamata da sola; (void)e se discard
+  ST_CALL,                  // e, una chiamata da sola; (void)e se discard
+  ST_INCR,                  // lhs++ (delta 1) o lhs-- (delta -1)
+  ST_FOR                    // for (init; e; step) body
 } StmtKind;
 
 typedef struct Stmt
@@ -196,8 +204,11 @@ typedef struct Stmt
   int          line;
   int          var;
   int          discard;     // ST_CALL: scritta (void)f(...)
-  Expr*        lhs;         // ST_ASSIGN
+  Expr*        lhs;         // ST_ASSIGN, ST_INCR
+  int          delta;       // ST_INCR
   Expr*        e;
+  struct Stmt* init;        // ST_FOR
+  struct Stmt* step;        // ST_FOR
   struct Stmt* body;
   struct Stmt* els;         // ST_IF: NULL se non c'e' else
   struct Stmt* next;        // l'istruzione dopo, nello stesso blocco
@@ -255,9 +266,13 @@ int  vc_types(Unit* u);
 void vc_types_begin(Unit* u);
 Type vc_ptr_to(Type t, int line);     // -1 se la tabella e' piena
 Type vc_struct_type(int st, int line);
+Type vc_array_of(Type t, int n, int line);
 int  vc_is_ptr(Type t);
 int  vc_is_struct(Type t);
-Type vc_pointee(Type t);
+int  vc_is_array(Type t);
+int  vc_array_len(Type t);
+Type vc_pointee(Type t);              // anche l'elemento di un array
+int  vc_size_of(Type t);              // in byte, in memoria
 const Struct* vc_struct_of(Type t);   // NULL se t non e' una struttura
 
 // "uint32", "boolean", "void", "NULL", "LINK", "LINK*", "TCB**" (la forma
@@ -301,6 +316,7 @@ typedef enum
 {
   IR_ADD,                   // d = a + b, su tutto il registro
   IR_SUB,                   // d = a - b
+  IR_MUL,                   // d = a * b: solo per scalare un indice (§3.133)
   IR_ZEXT32,                // d = a riportato a 32 bit, senza segno
   IR_SEXT32,                // d = a riportato a 32 bit, col segno
   IR_SET,                   // d = (a cmp b), 0 o 1

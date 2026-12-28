@@ -8,7 +8,9 @@
  * tests/test_vc_disposizione.vasm.
  *
  * current e' una globale dell'assembly (extern); chiamate e' di VC, e
- * l'assembly la legge.
+ * l'assembly la legge. livelli (§3.133) sono otto PCB contigui riservati
+ * dall'assembly con .res PCB, come pcb0..pcb7 nel kernel: VC li vede come un
+ * array.
  */
 
 typedef struct LINK
@@ -47,6 +49,7 @@ typedef struct SEMAPHORE
 
 extern TCB* current;
 uint32 chiamate;
+extern PCB livelli[8];
 
 uint32 stato(TCB* t)
 {
@@ -98,4 +101,24 @@ void metti_nopreempt(TCB* t, uint32 v)
 uint32* dove_sp(TCB* t)
 {
   return &t->sp;
+}
+
+PCB* livello_n(uint32 i)
+{
+  return &livelli[i];
+}
+
+uint32 in_coda_n(uint32 i)
+{
+  return livelli[i].queue.count;
+}
+
+boolean pronti_sopra(PCB* limite)
+{
+  for (uint32 i = 0u; &livelli[i] < limite; i++) {
+    if (livelli[i].queue.count != 0u) {
+      return TRUE;
+    }
+  }
+  return FALSE;
 }

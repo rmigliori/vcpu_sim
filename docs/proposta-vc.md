@@ -35,6 +35,7 @@
 3   i tipi stretti dopo semaphore (28/12)
 3   la forma dei puntatori: T* p, l'asterisco col tipo (28/12)
 4   p++ sui puntatori rimandato, non tolto (4.3c, 28/12)
+4   gli array e il for (4.8, col settimo passo, 28/12)
 8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -503,6 +504,56 @@ controlla un test col chiamante in assembly che include i veri `tcb.vinc` e
 d'accordo anche con un offset sbagliato.
 
 ---
+
+### 4.8 Deciso il 28/12, col settimo passo di `vc`: gli array e il `for`
+
+```
+gli array     solo globali: T a[N]; con N costante fra 1 e 2^20. Gli
+              elementi: uint32, sint32, puntatori, strutture. extern
+              con la misura (extern PCB pcb[8];). Non ancora: un array
+              in una struttura, locale, di array, di boolean
+un parametro  si scrive T* a, non T a[]
+a[i]          solo su un array; p[i] no (4.3c). L'indice e' uint32 o
+              sint32; costante, sta fra 0 e N-1. Un indice variabile
+              fuori e' di chi scrive: nessun controllo a runtime, come
+              il C
+il nome       da solo vale &a[0], come in C; &a si scrive &a[0] o a; un
+              array non si assegna (nemmeno in C)
+x++ e x--     sugli interi, da soli o nel passo del for; mai in
+              un'espressione                                   MISRA 13.3
+              su un puntatore: rimandati (4.3c)
+i confronti   < <= > >= fra puntatori dello stesso tipo, senza segno.
+              Che puntino nello stesso array e' di chi scrive  MISRA 18.3
+il for        for (init; cond; passo) { }: i tre campi ci sono; init e'
+              una locale con valore o un assegnamento; il passo e' x++,
+              x-- o un assegnamento. La locale di init vive nel for. Il
+              ciclo infinito si scrive while (TRUE). Il resto di MISRA
+              14.2 e' di chi scrive
+```
+
+**Aggiunte scrivendo il codice (§3.133), da guardare:**
+
+```
+*p++          rifiutato: in C e' *(p++), il ++ postfisso lega piu' del *,
+              e cambia p. Si scrive (*p)++ per cambiare *p. Senza questa
+              regola vc lo leggeva (*p)++: un altro senso, in silenzio
+++x           rifiutato: in VC si scrive x++ (una forma sola)
+p < NULL      rifiutato: in C un confronto d'ordine col puntatore nullo
+              non e' definito; NULL va solo con == e !=
+il passo del  non e' una chiamata: x++, x-- o un assegnamento
+for
+```
+
+**Come si abbassa.** `a[i]` è l'indirizzo di `a` più `i` per la misura di un
+elemento: con `i` costante è un offset (`pcb[3].queue.count` →
+`load32u [t + 56]`), con `i` variabile una `mul` (operazione nuova dell'IR,
+solo per l'indice) e una `add`. L'indice scalato si calcola prima
+dell'indirizzo dell'array, così l'indirizzo non tiene un registro mentre si
+calcola un indice composto (`segni[j - 1]`, §3.133). Il `for` è un `while`
+col passo in fondo al corpo. Nessuna ottimizzazione: ogni `pcb[i]` ricalcola
+`li`, `mul`, `li`, `add`, e la scansione di `sched_ready_above` costa circa
+20 istruzioni per livello contro le 7 dell'assembly. Lo dirà la misura di
+`semaphore`.
 
 ## 5. La macchina
 

@@ -23,7 +23,12 @@
 ;   1 2          dopo metti_nopreempt(tcb1, 1): nopreempt (+24), e crit
 ;                (+20) intatto
 ;   8            dove_sp(tcb1) - tcb1         &t->sp
-; I mutanti, scritti prima del codice: in §3.131 del diario.
+; E gli array (§3.133), su otto PCB contigui riservati qui con .res PCB:
+;   48           livello_n(3) - livelli       3 x PCB.size
+;   9            in_coda_n(5)                 livelli[5].queue.count, scritto qui
+;   0 1          pronti_sopra(&livelli[5]), pronti_sopra(&livelli[6]): il
+;                livello 5 e' prima del 6, non del 5
+; I mutanti, scritti prima del codice: in §3.131 e §3.133 del diario.
 
 .include "tcb/tcb.vinc"
 .include "semaphore/semaphore.vinc"
@@ -36,10 +41,22 @@ pcb1:   .res PCB
 sem1:   .res SEMAPHORE
 guardia: .word 77
 current: .space 1
+livelli: .res PCB                ; otto PCB contigui, come pcb0..pcb7
+  .res PCB
+  .res PCB
+  .res PCB
+  .res PCB
+  .res PCB
+  .res PCB
+  .res PCB
 
   .text
   .global main
   .global current
+  .global livelli
+  .extern livello_n
+  .extern in_coda_n
+  .extern pronti_sopra
   .extern stato
   .extern livello
   .extern in_coda
@@ -132,4 +149,40 @@ main:
   li r2, tcb1
   sub r1, r1, r2
   dumps r1                       ; 8
+
+  li r1, 3
+  call livello_n
+  li r2, livelli
+  sub r1, r1, r2
+  dumps r1                       ; 48
+
+  li r2, livelli
+  addi r2, r2, PCB.size
+  addi r2, r2, PCB.size
+  addi r2, r2, PCB.size
+  addi r2, r2, PCB.size
+  addi r2, r2, PCB.size          ; &livelli[5]
+  li r3, 9
+  sw r3, HEAD.count(r2)
+  li r1, 5
+  call in_coda_n
+  dumps r1                       ; 9
+
+  li r1, livelli
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size          ; &livelli[5]
+  call pronti_sopra
+  dumps r1                       ; 0
+  li r1, livelli
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size
+  addi r1, r1, PCB.size          ; &livelli[6]
+  call pronti_sopra
+  dumps r1                       ; 1
   halt

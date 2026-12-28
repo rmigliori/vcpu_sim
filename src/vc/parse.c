@@ -7,19 +7,22 @@
 //
 //      unita'     := (struttura | globale | funzione)* EOF
 //      struttura  := 'typedef' 'struct' T '{' (tipo NOME ';')+ '}' T ';'
-//      globale    := ('extern' | 'static')? tipo NOME ';'
+//      globale    := ('extern' | 'static')? tipo NOME ('[' COSTANTE ']')? ';'
 //      funzione   := tiporit NOME '(' parametri ')' (blocco | ';')
 //      parametri  := 'void' | tipo NOME (',' tipo NOME)*          al massimo 4
 //      tiporit    := tipo | 'void'
 //      tipo       := base '*'*
 //      base       := 'uint32' | 'sint32' | 'boolean' | 'void' | T | 'struct' T
 //      blocco     := '{' istruzione* '}'
-//      istruzione := tipo NOME '=' espr ';'                        la locale
-//                  | unario '=' espr ';'           x, g, p->f, g.f, *p
+//      istruzione := semplice ';'
 //                  | 'if' '(' espr ')' blocco ('else' (blocco | if))?
 //                  | 'while' '(' espr ')' blocco
+//                  | 'for' '(' semplice ';' espr ';' semplice ')' blocco
 //                  | 'return' espr? ';'
 //                  | ('(' 'void' ')')? chiamata ';'
+//      semplice   := tipo NOME '=' espr                            la locale
+//                  | unario '=' espr               x, g, p->f, g.f, *p, a[i]
+//                  | unario ('++' | '--')
 //      espr       := o
 //      o          := e ('||' e)*
 //      e          := uguale ('&&' uguale)*
@@ -28,7 +31,7 @@
 //      somma      := unario (('+' | '-') unario)*
 //      unario     := ('!' | '-' | '*' | '&') unario | '(' tipo ')' unario
 //                  | postfisso
-//      postfisso  := primario (('->' | '.') NOME)*
+//      postfisso  := primario (('->' | '.') NOME | '[' espr ']')*
 //      primario   := NOME | chiamata | COSTANTE | 'TRUE' | 'FALSE' | 'NULL'
 //                  | '(' espr ')'
 //      chiamata   := NOME '(' (espr (',' espr)*)? ')'
@@ -59,6 +62,15 @@
 //    void* non e' VC: un puntatore ha il tipo di cio' a cui punta
 //    una globale parte a zero: l'inizializzatore non ancora in vc
 //
+//  E QUELLE DEGLI ARRAY E DEL FOR (28/12, §3.132 e §3.133):
+//    un array e' globale: T a[N]; con N costante > 0, anche extern. Gli
+//    elementi: uint32, sint32, puntatori, strutture. Non ancora: un array
+//    in una struttura, locale, di array, di boolean
+//    un parametro si scrive T* a, non T a[]
+//    x++ e x-- stanno da soli, o nel passo del for: mai in un'espressione
+//    (MISRA 13.3)
+//    il for ha tre campi; il ciclo infinito si scrive while (TRUE)
+//
 //  LA DISPOSIZIONE IN MEMORIA e' quella del C coi puntatori a 4 byte
 //  (docs/proposta-vc.md, sezione 6): i campi nell'ordine, ognuno al suo
 //  allineamento. Oggi ogni campo e' una parola (uint32, sint32, puntatori, e
@@ -84,8 +96,6 @@ typedef struct
   int            active[VC_MAX_VARS];   // la variabile e' visibile qui
   Func           firma;                 // la firma appena letta
 } Parser;
-
-#define VC_WORD 4                       // uint32 e sint32 in memoria
 
 // I tipi del C che VC rifiuta per nome (docs/proposta-vc.md, sezione 3).
 static const char* g_c_types[] = {
@@ -175,6 +185,9 @@ static int expr_end(Parser* p, const char* term)
   const Tok* t = peek(p);
   if (is_punct(t, "="))
     return vc_fail(t->line, "'=': l'assegnamento e' un'istruzione, non un'espressione");
+  if (is_punct(t, "++") || is_punct(t, "--"))
+    return vc_fail(t->line, "'%s' dentro un'espressione: x%s sta da solo, come istruzione "
+                   "(MISRA 13.3)", t->text, t->text);
   if (is_punct(t, term))
   {
     next(p);
@@ -268,15 +281,6 @@ static int parse_type(Parser* p, Type* out, int allow_void)
                    "funzione restituisce");
   *out = base;
   return 0;
-}
-
-// Quanti byte occupa in memoria un campo o una globale.
-static int size_of(Parser* p, Type t)
-{
-  if (vc_is_ptr(t)) return VC_PTR_SIZE;
-  if (vc_is_struct(t)) return vc_struct_of(t)->size;
-  (void)p;
-  return VC_WORD;
 }
 
 // Un nome nuovo. _X e __x sono dell'implementazione (C11 7.1.3): vc ci fa le
@@ -486,6 +490,17 @@ static Expr* parse_postfix(Parser* p)
   while (e)
   {
     const Tok* t = peek(p);
+    if (is_punct(t, "["))
+    {
+      next(p);
+      Expr* x = new_expr(p, EX_INDEX, t->line);
+      if (!x) return NULL;
+      x->l = e;
+      x->r = parse_expr(p);
+      if (!x->r || expr_end(p, "]")) return NULL;
+      e = x;
+      continue;
+    }
     int arrow = is_punct(t, "->");
     if (!arrow && !is_punct(t, ".")) return e;
     next(p);
@@ -659,11 +674,14 @@ static Stmt* parse_call_stmt(Parser* p, int discard)
   return s;
 }
 
-static Stmt* parse_stmt(Parser* p)
+// Un'istruzione semplice, che finisce con `term`: la nascita di una locale
+// (se allow_decl), un assegnamento, x++ o x--. La usano parse_stmt e i campi
+// del for (§3.133).
+static Stmt* parse_simple(Parser* p, const char* term, int allow_decl)
 {
   const Tok* t = peek(p);
 
-  if (is_type_name(p, t))
+  if (allow_decl && is_type_name(p, t))
   {
     Type type;
     char name[VC_NAME];
@@ -674,7 +692,12 @@ static Stmt* parse_stmt(Parser* p)
       vc_fail(line, "'%s' e' una struttura: le locali struttura non ancora in vc", name);
       return NULL;
     }
-    if (is_punct(peek(p), ";"))
+    if (is_punct(peek(p), "["))
+    {
+      vc_fail(line, "'%s': un array locale non ancora in vc", name);
+      return NULL;
+    }
+    if (is_punct(peek(p), term))
     {
       vc_fail(line, "'%s': una locale nasce con un valore", name);
       return NULL;
@@ -685,12 +708,100 @@ static Stmt* parse_stmt(Parser* p)
     // Il nome e' visibile dopo il valore: in `uint32 x = x;` la x di destra
     // non e' dichiarata (in C sarebbe la nuova, ancora senza valore).
     s->e = parse_expr(p);
-    if (!s->e || expr_end(p, ";")) return NULL;
+    if (!s->e || expr_end(p, term)) return NULL;
     s->var = add_var(p, name, type, line, 0);
     return s->var < 0 ? NULL : s;
   }
+  // un assegnamento, x++ o x--: a sinistra x, g, p->f, g.f, *p, a[i]. Che
+  // sia uno di questi lo controlla types.c.
+  if ((t->kind == TK_IDENT && !in_list(t->text, g_keywords)) || is_punct(t, "*") ||
+      is_punct(t, "("))
+  {
+    Expr* lhs = parse_unary(p);
+    if (!lhs) return NULL;
+    const Tok* op = next(p);
+    // *p++ in C e' *(p++): il ++ postfisso lega piu' del *, e cresce p, non
+    // *p. Qui *p e' gia' letto: si rifiuta, invece di dargli l'altro senso
+    if ((is_punct(op, "++") || is_punct(op, "--")) && is_punct(t, "*"))
+    {
+      vc_fail(op->line, "'*p%s' in C e' *(p%s), e cambia p: per cambiare *p si scrive "
+              "(*p)%s", op->text, op->text, op->text);
+      return NULL;
+    }
+    if (is_punct(op, "++") || is_punct(op, "--"))
+    {
+      Stmt* s = new_stmt(p, ST_INCR, t->line);
+      if (!s) return NULL;
+      s->lhs   = lhs;
+      s->delta = is_punct(op, "++") ? 1 : -1;
+      return expect(p, term) ? NULL : s;
+    }
+    if (!is_punct(op, "="))
+    {
+      vc_fail(op->line, "'%s': non ancora in vc", shown(op));
+      return NULL;
+    }
+    Stmt* s = new_stmt(p, ST_ASSIGN, t->line);
+    if (!s) return NULL;
+    s->lhs = lhs;
+    s->e = parse_expr(p);
+    if (!s->e || expr_end(p, term)) return NULL;
+    return s;
+  }
+  if (is_punct(t, "++") || is_punct(t, "--"))
+    vc_fail(t->line, "'%sx': in VC si scrive x%s", t->text, t->text);
+  else
+    vc_fail(t->line, "'%s': non ancora in vc", shown(t));
+  return NULL;
+}
+
+// for (init; cond; passo) { ... }: i tre campi ci sono tutti (§3.133). La
+// variabile nata in init vive fino alla fine del for.
+static Stmt* parse_for(Parser* p)
+{
+  const Tok* t = next(p);                 // for
+  Stmt* s = new_stmt(p, ST_FOR, t->line);
+  if (!s || expect(p, "(")) return NULL;
+  int mark = p->f->nvars;
+  if (is_punct(peek(p), ";"))
+  {
+    vc_fail(t->line, "il for ha tre campi: il ciclo infinito si scrive while (TRUE)");
+    return NULL;
+  }
+  s->init = parse_simple(p, ";", 1);
+  if (!s->init) return NULL;
+  if (is_punct(peek(p), ";"))
+  {
+    vc_fail(t->line, "il for ha tre campi: il ciclo infinito si scrive while (TRUE)");
+    return NULL;
+  }
+  s->e = parse_expr(p);
+  if (!s->e || expr_end(p, ";")) return NULL;
+  if (is_punct(peek(p), ")"))
+  {
+    vc_fail(t->line, "il for ha tre campi: il ciclo infinito si scrive while (TRUE)");
+    return NULL;
+  }
+  const Tok* ps = peek(p);
+  if (ps->kind == TK_IDENT && is_punct(peek2(p), "("))
+  {
+    vc_fail(ps->line, "il passo del for e' x++, x-- o un assegnamento, non una chiamata");
+    return NULL;
+  }
+  s->step = parse_simple(p, ")", 0);
+  if (!s->step) return NULL;
+  if (parse_block(p, "for (...)", &s->body, NULL)) return NULL;
+  for (int i = mark; i < p->f->nvars; ++i) p->active[i] = 0;
+  return s;
+}
+
+static Stmt* parse_stmt(Parser* p)
+{
+  const Tok* t = peek(p);
+
   if (is_ident(t, "if"))    return parse_cond_stmt(p, ST_IF, "if (...)");
   if (is_ident(t, "while")) return parse_cond_stmt(p, ST_WHILE, "while (...)");
+  if (is_ident(t, "for"))   return parse_for(p);
   if (is_ident(t, "return"))
   {
     next(p);
@@ -719,28 +830,7 @@ static Stmt* parse_stmt(Parser* p)
   }
   if (t->kind == TK_IDENT && !in_list(t->text, g_keywords) && is_punct(peek2(p), "("))
     return parse_call_stmt(p, 0);
-  // un assegnamento: a sinistra x, g, p->f, g.f, *p. Che sia uno di questi
-  // lo controlla types.c.
-  if ((t->kind == TK_IDENT && !in_list(t->text, g_keywords)) || is_punct(t, "*") ||
-      is_punct(t, "("))
-  {
-    Expr* lhs = parse_unary(p);
-    if (!lhs) return NULL;
-    const Tok* eq = next(p);
-    if (!is_punct(eq, "="))
-    {
-      vc_fail(eq->line, "'%s': non ancora in vc", shown(eq));
-      return NULL;
-    }
-    Stmt* s = new_stmt(p, ST_ASSIGN, t->line);
-    if (!s) return NULL;
-    s->lhs = lhs;
-    s->e = parse_expr(p);
-    if (!s->e || expr_end(p, ";")) return NULL;
-    return s;
-  }
-  vc_fail(t->line, "'%s': non ancora in vc", shown(t));
-  return NULL;
+  return parse_simple(p, ";", 1);
 }
 
 // --- le funzioni ------------------------------------------------------------
@@ -770,6 +860,9 @@ static int parse_params(Parser* p)
       return vc_fail(t->line, "'%s': i parametri di una dichiarazione hanno un nome "
                      "(MISRA 8.2)", f->name);
     if (parse_name(p, "di un parametro", name, &line)) return -1;
+    if (is_punct(peek(p), "["))
+      return vc_fail(line, "'%s': un parametro si scrive %s* %s, non %s %s[]", name,
+                     vc_type_name(type), name, vc_type_name(type), name);
     if (vc_is_struct(type))
       return vc_fail(line, "'%s': una struttura non si passa per valore: si passa un "
                      "puntatore (%s*)", name, vc_type_name(type));
@@ -892,6 +985,8 @@ static int parse_typedef(Parser* p)
       return vc_fail(ft0->line, "'%s' dentro '%s': una struttura annidata per valore "
                      "dev'essere gia' definita", vc_type_name(ft), name);
     if (parse_name(p, "di un campo", fname, &fline)) return -1;
+    if (is_punct(peek(p), "["))
+      return vc_fail(fline, "'%s': un array in una struttura non ancora in vc", fname);
     for (int i = 0; i < s->nfields; ++i)
       if (strcmp(s->field[i].name, fname) == 0)
         return vc_fail(fline, "'%s': due campi con lo stesso nome in '%s'", fname, name);
@@ -902,7 +997,7 @@ static int parse_typedef(Parser* p)
     fl->type = ft;
     fl->off  = s->size;
     fl->line = fline;
-    s->size += size_of(p, ft);
+    s->size += vc_size_of(ft);
     if (expect(p, ";")) return -1;
   }
   next(p);                                // }
@@ -919,10 +1014,36 @@ static int parse_typedef(Parser* p)
   return 0;
 }
 
-// Una globale: tipo e nome sono letti, il prossimo token e' ';' o '='.
+// La misura di un array globale, [N]: il '[' e' il prossimo token.
+static int parse_dim(Parser* p, Type* type, const char* name, int line)
+{
+  Type el = *type;
+  next(p);                                // [
+  if (is_punct(peek(p), "]"))
+    return vc_fail(line, "'%s': un array ha la sua misura, anche extern (extern T a[N];)",
+                   name);
+  const Tok* n = next(p);
+  if (n->kind != TK_NUM || n->value == 0 || n->value > 0x100000u)
+    return vc_fail(line, "'%s': la misura di un array e' una costante fra 1 e %u", name,
+                   0x100000u);
+  if (expect(p, "]")) return -1;
+  if (is_punct(peek(p), "["))
+    return vc_fail(line, "'%s': un array di array non ancora in vc", name);
+  if (el == TY_VOID)
+    return vc_fail(line, "'%s': un array non e' di void", name);
+  if (el == TY_BOOL)
+    return vc_fail(line, "'%s': un boolean in memoria non ancora in vc", name);
+  if (vc_is_struct(el) && !vc_struct_of(el)->complete)
+    return vc_fail(line, "'%s': la struttura '%s' non e' definita", name, vc_type_name(el));
+  *type = vc_array_of(el, (int)n->value, line);
+  return *type < 0 ? -1 : 0;
+}
+
+// Una globale: tipo e nome sono letti, il prossimo token e' ';', '=' o '['.
 static int parse_global(Parser* p, Type type, const char* name, int line,
                         int is_extern, int is_static)
 {
+  if (is_punct(peek(p), "[") && parse_dim(p, &type, name, line)) return -1;
   if (type == TY_VOID)
     return vc_fail(line, "'%s': una variabile non e' void", name);
   if (type == TY_BOOL)

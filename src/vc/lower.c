@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 //  lower.c — la fase 3 di vc: dall'albero all'IR (27/12/2026, §3.126; i
-//  salti §3.127; sint32 §3.128; la memoria §3.131).
+//  salti §3.127; sint32 §3.128; la memoria §3.131; gli array e il for
+//  §3.133).
 //
 //  Qui vivono le regole del C, non quelle della macchina. Un conto a 32 bit
 //  si riporta a 32 bit dopo ogni operazione (la regola 16 di §3.118). L'IR
@@ -51,6 +52,14 @@
 //  calcolati il parser, coi puntatori a VC_PTR_SIZE byte. Un puntatore nel
 //  registro e' un numero senza segno; il cast fra una struttura e il suo
 //  primo campo non cambia l'indirizzo (offset 0), quindi non e' niente.
+//
+//  GLI ARRAY (§3.133). a[i] e' l'indirizzo di a piu' i per la misura di un
+//  elemento: con i costante, un offset in piu' (pcb[3].queue.count ->
+//  [t + 56]); con i variabile, una mul e una add. Un indice sint32 e' gia'
+//  esteso col segno, e il prodotto a 64 bit da' l'offset giusto anche
+//  negativo. Un array usato come valore (types.c: decay) e' il suo
+//  indirizzo. x++ e' x = x + 1, col suo zext32 o sext32; il for e' un while
+//  col passo in fondo al corpo.
 //
 //  L'ORDINE IN UN ASSEGNAMENTO: prima il valore di destra, poi l'indirizzo
 //  di sinistra. Il C non lo fissa (6.5.16); vc fa cosi' perche' con una
@@ -200,6 +209,35 @@ static int lower_addr(Lower* c, const Expr* e, Val* base, int* off)
       if (lower_addr(c, e->l, base, off)) return -1;
       *off += e->off;
       return 0;
+    case EX_INDEX:
+    {
+      int size = vc_size_of(e->type);
+      if (e->r->kind == EX_CONST)
+      {
+        if (lower_addr(c, e->l, base, off)) return -1;
+        *off += (int)e->r->value * size;
+        return 0;
+      }
+      // prima l'indice scalato, che puo' essere un conto, poi l'indirizzo
+      // dell'array: cosi' l'indirizzo non tiene un registro mentre si calcola
+      // l'indice. L'indice non ha chiamate ne' effetti: l'ordine non cambia
+      // niente
+      Val i = g_none;
+      if (lower_value(c, e->r, &i)) return -1;
+      IrOp* m = emit(c, IR_MUL, e->line);
+      if (!m) return -1;
+      m->d = temp(++c->f->ntemps);
+      m->a = i;
+      m->b = konst((uint64_t)size);
+      if (lower_addr(c, e->l, base, off)) return -1;
+      IrOp* a = emit(c, IR_ADD, e->line);
+      if (!a) return -1;
+      a->d = temp(++c->f->ntemps);
+      a->a = *base;
+      a->b = m->d;
+      *base = a->d;
+      return 0;
+    }
     default:
       return vc_fail(e->line, "lower: indirizzo sconosciuto (%d)", (int)e->kind);
   }
@@ -249,10 +287,16 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     case EX_GLOBAL:
     case EX_MEMBER:
     case EX_DEREF:
+    case EX_INDEX:
     {
       Val base = g_none;
       int off = 0;
       if (lower_addr(c, e, &base, &off)) return -1;
+      if (e->decay)                         // un array come valore: &a[0]
+      {
+        *out = base;
+        return 0;
+      }
       IrOp* o = emit(c, IR_LOAD, e->line);
       if (!o) return -1;
       o->d    = temp(++c->f->ntemps);
@@ -426,6 +470,26 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
   return 0;
 }
 
+// v va in lhs: una locale (mov) o la memoria (store), l'indirizzo calcolato
+// dopo il valore (vedi in testa).
+static int store_to(Lower* c, const Expr* lhs, Val v, int line)
+{
+  if (lhs->kind == EX_VAR)
+  {
+    Val d = { VA_VAR, lhs->var, 0 };
+    return emit_mov(c, d, v, line);
+  }
+  Val base = g_none;
+  int off = 0;
+  if (lower_addr(c, lhs, &base, &off)) return -1;
+  IrOp* o = emit(c, IR_STORE, line);
+  if (!o) return -1;
+  o->a   = base;
+  o->b   = v;
+  o->off = off;
+  return 0;
+}
+
 static int lower_stmts(Lower* c, const Stmt* s)
 {
   for (; s != NULL; s = s->next)
@@ -441,22 +505,29 @@ static int lower_stmts(Lower* c, const Stmt* s)
       case ST_ASSIGN:
       {
         Val v = g_none;
-        if (lower_value(c, s->e, &v)) return -1;
-        if (s->lhs->kind == EX_VAR)
-        {
-          Val d = { VA_VAR, s->lhs->var, 0 };
-          if (emit_mov(c, d, v, s->line)) return -1;
-          break;
-        }
-        // prima il valore, poi l'indirizzo: vedi in testa
-        Val base = g_none;
-        int off = 0;
-        if (lower_addr(c, s->lhs, &base, &off)) return -1;
-        IrOp* o = emit(c, IR_STORE, s->line);
+        if (lower_value(c, s->e, &v) || store_to(c, s->lhs, v, s->line)) return -1;
+        break;
+      }
+      case ST_INCR:
+      {
+        Val v = g_none, r = g_none;
+        if (lower_value(c, s->lhs, &v)) return -1;
+        IrOp* o = emit(c, s->delta > 0 ? IR_ADD : IR_SUB, s->line);
         if (!o) return -1;
-        o->a   = base;
-        o->b   = v;
-        o->off = off;
+        o->d = temp(++c->f->ntemps);
+        o->a = v;
+        o->b = konst(1);
+        if (extend(c, s->lhs->type, o->d, s->line, &r) || store_to(c, s->lhs, r, s->line))
+          return -1;
+        break;
+      }
+      case ST_FOR:
+      {
+        int ltop = new_label(c), lend = new_label(c);
+        if (lower_stmts(c, s->init) || emit_label(c, ltop, s->line)) return -1;
+        if (lower_branch(c, s->e, 0, lend)) return -1;
+        if (lower_stmts(c, s->body) || lower_stmts(c, s->step)) return -1;
+        if (emit_jmp(c, ltop, s->line) || emit_label(c, lend, s->line)) return -1;
         break;
       }
       case ST_RETURN:
@@ -521,9 +592,8 @@ int vc_lower(const Unit* u, IrUnit* ir)
   for (int i = 0; i < u->nglob; ++i)
   {
     const Global* g = &u->glob[i];
-    const Struct* st = vc_struct_of(g->type);
     memcpy(ir->gname[i], g->name, VC_NAME);
-    ir->gsize[i]    = st ? st->size : vc_is_ptr(g->type) ? VC_PTR_SIZE : 4;
+    ir->gsize[i]    = vc_size_of(g->type);
     ir->gdefined[i] = g->defined;
     ir->gstatic[i]  = g->is_static;
   }
@@ -622,7 +692,8 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
       {
         case IR_ADD:
         case IR_SUB:
-          fprintf(out, "%s ", o->op == IR_ADD ? "add" : "sub");
+        case IR_MUL:
+          fprintf(out, "%s ", o->op == IR_ADD ? "add" : o->op == IR_SUB ? "sub" : "mul");
           print_val(f, o->a, out);
           fprintf(out, ", ");
           print_val(f, o->b, out);

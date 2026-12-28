@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 //  backend.c — la fase 4 di vc: dall'IR al .vasm (27/12/2026, §3.126; i salti
 //  e le locali §3.127; sint32 §3.128; le chiamate e il frame §3.130; la
-//  memoria e le globali §3.131).
+//  memoria e le globali §3.131; mul §3.133).
 //
 //  Nei registri a 64 bit un uint32 sta esteso con zeri e un sint32 esteso col
 //  segno: zext32 e sext32 sono due shift (slli 32, poi srli o srai 32), e i
@@ -401,7 +401,7 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
     if (o->a.kind != VA_CONST || !imm)
       if (o->op != IR_JMP && o->op != IR_ADDR && (ra = use_reg(&g, o->a)) < 0) return -1;
     if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR ||
-        o->op == IR_STORE)
+        o->op == IR_STORE || o->op == IR_MUL)
       if (o->b.kind != VA_CONST || !imm)
         if ((rb = use_reg(&g, o->b)) < 0) return -1;
     // ...gli operandi che muoiono qui e quelli di passaggio liberano il
@@ -442,6 +442,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
         break;
       case IR_SUB:
         emit_sub(&g, rd, o->a, ra, o->b, rb);
+        break;
+      case IR_MUL:                          // la macchina non ha muli
+        fprintf(out, "  mul r%d, r%d, r%d\n", rd, ra, rb);
         break;
       case IR_ZEXT32:
       case IR_SEXT32:

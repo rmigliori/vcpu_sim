@@ -45,11 +45,21 @@
 //    fra puntatori si converte solo una struttura nel suo primo
 //    campo, e indietro, anche a catena (4.3a)                       MISRA 11.3
 //    niente puntatore <-> numero                                    MISRA 11.4
-//    == e != fra puntatori dello stesso tipo, o con NULL; il < viene
-//    con gli array                                                  MISRA 18.3
+//    == e != fra puntatori dello stesso tipo, o con NULL
 //    niente aritmetica sui puntatori (4.3c)                         MISRA 18.4
 //    & su una globale o un campo; &locale viene col passo delle
 //    locali in memoria
+//
+//  Quelle degli array e del for, decise il 28/12 (§3.132, §3.133):
+//
+//    a[i] solo su un array (4.3c); l'indice e' uint32 o sint32; costante,
+//    sta sotto la misura. Un indice variabile fuori e' di chi scrive
+//    il nome dell'array da solo vale &a[0], come in C; un array non si
+//    assegna, e &a si scrive &a[0]
+//    x++ e x-- su un intero; su un puntatore non ancora (4.3c)
+//    < <= > >= fra puntatori dello stesso tipo, senza segno. Che puntino
+//    nello stesso array e' di chi scrive                            MISRA 18.3
+//    la condizione del for e' boolean, come quella di if e while
 //
 //  L'ORDINE con una chiamata a destra di un assegnamento non e' una regola
 //  di vc: in `current->state = f(a)` il C non dice se current si legge prima
@@ -74,12 +84,12 @@ void vc_types_begin(Unit* u)
 }
 
 // Un tipo derivato: lo stesso se c'e' gia', se no uno nuovo.
-static Type derived(TypeClass cls, Type to, int st, int line)
+static Type derived(TypeClass cls, Type to, int st, int n, int line)
 {
   for (int i = TY_FIRST; i < g_unit->ntypes; ++i)
   {
     const TypeInfo* t = &g_unit->types[i];
-    if (t->cls == cls && (cls == TC_PTR ? t->to == to : t->st == st)) return i;
+    if (t->cls == cls && t->to == to && t->st == st && t->n == n) return i;
   }
   if (g_unit->ntypes >= VC_MAX_TYPES)
     return vc_fail(line, "troppi tipi (il tetto e' %d)", VC_MAX_TYPES);
@@ -87,17 +97,44 @@ static Type derived(TypeClass cls, Type to, int st, int line)
   t->cls = cls;
   t->to  = to;
   t->st  = st;
+  t->n   = n;
   return g_unit->ntypes++;
 }
 
 Type vc_ptr_to(Type t, int line)
 {
-  return derived(TC_PTR, t, 0, line);
+  return derived(TC_PTR, t, 0, 0, line);
 }
 
 Type vc_struct_type(int st, int line)
 {
-  return derived(TC_STRUCT, 0, st, line);
+  return derived(TC_STRUCT, 0, st, 0, line);
+}
+
+Type vc_array_of(Type t, int n, int line)
+{
+  return derived(TC_ARRAY, t, 0, n, line);
+}
+
+int vc_is_array(Type t)
+{
+  return t >= TY_FIRST && g_unit->types[t].cls == TC_ARRAY;
+}
+
+int vc_array_len(Type t)
+{
+  return g_unit->types[t].n;
+}
+
+// uint32 e sint32 sono una parola; un puntatore VC_PTR_SIZE byte (sezione
+// 3); una struttura la somma dei campi, tutti a parole oggi; un array n
+// elementi.
+int vc_size_of(Type t)
+{
+  if (vc_is_ptr(t)) return VC_PTR_SIZE;
+  if (vc_is_struct(t)) return g_unit->st[g_unit->types[t].st].size;
+  if (vc_is_array(t)) return vc_array_len(t) * vc_size_of(vc_pointee(t));
+  return 4;
 }
 
 int vc_is_ptr(Type t)
@@ -172,10 +209,15 @@ const char* vc_type_name(Type t)
     default:        break;
   }
   if (vc_is_struct(t)) return vc_struct_of(t)->name;
-  // un puntatore: cio' a cui punta, poi gli asterischi attaccati (LINK*, TCB**)
-  static char buf[8][VC_NAME + 16];
+  static char buf[8][VC_NAME + 24];
   static int  next;
   char* b = buf[next++ % 8];
+  if (vc_is_array(t))
+  {
+    snprintf(b, sizeof buf[0], "%s[%d]", vc_type_name(vc_pointee(t)), vc_array_len(t));
+    return b;
+  }
+  // un puntatore: cio' a cui punta, poi gli asterischi attaccati (LINK*, TCB**)
   int stars = 0;
   while (vc_is_ptr(t) && stars < 8)
   {
@@ -217,13 +259,28 @@ static const char* target_name(const Func* f, const Expr* e)
   }
 }
 
-// Il valore intero di una struttura non si usa (§3.131): si usa per
-// puntatore, o un suo campo.
-static int not_struct(const Expr* e)
+// e usato come valore. Il valore intero di una struttura non si usa
+// (§3.131): si usa per puntatore, o un suo campo. Un array vale &a[0], come
+// in C (§3.133): la globale resta tale, e il suo tipo diventa il puntatore.
+static int as_value(Expr* e)
 {
+  if (vc_is_array(e->type))
+  {
+    e->decay = 1;
+    e->type  = vc_ptr_to(vc_pointee(e->type), e->line);
+    return e->type < 0 ? -1 : 0;
+  }
   if (!vc_is_struct(e->type)) return 0;
   return vc_fail(e->line, "'%s' e' una struttura: si usa per puntatore, o un suo campo",
                  vc_type_name(e->type));
+}
+
+// Cio' che sta a sinistra di '=', '++' o '--': una variabile, una globale,
+// un campo, *p, a[i].
+static int is_lvalue(const Expr* e)
+{
+  return e->kind == EX_VAR || e->kind == EX_GLOBAL || e->kind == EX_MEMBER ||
+         e->kind == EX_DEREF || e->kind == EX_INDEX;
 }
 
 static int check_value(const Func* f, Expr* e, Type want, const char* who,
@@ -298,11 +355,38 @@ static int check_expr(const Func* f, Expr* e, int top)
       if (e->l->kind == EX_VAR)
         return vc_fail(e->line, "'&%s': l'indirizzo di una locale non ancora in vc",
                        f->vars[e->l->var].name);
-      if (e->l->kind != EX_GLOBAL && e->l->kind != EX_MEMBER && e->l->kind != EX_DEREF)
-        return vc_fail(e->line, "'&' vuole una globale o un campo");
+      if (e->l->kind != EX_GLOBAL && e->l->kind != EX_MEMBER && e->l->kind != EX_DEREF &&
+          e->l->kind != EX_INDEX)
+        return vc_fail(e->line, "'&' vuole una globale, un campo o un elemento");
       if (check_expr(f, e->l, 0)) return -1;
+      if (vc_is_array(e->l->type))
+      {
+        const char* n = example(f, e->l);
+        return vc_fail(e->line, "'&%s' su un array: si scrive &%s[0], o %s", n, n, n);
+      }
       e->type = vc_ptr_to(e->l->type, e->line);
       return e->type < 0 ? -1 : 0;
+    case EX_INDEX:
+    {
+      if (check_expr(f, e->l, 0)) return -1;
+      Type a = e->l->type;
+      if (vc_is_ptr(a))
+        return vc_fail(e->line, "'[]' su un puntatore: l'indice si usa su un array (4.3c)");
+      if (!vc_is_array(a))
+        return vc_fail(e->line, "'[]' su un %s: ci vuole un array", vc_type_name(a));
+      if (check_expr(f, e->r, 0) || as_value(e->r)) return -1;
+      Type i = e->r->type;
+      if (i != TY_UINT32 && i != TY_SINT32)
+        return vc_fail(e->line, "l'indice di '%s' e' %s: un indice e' uint32 o sint32",
+                       example(f, e->l), vc_type_name(i));
+      const Expr* k = e->r->kind == EX_NEG ? e->r->l : e->r;
+      if (k->kind == EX_CONST && (k != e->r || k->value >= (uint64_t)vc_array_len(a)))
+        return vc_fail(e->line, "'%s[%s%llu]': fuori dall'array, che ha %d elementi",
+                       example(f, e->l), k != e->r ? "-" : "", (unsigned long long)k->value,
+                       vc_array_len(a));
+      e->type = vc_pointee(a);
+      return 0;
+    }
     case EX_CALL:
       if (!top)
         return vc_fail(e->line, "'%s(...)' dentro un'espressione: una chiamata sta da sola, "
@@ -312,14 +396,14 @@ static int check_expr(const Func* f, Expr* e, int top)
         return vc_fail(e->line, "'%s' e' void: non ha un valore", g_unit->func[e->callee].name);
       return 0;
     case EX_NOT:
-      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
+      if (check_expr(f, e->l, 0) || as_value(e->l)) return -1;
       if (e->l->type != TY_BOOL)
         return vc_fail(e->line, "'!' vuole un boolean: si confronta, per esempio %s == %s",
                        example(f, e->l), zero_of(e->l->type));
       e->type = TY_BOOL;
       return 0;
     case EX_NEG:
-      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
+      if (check_expr(f, e->l, 0) || as_value(e->l)) return -1;
       if (pointerish(e->l->type))
         return vc_fail(e->line, "'-' su un puntatore: non e' VC");
       if (e->l->type == TY_BOOL)
@@ -330,7 +414,7 @@ static int check_expr(const Func* f, Expr* e, int top)
       return 0;
     case EX_CAST:                           // e->type e' la destinazione
     {
-      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
+      if (check_expr(f, e->l, 0) || as_value(e->l)) return -1;
       Type from = e->l->type, to = e->type;
       if (from == TY_BOOL)
         return vc_fail(e->line, "'(%s)' su un boolean: un boolean non diventa un numero",
@@ -357,7 +441,7 @@ static int check_expr(const Func* f, Expr* e, int top)
       break;
   }
   if (check_expr(f, e->l, 0) || check_expr(f, e->r, 0)) return -1;
-  if (not_struct(e->l) || not_struct(e->r)) return -1;
+  if (as_value(e->l) || as_value(e->r)) return -1;
   Type a = e->l->type, b = e->r->type;
   if (pointerish(a) || pointerish(b))
   {
@@ -373,9 +457,9 @@ static int check_expr(const Func* f, Expr* e, int top)
           return vc_fail(e->line, "'%s' fra un %s e un %s: un puntatore si confronta con uno "
                          "dello stesso tipo, o con NULL (MISRA 11.9)", op_name(e->kind),
                          vc_type_name(a), vc_type_name(b));
-        if (e->kind != EX_EQ && e->kind != EX_NE)
-          return vc_fail(e->line, "'%s' fra due puntatori: non ancora in vc (viene con gli "
-                         "array, MISRA 18.3)", op_name(e->kind));
+        if (e->kind != EX_EQ && e->kind != EX_NE && (a == TY_NULL || b == TY_NULL))
+          return vc_fail(e->line, "'%s' con NULL: NULL si confronta solo con == e !=",
+                         op_name(e->kind));
         e->type = TY_BOOL;
         return 0;
       default:
@@ -424,7 +508,7 @@ static int check_expr(const Func* f, Expr* e, int top)
 static int check_value(const Func* f, Expr* e, Type want, const char* who,
                        const char* verb, int line, int top)
 {
-  if (check_expr(f, e, top) || not_struct(e)) return -1;
+  if (check_expr(f, e, top) || as_value(e)) return -1;
   if (e->type == want) return 0;
   if (vc_is_ptr(want) && e->type == TY_NULL) return 0;
   if (pointerish(want) || pointerish(e->type))
@@ -449,7 +533,7 @@ static int check_value(const Func* f, Expr* e, Type want, const char* who,
 
 static int check_cond(const Func* f, Expr* e, const char* what, int line)
 {
-  if (check_expr(f, e, 1) || not_struct(e)) return -1;
+  if (check_expr(f, e, 1) || as_value(e)) return -1;
   if (e->type != TY_BOOL)
     return vc_fail(line, "la condizione di '%s' non e' boolean: si confronta, per esempio %s != %s",
                    what, example(f, e), zero_of(e->type));
@@ -471,10 +555,13 @@ static int check_stmts(const Func* f, Stmt* s)
       case ST_ASSIGN:
       {
         Expr* l = s->lhs;
-        if (l->kind != EX_VAR && l->kind != EX_GLOBAL && l->kind != EX_MEMBER &&
-            l->kind != EX_DEREF)
-          return vc_fail(s->line, "a sinistra di '=' ci vuole una variabile, un campo o *p");
+        if (!is_lvalue(l))
+          return vc_fail(s->line, "a sinistra di '=' ci vuole una variabile, un campo, *p "
+                         "o a[i]");
         if (check_expr(f, l, 0)) return -1;
+        if (vc_is_array(l->type))
+          return vc_fail(s->line, "'%s' e' un array: un array non si assegna (nemmeno in C)",
+                         target_name(f, l));
         if (vc_is_struct(l->type))
           return vc_fail(s->line, "assegnare una struttura intera: non ancora in vc");
         if (check_value(f, s->e, l->type, target_name(f, l), "e'", s->line, 1)) return -1;
@@ -503,6 +590,24 @@ static int check_stmts(const Func* f, Stmt* s)
       case ST_WHILE:
         if (check_cond(f, s->e, "while", s->line)) return -1;
         if (check_stmts(f, s->body)) return -1;
+        break;
+      case ST_INCR:
+      {
+        const char* op = s->delta > 0 ? "++" : "--";
+        if (!is_lvalue(s->lhs))
+          return vc_fail(s->line, "'%s' vuole una variabile, un campo, *p o a[i]", op);
+        if (check_expr(f, s->lhs, 0)) return -1;
+        Type t = s->lhs->type;
+        if (vc_is_ptr(t))
+          return vc_fail(s->line, "'%s' su un puntatore: non ancora in vc (rimandato, 4.3c)", op);
+        if (t != TY_UINT32 && t != TY_SINT32)
+          return vc_fail(s->line, "'%s' su un %s: ci vuole un intero", op, vc_type_name(t));
+        break;
+      }
+      case ST_FOR:
+        if (check_stmts(f, s->init)) return -1;
+        if (check_cond(f, s->e, "for", s->line)) return -1;
+        if (check_stmts(f, s->step) || check_stmts(f, s->body)) return -1;
         break;
     }
   }
@@ -562,7 +667,9 @@ static int visit_expr(const Expr* e)
 static int visit_stmts(const Stmt* s)
 {
   for (; s != NULL; s = s->next)
-    if (visit_expr(s->e) || visit_stmts(s->body) || visit_stmts(s->els)) return -1;
+    if (visit_expr(s->e) || visit_stmts(s->body) || visit_stmts(s->els) ||
+        visit_stmts(s->init) || visit_stmts(s->step))
+      return -1;
   return 0;
 }
 
