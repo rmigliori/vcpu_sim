@@ -1,14 +1,23 @@
-LA FRASE PER RIPRENDERE (dopo il 28/12/2026, gli array):
+LA FRASE PER RIPRENDERE (sessione chiusa il 28/12/2026 sera):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
   poi da §3.134 a §3.126, e docs/proposta-vc.md. Proponimi la forma
   dell'ottavo passo di vc, le locali in memoria.
+
+  Per Claude, prima di proporre: ripassa il confine (proposta-vc.md 4.1)
+  voce per voce, e rileggi (grep) ogni pezzo del kernel che citi come
+  esempio. Il 28/12 quattro errori venivano dal non averlo fatto (§3.132,
+  §3.134).
 
 IL PROSSIMO PASSO, esattamente:
 
   L'ottavo passo di vc: le locali in memoria (la locale struttura, il tipo
   dichiarato in un blocco, la copia intera msg = *slot, &locale per i
   parametri d'uscita). Le celle del frame diventano di misura variabile.
+  Il caso che lo motiva e' di Roberto (§3.131): nel suo MDX una procedura
+  dichiara la struttura in cui copia il messaggio dall'anello, libera lo
+  slot e lavora sulla copia. Passare/restituire una struttura per valore
+  resta vietato per sempre.
   Il settimo e' fatto (aaa72a6, §3.133): gli array e il for. La strada
   fino al semaforo e' in docs/proposta-vc.md sezione 9: 7 gli array, 8 le
   locali in memoria (locale struttura, tipo in un blocco, copia intera,
@@ -25,7 +34,7 @@ IL PROSSIMO PASSO, esattamente:
   -Werror). Claude propone prima la forma, Roberto approva, poi il codice.
   Il punto e resta su master.
 
-Lo stato (27/12/2026):
+Lo stato (28/12/2026 sera):
 
 - DUE LINEE (§3.122): il ramo scalare, dove si lavora; master fermo a
   1dc0d8c, lo studio vettoriale (ctest 159/159). Sul ramo: fase A 83984b3
@@ -44,6 +53,13 @@ Lo stato (27/12/2026):
   copia voluta in una locale entra (l'MDX di Roberto); MISRA 13.2 e' una
   regola per chi scrive, vc fa prima la chiamata e poi l'indirizzo (gcc
   -m32 il contrario, misurato).
+- DECISO IL 28/12, dopo (§3.132-§3.134): i puntatori si scrivono T* p
+  (Roberto ha studiato il Pascal: il puntatore fa parte del tipo); p++
+  rimandato, non tolto ("prima o poi"); l'ottimizzatore non e' il
+  programmatore (il C idiomatico, a indice, deve compilare bene); l'IR
+  ricco di informazione (fatti e permessi, decide il backend); il passo
+  11, l'ottimizzatore dei cicli, dopo semaphore. Il costo misurato che lo
+  motiva: sched_ready_above a indice 23 istruzioni per livello, a mano 7.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
   confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
   convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.
