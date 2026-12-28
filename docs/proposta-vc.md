@@ -27,6 +27,12 @@
     modulo 2^32 (col terzo passo)
 4   quattro regole del corpo di una funzione (4.5, col secondo passo)
 4   cinque regole delle chiamate (4.6, col quinto passo)
+4   le strutture e i puntatori (4.7, col sesto passo, 28/12)
+4   una struttura non si passa e non si restituisce per valore: mai
+    (4.2, 28/12)
+4   MISRA 13.2 e' una regola per chi scrive, non un controllo di vc
+    (4.6, 28/12)
+3   i tipi stretti dopo semaphore (28/12)
 8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -216,8 +222,11 @@ Nel registro a 64 bit un `uint32` sta esteso con zeri e un `sint32` esteso
 col segno: è il patto con chi chiama, anche per il valore restituito.
 
 I tipi stretti (`uint8`, `sint16`...), dove il C promuove davvero
-(`uint8 + uint8` è un `int`), vengono con le strutture: il kernel li usa
-solo in memoria.
+(`uint8 + uint8` è un `int`), dovevano venire con le strutture. **Spostati
+dopo `semaphore` (28/12, §3.131):** il kernel non ha un solo accesso a byte o
+a 16 bit (sezione 4), e l'assemblatore riserva la memoria solo a parole
+(`.space` conta parole; mancano `.byte` e `.align`). Con loro aspetta il
+`boolean` in memoria, che è un byte.
 
 ---
 
@@ -288,6 +297,15 @@ shift, divisione           mai usati dal kernel
 
 Una voce entra dopo, se un programma VC la chiede e l'utente approva: è la
 regola contro la deriva.
+
+**Una struttura per valore: mai (deciso il 28/12, §3.131).** Non è una
+voce che aspetta un programma che la chieda: una struttura non si passa e
+non si restituisce per valore, si passa un puntatore. Il passaggio per
+valore è una copia che decide chi chiama una funzione, non chi scrive il
+punto in cui serve: costa stack e cicli che nel sorgente non si vedono.
+`vc` lo rifiuta come regola, non con «non ancora in vc». Diverso è copiare
+**apposta**, in una locale struttura (`msg = *slot;`, per liberare presto lo
+slot di un anello): quella entra, col passo delle locali in memoria.
 
 **`volatile`, perché no.** Una variabile che un'ISR e un task toccano
 tutti e due (`g_resched`, `tmo_now`, `WAIT.pending`) si legge sempre fra
@@ -402,7 +420,8 @@ tutti e due i rami.
 una chiamata per istruzione: da sola (f(x);), o come valore intero di
 un'inizializzazione, di un assegnamento o di un return, o come
 condizione intera di if e while. f(g(x)) e f(a) + g(b) sono rifiutati:
-in C l'ordine fra le due chiamate non e' fissato                   MISRA 13.2
+il risultato di una chiamata non sopravvive a un'altra, cosi' nessun
+temporaneo attraversa una chiamata (il motivo dal 28/12, sotto)
 le dichiarazioni danno un nome ai parametri                        MISRA 8.2
 la definizione combacia con la dichiarazione: stessi tipi, stessi
 nomi                                                               MISRA 8.3
@@ -414,6 +433,53 @@ vc non la vede: una funzione esterna ha il corpo altrove
 Una funzione si dichiara prima di chiamarla (il C99 non ha dichiarazioni
 implicite); una dichiarata e non definita nel file diventa un `.extern`.
 `void` è solo un tipo restituito.
+
+**MISRA 13.2 è una regola per chi scrive (deciso il 28/12, §3.131).** Il C
+non fissa l'ordine in cui si valutano gli operandi: in `current->state =
+f(a)` non dice se `current` si legge prima o dopo la chiamata, e se `f`
+cambia `current` lo stesso sorgente ha due significati. È un baco di chi
+scrive, come un puntatore che punta al posto sbagliato, e `vc` non lo
+controlla: un controllo sulla sintassi rifiuterebbe anche il codice
+innocente. `vc` fa **prima la chiamata, poi l'indirizzo**; `gcc -m32` legge
+`current` prima (misurato il 28/12, a `-O0`, `-O1` e `-O2`). Un programma
+che ne dipende dà quindi numeri diversi su `vcpu_sim` e sulla Pico, e
+l'oracolo lo mostra se un caso passa di lì. La regola «una chiamata per
+istruzione» resta, ma per il backend: nessun temporaneo attraversa una
+chiamata.
+
+### 4.7 Deciso il 28/12, col sesto passo di `vc`: le strutture e i puntatori
+
+```
+le strutture   typedef struct T { ... } T; il tag e' il nome. Dentro
+               la struttura, e per un tipo definito dopo, struct T *.
+               I tipi si dichiarano a livello di file
+i campi        uint32, sint32, puntatori, strutture gia' definite
+               (annidate per valore). boolean e i tipi stretti: non
+               ancora (un byte in memoria)
+per valore     una struttura non si passa e non si restituisce: MAI
+le locali      la locale struttura, il tipo in un blocco, la copia
+               intera, &locale: col passo delle locali in memoria
+i puntatori    a uint32, sint32, a una struttura, a un puntatore; come
+               parametri, locali, valore restituito. void * non e' VC
+NULL           l'unica costante puntatore nullo: p == 0 rifiutato,
+               la condizione si scrive p != NULL               MISRA 11.9
+i cast         fra puntatori solo struttura <-> primo campo, anche a
+               catena (PCB -> HEAD -> LINK); niente puntatore <->
+               numero                                MISRA 11.3, 11.4
+i confronti    == e != fra puntatori dello stesso tipo o con NULL; il
+               < viene con gli array                          MISRA 18.3
+l'aritmetica   nessuna sui puntatori (4.3c)                   MISRA 18.4
+&              su una globale o un campo (&g, &p->f, &g.f); *p
+le globali     a livello di file, partono a zero, senza
+               inizializzatore; extern per quelle di un altro file
+               (anche l'assembly), static per quelle del file
+```
+
+La disposizione è quella del C coi puntatori a 4 byte (sezione 6): oggi
+ogni campo è una parola, e gli offset sono quelli dei `.vinc` del kernel. Li
+controlla un test col chiamante in assembly che include i veri `tcb.vinc` e
+`semaphore.vinc`: l'oracolo non li vede, perché `gcc` e `vc` sarebbero
+d'accordo anche con un offset sbagliato.
 
 ---
 
@@ -518,14 +584,18 @@ sintattico e l'assembly. L'ha proposto l'utente; la forma è questa:
   fra un passo e l'altro.
 
 Un esempio, `sem->resources = sem->resources + 1` con `resources` un
-`sint32`:
+`sint32` (la forma vera, dal sesto passo, §3.131):
 
 ```
-t1 = load32 [p + 8]
+t1 = load32s [sem + 8]   ; s: esteso col segno, come vuole il patto
 t2 = add t1, 1
-t3 = sext32 t2        ; sint32: la regola 16, riporta a 32 bit
-store32 [p + 8], t3
+t3 = sext32 t2           ; sint32: la regola 16, riporta a 32 bit
+store32 [sem + 8], t3
 ```
+
+La load dice come estende il valore (`load32u` con zeri, `load32s` col
+segno): così il valore entra nel registro già nella forma del patto, senza
+un `sext32` in più. L'indirizzo di una globale è `addr g`.
 
 Perché:
 1. le regole del C (promozioni, troncamenti, confronti con e senza segno)
@@ -617,6 +687,22 @@ costa il VC contro l'assembly scritto a mano.
 sezione 4: una struttura che contiene una lista, un contatore con segno, un
 confronto fra puntatori (la coda ordinata per priorità), la sezione
 critica con `irq_save`/`irq_restore`, e la chiamata a `task_block`.
+
+**La strada fino al semaforo (28/12, §3.131).** Dopo il sesto passo (le
+strutture e i puntatori), nell'ordine:
+
+```
+7  gli array: a[i], &a[i], p++, il < fra puntatori
+8  le locali in memoria: la locale struttura, il tipo in un blocco, la
+   copia intera, &locale
+9  il preprocessore (#include, #define delle costanti) e l'header che
+   genera i .vinc (sezione 6)
+10 gli adattatori e semaphore
+```
+
+Dopo `semaphore`, quando un programma li chiede: i tipi stretti e il
+`boolean` in memoria (con `.byte` e `.align` nell'assemblatore), gli
+inizializzatori designati (`super_tcb`), i parametri d'uscita.
 
 **Dopo**, nell'ordine: gli altri servizi (`wait`, `mutex`, la mailbox), poi
 `generic/` (le code, il pool, i timeout), poi gli algoritmi dello

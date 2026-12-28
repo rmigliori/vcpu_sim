@@ -1,17 +1,21 @@
 // ---------------------------------------------------------------------------
 //  parse.c — la fase 1 di vc, la sintassi: dai token all'albero
-//  (27/12/2026, §3.126; il corpo delle funzioni §3.127; le chiamate §3.130).
+//  (27/12/2026, §3.126; il corpo delle funzioni §3.127; le chiamate §3.130;
+//  le strutture, i puntatori e le globali §3.131).
 //
 //  Discesa ricorsiva. La grammatica:
 //
-//      unita'     := funzione* EOF
+//      unita'     := (struttura | globale | funzione)* EOF
+//      struttura  := 'typedef' 'struct' T '{' (tipo NOME ';')+ '}' T ';'
+//      globale    := ('extern' | 'static')? tipo NOME ';'
 //      funzione   := tiporit NOME '(' parametri ')' (blocco | ';')
 //      parametri  := 'void' | tipo NOME (',' tipo NOME)*          al massimo 4
 //      tiporit    := tipo | 'void'
-//      tipo       := 'uint32' | 'sint32' | 'boolean'
+//      tipo       := base '*'*
+//      base       := 'uint32' | 'sint32' | 'boolean' | 'void' | T | 'struct' T
 //      blocco     := '{' istruzione* '}'
 //      istruzione := tipo NOME '=' espr ';'                        la locale
-//                  | NOME '=' espr ';'
+//                  | unario '=' espr ';'           x, g, p->f, g.f, *p
 //                  | 'if' '(' espr ')' blocco ('else' (blocco | if))?
 //                  | 'while' '(' espr ')' blocco
 //                  | 'return' espr? ';'
@@ -22,8 +26,11 @@
 //      uguale     := relaz (('==' | '!=') relaz)*
 //      relaz      := somma (('<' | '<=' | '>' | '>=') somma)*
 //      somma      := unario (('+' | '-') unario)*
-//      unario     := '!' unario | '-' unario | '(' tipo ')' unario | primario
-//      primario   := NOME | chiamata | COSTANTE | 'TRUE' | 'FALSE' | '(' espr ')'
+//      unario     := ('!' | '-' | '*' | '&') unario | '(' tipo ')' unario
+//                  | postfisso
+//      postfisso  := primario (('->' | '.') NOME)*
+//      primario   := NOME | chiamata | COSTANTE | 'TRUE' | 'FALSE' | 'NULL'
+//                  | '(' espr ')'
 //      chiamata   := NOME '(' (espr (',' espr)*)? ')'
 //
 //  Una COSTANTE senza suffisso e' sint32 e deve starci; con u e' uint32
@@ -40,6 +47,22 @@
 //    l'assegnamento e' un'istruzione, non un'espressione    MISRA 13.4  §3.127
 //    una dichiarazione da' un nome ai parametri             MISRA 8.2   §3.130
 //    la definizione combacia con la dichiarazione           MISRA 8.3   §3.130
+//
+//  E QUELLE DEL 28/12 (§3.131):
+//    typedef struct T { ... } T; il tag e' il nome. Dentro la struttura, e
+//    per un tipo definito dopo, si scrive struct T *
+//    i campi: uint32, sint32, puntatori, strutture gia' definite (annidate
+//    per valore). Un boolean in memoria e' un byte: non ancora in vc
+//    una struttura non si passa e non si restituisce per valore: MAI. Si
+//    passa un puntatore
+//    una locale struttura: non ancora in vc (le locali in memoria)
+//    void * non e' VC: un puntatore ha il tipo di cio' a cui punta
+//    una globale parte a zero: l'inizializzatore non ancora in vc
+//
+//  LA DISPOSIZIONE IN MEMORIA e' quella del C coi puntatori a 4 byte
+//  (docs/proposta-vc.md, sezione 6): i campi nell'ordine, ognuno al suo
+//  allineamento. Oggi ogni campo e' una parola (uint32, sint32, puntatori, e
+//  strutture fatte di parole), quindi gli offset sono 0, 4, 8...
 //
 //  UNA FUNZIONE SI DICHIARA PRIMA DI CHIAMARLA: il C99 non ha dichiarazioni
 //  implicite. Il suo nome e' visibile dalla sua firma in poi, quindi anche nel
@@ -61,6 +84,8 @@ typedef struct
   int            active[VC_MAX_VARS];   // la variabile e' visibile qui
   Func           firma;                 // la firma appena letta
 } Parser;
+
+#define VC_WORD 4                       // uint32 e sint32 in memoria
 
 // I tipi del C che VC rifiuta per nome (docs/proposta-vc.md, sezione 3).
 static const char* g_c_types[] = {
@@ -85,7 +110,7 @@ static const char* g_keywords[] = {
   "int", "long", "register", "restrict", "return", "short", "signed",
   "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned",
   "void", "volatile", "while", "_Bool", "_Noreturn", "_Static_assert",
-  "uint32", "sint32", "boolean", "TRUE", "FALSE", NULL
+  "uint32", "sint32", "boolean", "TRUE", "FALSE", "NULL", NULL
 };
 
 static int in_list(const char* s, const char** list)
@@ -161,32 +186,97 @@ static int expr_end(Parser* p, const char* term)
   return vc_fail(t->line, "atteso '%s', trovato '%s'", term, shown(t));
 }
 
-static int is_type_name(const Tok* t)
+static int find_struct(Parser* p, const char* name)
+{
+  for (int i = 0; i < p->u->nst; ++i)
+    if (strcmp(p->u->st[i].name, name) == 0) return i;
+  return -1;
+}
+
+// Il nome T di una struttura gia' definita: da solo e' un tipo.
+static int is_struct_name(Parser* p, const char* name)
+{
+  int i = find_struct(p, name);
+  return i >= 0 && p->u->st[i].typedefd;
+}
+
+// struct T: la struttura T, creata incompleta se non c'e' ancora.
+static int struct_ref(Parser* p, const char* name, int line)
+{
+  int i = find_struct(p, name);
+  if (i >= 0) return i;
+  if (p->u->nst >= VC_MAX_STRUCT)
+    return vc_fail(line, "troppe strutture (il tetto e' %d)", VC_MAX_STRUCT);
+  Struct* s = &p->u->st[p->u->nst];
+  memset(s, 0, sizeof *s);
+  memcpy(s->name, name, VC_NAME);
+  s->line = line;
+  s->type = vc_struct_type(p->u->nst, line);
+  if (s->type < 0) return -1;
+  return p->u->nst++;
+}
+
+static int is_type_name(Parser* p, const Tok* t)
 {
   return t->kind == TK_IDENT &&
          (is_ident(t, "uint32") || is_ident(t, "sint32") || is_ident(t, "boolean") ||
-          is_ident(t, "void") ||
+          is_ident(t, "void") || is_ident(t, "struct") || is_struct_name(p, t->text) ||
           in_list(t->text, g_c_types) || in_list(t->text, g_vc_types_later));
 }
 
-// Un tipo. void solo dove allow_void: il tipo restituito da una funzione.
+// Un tipo: la base, poi gli asterischi. void solo dove allow_void: il tipo
+// restituito da una funzione.
 static int parse_type(Parser* p, Type* out, int allow_void)
 {
   const Tok* t = next(p);
-  if (is_ident(t, "uint32"))  { *out = TY_UINT32; return 0; }
-  if (is_ident(t, "sint32"))  { *out = TY_SINT32; return 0; }
-  if (is_ident(t, "boolean")) { *out = TY_BOOL;   return 0; }
-  if (is_ident(t, "void"))
+  Type base;
+  if (is_ident(t, "uint32"))       base = TY_UINT32;
+  else if (is_ident(t, "sint32"))  base = TY_SINT32;
+  else if (is_ident(t, "boolean")) base = TY_BOOL;
+  else if (is_ident(t, "void"))    base = TY_VOID;
+  else if (is_ident(t, "struct"))
   {
-    if (allow_void) { *out = TY_VOID; return 0; }
+    const Tok* n = next(p);
+    if (n->kind != TK_IDENT || in_list(n->text, g_keywords))
+      return vc_fail(n->line, "dopo 'struct' ci vuole il nome di una struttura, trovato '%s'",
+                     shown(n));
+    int st = struct_ref(p, n->text, n->line);
+    if (st < 0) return -1;
+    base = p->u->st[st].type;
+  }
+  else if (t->kind == TK_IDENT && is_struct_name(p, t->text))
+    base = p->u->st[find_struct(p, t->text)].type;
+  else if (t->kind == TK_IDENT && in_list(t->text, g_c_types))
+    return vc_fail(t->line, "'%s' non e' un tipo di VC: si scrive uint32 o sint32", t->text);
+  else if (t->kind == TK_IDENT && in_list(t->text, g_vc_types_later))
+    return vc_fail(t->line, "'%s': non ancora in vc", t->text);
+  else
+    return vc_fail(t->line, "atteso un tipo, trovato '%s'", shown(t));
+
+  if (base == TY_VOID && is_punct(peek(p), "*"))
+    return vc_fail(t->line, "'void *' non e' VC: un puntatore ha il tipo di cio' a cui punta");
+  if (base == TY_BOOL && is_punct(peek(p), "*"))
+    return vc_fail(t->line, "'boolean *': un boolean in memoria non ancora in vc");
+  while (is_punct(peek(p), "*"))
+  {
+    next(p);
+    base = vc_ptr_to(base, t->line);
+    if (base < 0) return -1;
+  }
+  if (base == TY_VOID && !allow_void)
     return vc_fail(t->line, "'void' qui non e' un tipo: void e' solo cio' che una "
                    "funzione restituisce");
-  }
-  if (t->kind == TK_IDENT && in_list(t->text, g_c_types))
-    return vc_fail(t->line, "'%s' non e' un tipo di VC: si scrive uint32 o sint32", t->text);
-  if (t->kind == TK_IDENT && in_list(t->text, g_vc_types_later))
-    return vc_fail(t->line, "'%s': non ancora in vc", t->text);
-  return vc_fail(t->line, "atteso un tipo, trovato '%s'", shown(t));
+  *out = base;
+  return 0;
+}
+
+// Quanti byte occupa in memoria un campo o una globale.
+static int size_of(Parser* p, Type t)
+{
+  if (vc_is_ptr(t)) return VC_PTR_SIZE;
+  if (vc_is_struct(t)) return vc_struct_of(t)->size;
+  (void)p;
+  return VC_WORD;
 }
 
 // Un nome nuovo. _X e __x sono dell'implementazione (C11 7.1.3): vc ci fa le
@@ -218,6 +308,13 @@ static int find_func(Parser* p, const char* name)
   return -1;
 }
 
+static int find_global(Parser* p, const char* name)
+{
+  for (int i = 0; i < p->u->nglob; ++i)
+    if (strcmp(p->u->glob[i].name, name) == 0) return i;
+  return -1;
+}
+
 // Una variabile nuova, visibile da qui alla fine del suo blocco.
 static int add_var(Parser* p, const char* name, Type type, int line, int is_param)
 {
@@ -230,6 +327,11 @@ static int add_var(Parser* p, const char* name, Type type, int line, int is_para
     return vc_fail(line, "'%s' nasconde %s della riga %d", name,
                    old < f->nparams ? "il parametro" : "la locale", f->vars[old].line);
   }
+  int g = find_global(p, name);
+  if (g >= 0)
+    return vc_fail(line, "'%s' nasconde la globale della riga %d", name, p->u->glob[g].line);
+  if (is_struct_name(p, name))
+    return vc_fail(line, "'%s' e' il nome di un tipo", name);
   if (f->nvars >= VC_MAX_VARS)
     return vc_fail(line, "'%s': troppe variabili (il tetto e' %d)", f->name, VC_MAX_VARS);
   Var* v = &f->vars[f->nvars];
@@ -322,17 +424,26 @@ static Expr* parse_primary(Parser* p)
     e->value = is_ident(t, "TRUE") ? 1u : 0u;
     return e;
   }
+  if (is_ident(t, "NULL"))
+    return new_expr(p, EX_NULL, t->line);
   if (t->kind == TK_IDENT)
   {
     if (is_punct(peek(p), "(")) return parse_call(p, t);
     int v = find_var(p, t->text);
-    if (v < 0)
+    if (v >= 0)
+    {
+      Expr* e = new_expr(p, EX_VAR, t->line);
+      if (e) e->var = v;
+      return e;
+    }
+    int g = find_global(p, t->text);
+    if (g < 0)
     {
       vc_fail(t->line, "'%s' non e' dichiarato", t->text);
       return NULL;
     }
-    Expr* e = new_expr(p, EX_VAR, t->line);
-    if (e) e->var = v;
+    Expr* e = new_expr(p, EX_GLOBAL, t->line);
+    if (e) e->var = g;
     return e;
   }
   if (t->kind == TK_NUM)
@@ -368,7 +479,33 @@ static Expr* parse_primary(Parser* p)
   return NULL;
 }
 
-// ! e - si applicano a un unario, come la conversione (C11 6.5.3, 6.5.4).
+// -> e . legano piu' di ogni unario (C11 6.5.2): &p->f e' &(p->f).
+static Expr* parse_postfix(Parser* p)
+{
+  Expr* e = parse_primary(p);
+  while (e)
+  {
+    const Tok* t = peek(p);
+    int arrow = is_punct(t, "->");
+    if (!arrow && !is_punct(t, ".")) return e;
+    next(p);
+    const Tok* n = next(p);
+    if (n->kind != TK_IDENT)
+    {
+      vc_fail(n->line, "dopo '%s' ci vuole il nome di un campo, trovato '%s'", t->text, shown(n));
+      return NULL;
+    }
+    Expr* m = new_expr(p, EX_MEMBER, t->line);
+    if (!m) return NULL;
+    m->l     = e;
+    m->arrow = arrow;
+    memcpy(m->name, n->text, VC_NAME);
+    e = m;
+  }
+  return NULL;
+}
+
+// ! - * & si applicano a un unario, come la conversione (C11 6.5.3, 6.5.4).
 static Expr* parse_unary(Parser* p)
 {
   const Tok* t = peek(p);
@@ -376,14 +513,16 @@ static Expr* parse_unary(Parser* p)
   ExprKind kind;
   if (is_punct(t, "!"))      kind = EX_NOT;
   else if (is_punct(t, "-")) kind = EX_NEG;
-  else if (is_punct(t, "(") && is_type_name(peek2(p)))
+  else if (is_punct(t, "*")) kind = EX_DEREF;
+  else if (is_punct(t, "&")) kind = EX_ADDR;
+  else if (is_punct(t, "(") && is_type_name(p, peek2(p)))
   {
     kind = EX_CAST;
     next(p);
     if (parse_type(p, &to, 0) || expect(p, ")")) return NULL;
   }
   else
-    return parse_primary(p);
+    return parse_postfix(p);
   if (kind != EX_CAST) next(p);
   Expr* l = parse_unary(p);
   if (!l) return NULL;
@@ -524,12 +663,17 @@ static Stmt* parse_stmt(Parser* p)
 {
   const Tok* t = peek(p);
 
-  if (is_type_name(t))
+  if (is_type_name(p, t))
   {
     Type type;
     char name[VC_NAME];
     int line;
     if (parse_type(p, &type, 0) || parse_name(p, "di una variabile", name, &line)) return NULL;
+    if (vc_is_struct(type))
+    {
+      vc_fail(line, "'%s' e' una struttura: le locali struttura non ancora in vc", name);
+      return NULL;
+    }
     if (is_punct(peek(p), ";"))
     {
       vc_fail(line, "'%s': una locale nasce con un valore", name);
@@ -575,19 +719,22 @@ static Stmt* parse_stmt(Parser* p)
   }
   if (t->kind == TK_IDENT && !in_list(t->text, g_keywords) && is_punct(peek2(p), "("))
     return parse_call_stmt(p, 0);
-  if (t->kind == TK_IDENT && !in_list(t->text, g_keywords) && is_punct(peek2(p), "="))
+  // un assegnamento: a sinistra x, g, p->f, g.f, *p. Che sia uno di questi
+  // lo controlla types.c.
+  if ((t->kind == TK_IDENT && !in_list(t->text, g_keywords)) || is_punct(t, "*") ||
+      is_punct(t, "("))
   {
-    next(p);
-    next(p);
-    int v = find_var(p, t->text);
-    if (v < 0)
+    Expr* lhs = parse_unary(p);
+    if (!lhs) return NULL;
+    const Tok* eq = next(p);
+    if (!is_punct(eq, "="))
     {
-      vc_fail(t->line, "'%s' non e' dichiarato", t->text);
+      vc_fail(eq->line, "'%s': non ancora in vc", shown(eq));
       return NULL;
     }
     Stmt* s = new_stmt(p, ST_ASSIGN, t->line);
     if (!s) return NULL;
-    s->var = v;
+    s->lhs = lhs;
     s->e = parse_expr(p);
     if (!s->e || expr_end(p, ";")) return NULL;
     return s;
@@ -623,6 +770,9 @@ static int parse_params(Parser* p)
       return vc_fail(t->line, "'%s': i parametri di una dichiarazione hanno un nome "
                      "(MISRA 8.2)", f->name);
     if (parse_name(p, "di un parametro", name, &line)) return -1;
+    if (vc_is_struct(type))
+      return vc_fail(line, "'%s': una struttura non si passa per valore: si passa un "
+                     "puntatore (%s *)", name, vc_type_name(type));
     if (add_var(p, name, type, line, 1) < 0) return -1;
     ++f->nparams;
     if (!is_punct(peek(p), ",")) return 0;
@@ -655,6 +805,11 @@ static int parse_func(Parser* p)
   g->line = t->line;
   if (parse_type(p, &g->ret, 1)) return -1;
   if (parse_name(p, "di una funzione", g->name, NULL)) return -1;
+  if (vc_is_struct(g->ret))
+    return vc_fail(g->line, "'%s': una struttura non si restituisce per valore: si "
+                   "restituisce un puntatore (%s *)", g->name, vc_type_name(g->ret));
+  if (find_global(p, g->name) >= 0 || is_struct_name(p, g->name))
+    return vc_fail(g->line, "'%s' e' gia' il nome di una globale o di un tipo", g->name);
   if (expect(p, "(")) return -1;
   if (parse_params(p)) return -1;
   if (expect(p, ")")) return -1;
@@ -697,6 +852,136 @@ static int parse_func(Parser* p)
   return parse_block(p, what, &f->body, &f->end_line);
 }
 
+// --- le strutture e le globali (§3.131) -------------------------------------
+
+// typedef struct T { campi } T;
+static int parse_typedef(Parser* p)
+{
+  const Tok* t = next(p);                 // typedef
+  if (!is_ident(peek(p), "struct"))
+    return vc_fail(t->line, "'typedef' di un tipo che non e' una struttura: non ancora in vc");
+  const Tok* ts = next(p);                // struct
+  if (is_punct(peek(p), "{"))
+    return vc_fail(ts->line, "la struttura ha un tag uguale al suo nome: "
+                   "typedef struct T { ... } T;");
+  char name[VC_NAME];
+  int line;
+  if (parse_name(p, "di una struttura", name, &line)) return -1;
+  if (find_func(p, name) >= 0 || find_global(p, name) >= 0)
+    return vc_fail(line, "'%s' e' gia' il nome di una funzione o di una globale", name);
+  int si = struct_ref(p, name, line);
+  if (si < 0) return -1;
+  Struct* s = &p->u->st[si];
+  if (s->complete)
+    return vc_fail(line, "'%s': gia' definita alla riga %d", name, s->line);
+  s->line = line;
+  if (expect(p, "{")) return -1;
+  while (!is_punct(peek(p), "}"))
+  {
+    const Tok* ft0 = peek(p);
+    if (ft0->kind == TK_EOF)
+      return vc_fail(ft0->line, "'%s' senza '}'", name);
+    Type ft;
+    char fname[VC_NAME];
+    int fline;
+    if (parse_type(p, &ft, 0)) return -1;
+    if (ft == TY_BOOL)
+      return vc_fail(ft0->line, "'boolean' in una struttura: un boolean in memoria non "
+                     "ancora in vc");
+    if (vc_is_struct(ft) && !vc_struct_of(ft)->complete)
+      return vc_fail(ft0->line, "'%s' dentro '%s': una struttura annidata per valore "
+                     "dev'essere gia' definita", vc_type_name(ft), name);
+    if (parse_name(p, "di un campo", fname, &fline)) return -1;
+    for (int i = 0; i < s->nfields; ++i)
+      if (strcmp(s->field[i].name, fname) == 0)
+        return vc_fail(fline, "'%s': due campi con lo stesso nome in '%s'", fname, name);
+    if (s->nfields >= VC_MAX_FIELDS)
+      return vc_fail(fline, "'%s': troppi campi (il tetto e' %d)", name, VC_MAX_FIELDS);
+    Field* fl = &s->field[s->nfields++];
+    memcpy(fl->name, fname, VC_NAME);
+    fl->type = ft;
+    fl->off  = s->size;
+    fl->line = fline;
+    s->size += size_of(p, ft);
+    if (expect(p, ";")) return -1;
+  }
+  next(p);                                // }
+  if (s->nfields == 0)
+    return vc_fail(line, "'%s' non ha campi", name);
+  char tdname[VC_NAME];
+  if (parse_name(p, "del tipo", tdname, NULL)) return -1;
+  if (strcmp(tdname, name) != 0)
+    return vc_fail(line, "la struttura ha un tag uguale al suo nome: "
+                   "typedef struct T { ... } T;");
+  if (expect(p, ";")) return -1;
+  s->complete = 1;
+  s->typedefd = 1;
+  return 0;
+}
+
+// Una globale: tipo e nome sono letti, il prossimo token e' ';' o '='.
+static int parse_global(Parser* p, Type type, const char* name, int line,
+                        int is_extern, int is_static)
+{
+  if (type == TY_VOID)
+    return vc_fail(line, "'%s': una variabile non e' void", name);
+  if (type == TY_BOOL)
+    return vc_fail(line, "'%s': un boolean in memoria non ancora in vc", name);
+  if (vc_is_struct(type) && !vc_struct_of(type)->complete)
+    return vc_fail(line, "'%s': la struttura '%s' non e' definita", name, vc_type_name(type));
+  if (is_punct(peek(p), "="))
+    return vc_fail(line, "'%s': l'inizializzatore di una globale non ancora in vc (parte "
+                   "a zero)", name);
+  if (expect(p, ";")) return -1;
+  if (find_func(p, name) >= 0 || is_struct_name(p, name))
+    return vc_fail(line, "'%s' e' gia' il nome di una funzione o di un tipo", name);
+  int g = find_global(p, name);
+  if (g >= 0)
+  {
+    Global* o = &p->u->glob[g];
+    if (o->type != type || o->is_static != is_static)
+      return vc_fail(line, "'%s' non combacia con la dichiarazione della riga %d", name, o->line);
+    if (!is_extern && o->defined)
+      return vc_fail(line, "'%s': gia' definita alla riga %d", name, o->line);
+    if (!is_extern) o->defined = 1;
+    return 0;
+  }
+  if (p->u->nglob >= VC_MAX_GLOBAL)
+    return vc_fail(line, "troppe globali (il tetto e' %d)", VC_MAX_GLOBAL);
+  Global* n = &p->u->glob[p->u->nglob++];
+  memset(n, 0, sizeof *n);
+  memcpy(n->name, name, VC_NAME);
+  n->type      = type;
+  n->line      = line;
+  n->is_static = is_static;
+  n->defined   = !is_extern;
+  return 0;
+}
+
+// Un elemento dell'unita': una struttura, una globale o una funzione. Le
+// ultime due cominciano allo stesso modo; le distingue la '(' dopo il nome.
+static int parse_top(Parser* p)
+{
+  const Tok* t = peek(p);
+  if (is_ident(t, "typedef")) return parse_typedef(p);
+  int is_extern = is_ident(t, "extern"), is_static = is_ident(t, "static");
+  if (is_extern || is_static) next(p);
+  int start = p->at;
+  Type type;
+  char name[VC_NAME];
+  int line;
+  if (parse_type(p, &type, 1) || parse_name(p, "di una funzione o di una globale", name, &line))
+    return -1;
+  if (is_punct(peek(p), "("))
+  {
+    if (is_extern || is_static)
+      return vc_fail(t->line, "'%s' su una funzione: non ancora in vc", t->text);
+    p->at = start;
+    return parse_func(p);
+  }
+  return parse_global(p, type, name, line, is_extern, is_static);
+}
+
 int vc_parse(const TokList* toks, Unit* u)
 {
   // Il Parser porta una firma intera (le sue variabili): non sta sullo stack.
@@ -707,7 +992,10 @@ int vc_parse(const TokList* toks, Unit* u)
   u->nfunc = 0;
   u->nexpr = 0;
   u->nstmt = 0;
+  u->nst   = 0;
+  u->nglob = 0;
+  vc_types_begin(u);
   while (peek(&p)->kind != TK_EOF)
-    if (parse_func(&p)) return -1;
+    if (parse_top(&p)) return -1;
   return 0;
 }

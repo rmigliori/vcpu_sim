@@ -766,6 +766,19 @@ vasm_object(t_vc_esterne_main
 vasm_program(test_vc_esterne OBJECTS t_vc_esterne_main t_vc_esterne)
 vasm_check(vc_esterne MODE DUMPS EXPECT "7 9 8 16 1010 1111 1212 1313 0"
            PROGRAM test_vc_esterne)
+# vc_disposizione — LE STRUTTURE VISTE DALL'ASSEMBLY (28/12/2026, §3.131). Il
+# sesto passo di vc: un chiamante che include i VERI tcb.vinc e
+# semaphore.vinc legge e scrive i campi che le funzioni VC leggono e
+# scrivono. L'oracolo non vede gli offset (gcc e vc sarebbero d'accordo
+# anche sbagliando): li vede questo test. I numeri, e i mutanti, sono nel
+# chiamante e in §3.131.
+vc_object(t_vc_disposizione SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/disposizione.c)
+vasm_object(t_vc_disposizione_main
+            SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_disposizione.vasm
+            INTERFACES vinc_tcb vinc_semaphore)
+vasm_program(test_vc_disposizione OBJECTS t_vc_disposizione_main t_vc_disposizione)
+vasm_check(vc_disposizione MODE DUMPS EXPECT "3 0 5 0 0 2 1 -1 -2 77 1 2 8"
+           PROGRAM test_vc_disposizione)
 # vc --check si ferma dopo i tipi: niente da dire, niente scritto.
 add_test(NAME vc_check
          COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
@@ -775,7 +788,8 @@ set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
 # quattro decise il 27/12 (§3.127) e il return mancante; dal terzo le quattro
-# di sint32 (§3.128); dal quinto quelle delle chiamate (§3.130). cond_intera passa anche da --check, che deve fermarsi
+# di sint32 (§3.128); dal quinto quelle delle chiamate (§3.130); dal sesto
+# quelle delle strutture e dei puntatori (§3.131). cond_intera passa anche da --check, che deve fermarsi
 # sugli stessi errori.
 set(_vc_err_int "int[.]c:5: 'int' non e' un tipo di VC: si scrive uint32 o sint32")
 set(_vc_err_cond_intera "cond_intera[.]c:4: la condizione di 'if' non e' boolean: si confronta, per esempio n != 0u")
@@ -800,6 +814,22 @@ set(_vc_err_void_valore "void_valore[.]c:9: 'niente' e' void: non ha un valore")
 set(_vc_err_return_in_void "return_in_void[.]c:4: 'f' e' void: il return non ha valore")
 set(_vc_err_argomenti "argomenti[.]c:9: 'g' vuole 2 argomenti, ne ha 1")
 set(_vc_err_non_dichiarata "non_dichiarata[.]c:5: 'g' non e' dichiarata: in C99 una funzione si dichiara prima di chiamarla")
+set(_vc_err_per_valore "per_valore[.]c:6: 'l': una struttura non si passa per valore: si passa un puntatore [(]LINK [*][)]")
+set(_vc_err_ritorno_per_valore "ritorno_per_valore[.]c:6: 'f': una struttura non si restituisce per valore: si restituisce un puntatore [(]LINK [*][)]")
+set(_vc_err_locale_struttura "locale_struttura[.]c:9: 'l' e' una struttura: le locali struttura non ancora in vc")
+set(_vc_err_assegnamento_struttura "assegnamento_struttura[.]c:8: assegnare una struttura intera: non ancora in vc")
+set(_vc_err_null_zero "null_zero[.]c:8: '==' fra un LINK [*] e un sint32: un puntatore si confronta con uno dello stesso tipo, o con NULL [(]MISRA 11[.]9[)]")
+set(_vc_err_cast_non_primo "cast_non_primo[.]c:13: '[(]LINK [*][)]' da un HEAD [*]: fra puntatori si converte solo una struttura nel suo primo campo, e indietro [(]MISRA 11[.]3[)]")
+set(_vc_err_cast_intero "cast_intero[.]c:8: '[(]uint32[)]' su un LINK [*]: un puntatore non diventa un numero [(]MISRA 11[.]4[)]")
+set(_vc_err_aritmetica_puntatore "aritmetica_puntatore[.]c:8: '[+]' su un puntatore: l'aritmetica dei puntatori non e' VC [(]MISRA 18[.]4[)]")
+set(_vc_err_indirizzo_locale "indirizzo_locale[.]c:10: '&x': l'indirizzo di una locale non ancora in vc")
+set(_vc_err_inizializzatore_globale "inizializzatore_globale[.]c:6: 'g': l'inizializzatore di una globale non ancora in vc [(]parte a zero[)]")
+set(_vc_err_campo_inesistente "campo_inesistente[.]c:8: 'LINK' non ha il campo 'avanti'")
+set(_vc_err_freccia_non_puntatore "freccia_non_puntatore[.]c:8: '->' su un uint32: ci vuole un puntatore a una struttura")
+set(_vc_err_void_puntatore "void_puntatore[.]c:6: 'void [*]' non e' VC: un puntatore ha il tipo di cio' a cui punta")
+set(_vc_err_relazione_puntatori "relazione_puntatori[.]c:8: '<' fra due puntatori: non ancora in vc [(]viene con gli array, MISRA 18[.]3[)]")
+set(_vc_err_cond_puntatore "cond_puntatore[.]c:8: la condizione di 'if' non e' boolean: si confronta, per esempio p != NULL")
+set(_vc_err_senza_tag "senza_tag[.]c:2: la struttura ha un tag uguale al suo nome: typedef struct T [{] [.][.][.] [}] T.")
 foreach(caso int cond_intera boolean_intero boolean_aritmetica
              locale_senza_valore nome_nascosto if_senza_graffe
              assegnamento_espressione senza_return
@@ -807,7 +837,12 @@ foreach(caso int cond_intera boolean_intero boolean_aritmetica
              cast_boolean
              ricorsione chiamata_annidata risultato_ignorato
              dichiarazione_diversa dichiarazione_senza_nomi void_valore
-             return_in_void argomenti non_dichiarata)
+             return_in_void argomenti non_dichiarata
+             per_valore ritorno_per_valore locale_struttura
+             assegnamento_struttura null_zero cast_non_primo cast_intero
+             aritmetica_puntatore indirizzo_locale inizializzatore_globale
+             campo_inesistente freccia_non_puntatore void_puntatore
+             relazione_puntatori cond_puntatore senza_tag)
   add_test(NAME vc_errore_${caso}
            COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/errori/${caso}.c
@@ -835,6 +870,8 @@ vc_oracolo(segno      SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/segno.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/segno.casi)
 vc_oracolo(chiamate   SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/chiamate.casi)
+vc_oracolo(strutture  SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/strutture.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/strutture.casi)
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 //  lower.c — la fase 3 di vc: dall'albero all'IR (27/12/2026, §3.126; i
-//  salti §3.127; sint32 §3.128).
+//  salti §3.127; sint32 §3.128; la memoria §3.131).
 //
 //  Qui vivono le regole del C, non quelle della macchina. Un conto a 32 bit
 //  si riporta a 32 bit dopo ogni operazione (la regola 16 di §3.118). L'IR
@@ -37,6 +37,27 @@
 //                                  ...
 //                                  goto L1
 //                                  L2:
+//
+//  LA MEMORIA (§3.131). Una globale, un campo, *p sono un indirizzo -- una
+//  base e un offset costante -- e una load o una store:
+//
+//      sem->resources = sem->resources - 1   ->  t1 = load32s [sem + 8]
+//                                                t2 = sub t1, 1
+//                                                t3 = sext32 t2
+//                                                store32 [sem + 8], t3
+//
+//  La load dice come estende: u con zeri (uint32, i puntatori), s col segno
+//  (sint32), cosi' il valore e' gia' nella forma del patto. Gli offset li ha
+//  calcolati il parser, coi puntatori a VC_PTR_SIZE byte. Un puntatore nel
+//  registro e' un numero senza segno; il cast fra una struttura e il suo
+//  primo campo non cambia l'indirizzo (offset 0), quindi non e' niente.
+//
+//  L'ORDINE IN UN ASSEGNAMENTO: prima il valore di destra, poi l'indirizzo
+//  di sinistra. Il C non lo fissa (6.5.16); vc fa cosi' perche' con una
+//  chiamata a destra nessun temporaneo la attraversa. Un programma che ne
+//  dipende ha un baco suo (MISRA 13.2): `current->state = f(a)` con f che
+//  cambia current. gcc -m32 legge current PRIMA della chiamata (misurato il
+//  28/12, §3.131).
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -151,6 +172,39 @@ static Cmp negate(Cmp c)
 static int lower_branch(Lower* c, const Expr* e, int when, int label);
 static int lower_value(Lower* c, const Expr* e, Val* out);
 
+// L'indirizzo di una globale, di un campo o di *p: una base e un offset.
+static int lower_addr(Lower* c, const Expr* e, Val* base, int* off)
+{
+  switch (e->kind)
+  {
+    case EX_GLOBAL:
+    {
+      IrOp* o = emit(c, IR_ADDR, e->line);
+      if (!o) return -1;
+      o->d   = temp(++c->f->ntemps);
+      o->sym = e->var;
+      *base = o->d;
+      *off  = 0;
+      return 0;
+    }
+    case EX_DEREF:
+      *off = 0;
+      return lower_value(c, e->l, base);
+    case EX_MEMBER:
+      if (e->arrow)
+      {
+        if (lower_value(c, e->l, base)) return -1;
+        *off = e->off;
+        return 0;
+      }
+      if (lower_addr(c, e->l, base, off)) return -1;
+      *off += e->off;
+      return 0;
+    default:
+      return vc_fail(e->line, "lower: indirizzo sconosciuto (%d)", (int)e->kind);
+  }
+}
+
 // Gli argomenti, poi la chiamata; *out e' l'operazione, perche' chi chiama
 // ne scelga la destinazione (nessuna, per void o per (void)f(x)).
 static int lower_call(Lower* c, const Expr* e, IrOp** out)
@@ -189,6 +243,43 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     case EX_CONST:
       *out = konst(e->value);
       return 0;
+    case EX_NULL:
+      *out = konst(0);
+      return 0;
+    case EX_GLOBAL:
+    case EX_MEMBER:
+    case EX_DEREF:
+    {
+      Val base = g_none;
+      int off = 0;
+      if (lower_addr(c, e, &base, &off)) return -1;
+      IrOp* o = emit(c, IR_LOAD, e->line);
+      if (!o) return -1;
+      o->d    = temp(++c->f->ntemps);
+      o->a    = base;
+      o->off  = off;
+      o->sign = e->type == TY_SINT32;
+      *out = o->d;
+      return 0;
+    }
+    case EX_ADDR:
+    {
+      Val base = g_none;
+      int off = 0;
+      if (lower_addr(c, e->l, &base, &off)) return -1;
+      if (off == 0)
+      {
+        *out = base;
+        return 0;
+      }
+      IrOp* o = emit(c, IR_ADD, e->line);
+      if (!o) return -1;
+      o->d = temp(++c->f->ntemps);
+      o->a = base;
+      o->b = konst((uint64_t)off);
+      *out = o->d;
+      return 0;
+    }
     case EX_ADD:
     case EX_SUB:
     case EX_NEG:
@@ -219,9 +310,9 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     {
       Val a = g_none;
       if (lower_value(c, e->l, &a)) return -1;
-      if (e->type == e->l->type)
+      if (e->type == e->l->type || vc_is_ptr(e->type))
       {
-        *out = a;
+        *out = a;                           // fra puntatori: lo stesso indirizzo
         return 0;
       }
       return extend(c, e->type, a, e->line, out);
@@ -342,10 +433,30 @@ static int lower_stmts(Lower* c, const Stmt* s)
     switch (s->kind)
     {
       case ST_DECL:
-      case ST_ASSIGN:
       {
         Val v = g_none, d = { VA_VAR, s->var, 0 };
         if (lower_value(c, s->e, &v) || emit_mov(c, d, v, s->line)) return -1;
+        break;
+      }
+      case ST_ASSIGN:
+      {
+        Val v = g_none;
+        if (lower_value(c, s->e, &v)) return -1;
+        if (s->lhs->kind == EX_VAR)
+        {
+          Val d = { VA_VAR, s->lhs->var, 0 };
+          if (emit_mov(c, d, v, s->line)) return -1;
+          break;
+        }
+        // prima il valore, poi l'indirizzo: vedi in testa
+        Val base = g_none;
+        int off = 0;
+        if (lower_addr(c, s->lhs, &base, &off)) return -1;
+        IrOp* o = emit(c, IR_STORE, s->line);
+        if (!o) return -1;
+        o->a   = base;
+        o->b   = v;
+        o->off = off;
         break;
       }
       case ST_RETURN:
@@ -405,6 +516,16 @@ int vc_lower(const Unit* u, IrUnit* ir)
   {
     memcpy(ir->fname[i], u->func[i].name, VC_NAME);
     ir->fbody[i] = u->func[i].has_body;
+  }
+  ir->nglob = u->nglob;
+  for (int i = 0; i < u->nglob; ++i)
+  {
+    const Global* g = &u->glob[i];
+    const Struct* st = vc_struct_of(g->type);
+    memcpy(ir->gname[i], g->name, VC_NAME);
+    ir->gsize[i]    = st ? st->size : vc_is_ptr(g->type) ? VC_PTR_SIZE : 4;
+    ir->gdefined[i] = g->defined;
+    ir->gstatic[i]  = g->is_static;
   }
   for (int i = 0; i < u->nfunc; ++i)
   {
@@ -544,6 +665,22 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
           break;
         case IR_RET_VOID:
           fprintf(out, "ret");
+          break;
+        case IR_ADDR:
+          fprintf(out, "addr %s", ir->gname[o->sym]);
+          break;
+        case IR_LOAD:
+          fprintf(out, "load32%s [", o->sign ? "s" : "u");
+          print_val(f, o->a, out);
+          if (o->off) fprintf(out, " + %d", o->off);
+          fprintf(out, "]");
+          break;
+        case IR_STORE:
+          fprintf(out, "store32 [");
+          print_val(f, o->a, out);
+          if (o->off) fprintf(out, " + %d", o->off);
+          fprintf(out, "], ");
+          print_val(f, o->b, out);
           break;
         case IR_LABEL:
           break;

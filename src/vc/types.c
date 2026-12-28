@@ -22,7 +22,9 @@
 //
 //    una chiamata per istruzione: da sola, o come valore intero di
 //    un'inizializzazione, di un assegnamento, di un return, o come
-//    condizione intera di if e while                               MISRA 13.2
+//    condizione intera di if e while. Il motivo, dal 28/12 (§3.131): il
+//    risultato di una chiamata non sopravvive a un'altra, cosi' nessun
+//    temporaneo attraversa una chiamata
 //    il risultato non si ignora: (void)f(x) se e' voluto           MISRA 17.7
 //    la ricorsione si rifiuta, anche indiretta (4.2). Fra file diversi vc
 //    non la vede: e' una funzione esterna, e il suo corpo e' altrove
@@ -32,13 +34,111 @@
 //  controllo e' prudente: conta solo un return in fondo al blocco, o un
 //  if/else con un return in fondo a tutti e due i rami. Un while non basta,
 //  anche quando la condizione e' TRUE.
+//
+//  Quelle delle strutture e dei puntatori, decise il 28/12 (§3.131; quelle
+//  della sintassi stanno in parse.c):
+//
+//    una struttura si usa per puntatore, o un suo campo: il suo valore
+//    intero non va in un operatore, in un return, in un argomento, e
+//    l'assegnamento intero e' "non ancora in vc"
+//    NULL e' l'unica costante puntatore nullo                      MISRA 11.9
+//    fra puntatori si converte solo una struttura nel suo primo
+//    campo, e indietro, anche a catena (4.3a)                       MISRA 11.3
+//    niente puntatore <-> numero                                    MISRA 11.4
+//    == e != fra puntatori dello stesso tipo, o con NULL; il < viene
+//    con gli array                                                  MISRA 18.3
+//    niente aritmetica sui puntatori (4.3c)                         MISRA 18.4
+//    & su una globale o un campo; &locale viene col passo delle
+//    locali in memoria
+//
+//  L'ORDINE con una chiamata a destra di un assegnamento non e' una regola
+//  di vc: in `current->state = f(a)` il C non dice se current si legge prima
+//  o dopo la chiamata, e un programma che ne dipende ha un baco suo
+//  (MISRA 13.2, una regola per chi scrive). vc fa prima la chiamata:
+//  lower.c.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static const Unit* g_unit;
+static Unit* g_unit;
+
+// --- la tabella dei tipi (§3.131) -------------------------------------------
+
+void vc_types_begin(Unit* u)
+{
+  g_unit = u;
+  memset(u->types, 0, sizeof u->types);
+  u->ntypes = TY_FIRST;
+}
+
+// Un tipo derivato: lo stesso se c'e' gia', se no uno nuovo.
+static Type derived(TypeClass cls, Type to, int st, int line)
+{
+  for (int i = TY_FIRST; i < g_unit->ntypes; ++i)
+  {
+    const TypeInfo* t = &g_unit->types[i];
+    if (t->cls == cls && (cls == TC_PTR ? t->to == to : t->st == st)) return i;
+  }
+  if (g_unit->ntypes >= VC_MAX_TYPES)
+    return vc_fail(line, "troppi tipi (il tetto e' %d)", VC_MAX_TYPES);
+  TypeInfo* t = &g_unit->types[g_unit->ntypes];
+  t->cls = cls;
+  t->to  = to;
+  t->st  = st;
+  return g_unit->ntypes++;
+}
+
+Type vc_ptr_to(Type t, int line)
+{
+  return derived(TC_PTR, t, 0, line);
+}
+
+Type vc_struct_type(int st, int line)
+{
+  return derived(TC_STRUCT, 0, st, line);
+}
+
+int vc_is_ptr(Type t)
+{
+  return t >= TY_FIRST && g_unit->types[t].cls == TC_PTR;
+}
+
+int vc_is_struct(Type t)
+{
+  return t >= TY_FIRST && g_unit->types[t].cls == TC_STRUCT;
+}
+
+Type vc_pointee(Type t)
+{
+  return g_unit->types[t].to;
+}
+
+const Struct* vc_struct_of(Type t)
+{
+  return vc_is_struct(t) ? &g_unit->st[g_unit->types[t].st] : NULL;
+}
+
+// Un puntatore, o NULL.
+static int pointerish(Type t)
+{
+  return vc_is_ptr(t) || t == TY_NULL;
+}
+
+// `from` arriva a `to` scendendo per primi campi: PCB -> HEAD -> LINK. Il
+// primo campo sta a offset 0, quindi il puntatore resta lo stesso (C11
+// 6.7.2.1, comma 15).
+static int first_field_reaches(Type from, Type to)
+{
+  const Struct* s;
+  while ((s = vc_struct_of(from)) != NULL && s->complete && s->nfields > 0)
+  {
+    from = s->field[0].type;
+    if (from == to) return 1;
+  }
+  return 0;
+}
 
 static const char* op_name(ExprKind k)
 {
@@ -67,20 +167,63 @@ const char* vc_type_name(Type t)
     case TY_UINT32: return "uint32";
     case TY_SINT32: return "sint32";
     case TY_BOOL:   return "boolean";
-    default:        return "void";
+    case TY_VOID:   return "void";
+    case TY_NULL:   return "NULL";
+    default:        break;
   }
+  if (vc_is_struct(t)) return vc_struct_of(t)->name;
+  // un puntatore: cio' a cui punta, poi gli asterischi (LINK *, TCB **)
+  static char buf[8][VC_NAME + 16];
+  static int  next;
+  char* b = buf[next++ % 8];
+  int stars = 0;
+  while (vc_is_ptr(t) && stars < 8)
+  {
+    ++stars;
+    t = vc_pointee(t);
+  }
+  snprintf(b, sizeof buf[0], "%s %.*s", vc_type_name(t), stars, "********");
+  return b;
 }
 
-// Lo zero di un tipo intero, come si scrive: 0u o 0.
+// Lo zero di un tipo, come si scrive: 0u, 0, o NULL.
 static const char* zero_of(Type t)
 {
-  return t == TY_SINT32 ? "0" : "0u";
+  return vc_is_ptr(t) ? "NULL" : t == TY_SINT32 ? "0" : "0u";
 }
 
 // Il nome da mettere nell'esempio di un messaggio: la variabile, se e' una.
 static const char* example(const Func* f, const Expr* e)
 {
-  return e->kind == EX_VAR ? f->vars[e->var].name : "x";
+  if (e->kind == EX_VAR)    return f->vars[e->var].name;
+  if (e->kind == EX_GLOBAL) return g_unit->glob[e->var].name;
+  return "x";
+}
+
+// Il bersaglio di un assegnamento, per i messaggi: x, il campo, *p.
+static const char* target_name(const Func* f, const Expr* e)
+{
+  static char buf[VC_NAME + 1];
+  switch (e->kind)
+  {
+    case EX_VAR:
+    case EX_GLOBAL:
+      return example(f, e);
+    case EX_MEMBER:
+      return e->name;
+    default:
+      snprintf(buf, sizeof buf, "*%s", example(f, e->l));
+      return buf;
+  }
+}
+
+// Il valore intero di una struttura non si usa (§3.131): si usa per
+// puntatore, o un suo campo.
+static int not_struct(const Expr* e)
+{
+  if (!vc_is_struct(e->type)) return 0;
+  return vc_fail(e->line, "'%s' e' una struttura: si usa per puntatore, o un suo campo",
+                 vc_type_name(e->type));
 }
 
 static int check_value(const Func* f, Expr* e, Type want, const char* who,
@@ -111,8 +254,55 @@ static int check_expr(const Func* f, Expr* e, int top)
     case EX_VAR:
       e->type = f->vars[e->var].type;
       return 0;
+    case EX_GLOBAL:
+      e->type = g_unit->glob[e->var].type;
+      return 0;
     case EX_CONST:
       return 0;                             // il tipo l'ha dato il parser
+    case EX_NULL:
+      e->type = TY_NULL;
+      return 0;
+    case EX_MEMBER:
+    {
+      if (check_expr(f, e->l, 0)) return -1;
+      Type s = e->l->type;
+      if (e->arrow)
+      {
+        if (!vc_is_ptr(s) || !vc_is_struct(vc_pointee(s)))
+          return vc_fail(e->line, "'->' su un %s: ci vuole un puntatore a una struttura",
+                         vc_type_name(s));
+        s = vc_pointee(s);
+      }
+      else if (!vc_is_struct(s))
+        return vc_fail(e->line, "'.' su un %s: ci vuole una struttura", vc_type_name(s));
+      const Struct* st = vc_struct_of(s);
+      if (!st->complete)
+        return vc_fail(e->line, "'%s' non e' definita in questo file: i suoi campi non si vedono",
+                       st->name);
+      for (int i = 0; i < st->nfields; ++i)
+        if (strcmp(st->field[i].name, e->name) == 0)
+        {
+          e->type = st->field[i].type;
+          e->off  = st->field[i].off;
+          return 0;
+        }
+      return vc_fail(e->line, "'%s' non ha il campo '%s'", st->name, e->name);
+    }
+    case EX_DEREF:
+      if (check_expr(f, e->l, 0)) return -1;
+      if (!vc_is_ptr(e->l->type))
+        return vc_fail(e->line, "'*' su un %s: ci vuole un puntatore", vc_type_name(e->l->type));
+      e->type = vc_pointee(e->l->type);
+      return 0;
+    case EX_ADDR:
+      if (e->l->kind == EX_VAR)
+        return vc_fail(e->line, "'&%s': l'indirizzo di una locale non ancora in vc",
+                       f->vars[e->l->var].name);
+      if (e->l->kind != EX_GLOBAL && e->l->kind != EX_MEMBER && e->l->kind != EX_DEREF)
+        return vc_fail(e->line, "'&' vuole una globale o un campo");
+      if (check_expr(f, e->l, 0)) return -1;
+      e->type = vc_ptr_to(e->l->type, e->line);
+      return e->type < 0 ? -1 : 0;
     case EX_CALL:
       if (!top)
         return vc_fail(e->line, "'%s(...)' dentro un'espressione: una chiamata sta da sola, "
@@ -122,14 +312,16 @@ static int check_expr(const Func* f, Expr* e, int top)
         return vc_fail(e->line, "'%s' e' void: non ha un valore", g_unit->func[e->callee].name);
       return 0;
     case EX_NOT:
-      if (check_expr(f, e->l, 0)) return -1;
+      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
       if (e->l->type != TY_BOOL)
         return vc_fail(e->line, "'!' vuole un boolean: si confronta, per esempio %s == %s",
                        example(f, e->l), zero_of(e->l->type));
       e->type = TY_BOOL;
       return 0;
     case EX_NEG:
-      if (check_expr(f, e->l, 0)) return -1;
+      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
+      if (pointerish(e->l->type))
+        return vc_fail(e->line, "'-' su un puntatore: non e' VC");
       if (e->l->type == TY_BOOL)
         return vc_fail(e->line, "'-' su un boolean: non e' VC");
       if (e->l->type == TY_UINT32)
@@ -137,18 +329,59 @@ static int check_expr(const Func* f, Expr* e, int top)
       e->type = TY_SINT32;
       return 0;
     case EX_CAST:                           // e->type e' la destinazione
-      if (check_expr(f, e->l, 0)) return -1;
-      if (e->l->type == TY_BOOL)
+    {
+      if (check_expr(f, e->l, 0) || not_struct(e->l)) return -1;
+      Type from = e->l->type, to = e->type;
+      if (from == TY_BOOL)
         return vc_fail(e->line, "'(%s)' su un boolean: un boolean non diventa un numero",
-                       vc_type_name(e->type));
-      if (e->type == TY_BOOL)
+                       vc_type_name(to));
+      if (to == TY_BOOL)
         return vc_fail(e->line, "'(boolean)': si converte solo fra uint32 e sint32");
+      if (vc_is_struct(to))
+        return vc_fail(e->line, "'(%s)': una struttura si usa per puntatore", vc_type_name(to));
+      if (vc_is_ptr(from) && !vc_is_ptr(to))
+        return vc_fail(e->line, "'(%s)' su un %s: un puntatore non diventa un numero (MISRA 11.4)",
+                       vc_type_name(to), vc_type_name(from));
+      if (vc_is_ptr(to) && !pointerish(from))
+        return vc_fail(e->line, "'(%s)' su un %s: un numero non diventa un puntatore (MISRA 11.4)",
+                       vc_type_name(to), vc_type_name(from));
+      if (vc_is_ptr(to) && from != TY_NULL && from != to &&
+          !first_field_reaches(vc_pointee(from), vc_pointee(to)) &&
+          !first_field_reaches(vc_pointee(to), vc_pointee(from)))
+        return vc_fail(e->line, "'(%s)' da un %s: fra puntatori si converte solo una struttura "
+                       "nel suo primo campo, e indietro (MISRA 11.3)",
+                       vc_type_name(to), vc_type_name(from));
       return 0;
+    }
     default:
       break;
   }
   if (check_expr(f, e->l, 0) || check_expr(f, e->r, 0)) return -1;
+  if (not_struct(e->l) || not_struct(e->r)) return -1;
   Type a = e->l->type, b = e->r->type;
+  if (pointerish(a) || pointerish(b))
+  {
+    switch (e->kind)
+    {
+      case EX_ADD: case EX_SUB:
+        return vc_fail(e->line, "'%s' su un puntatore: l'aritmetica dei puntatori non e' VC "
+                       "(MISRA 18.4)", op_name(e->kind));
+      case EX_EQ: case EX_NE:
+      case EX_LT: case EX_LE: case EX_GT: case EX_GE:
+        if (!pointerish(a) || !pointerish(b) || (a != b && a != TY_NULL && b != TY_NULL) ||
+            (a == b && a == TY_NULL))
+          return vc_fail(e->line, "'%s' fra un %s e un %s: un puntatore si confronta con uno "
+                         "dello stesso tipo, o con NULL (MISRA 11.9)", op_name(e->kind),
+                         vc_type_name(a), vc_type_name(b));
+        if (e->kind != EX_EQ && e->kind != EX_NE)
+          return vc_fail(e->line, "'%s' fra due puntatori: non ancora in vc (viene con gli "
+                         "array, MISRA 18.3)", op_name(e->kind));
+        e->type = TY_BOOL;
+        return 0;
+      default:
+        break;                              // && e ||: sotto, vogliono boolean
+    }
+  }
   switch (e->kind)
   {
     case EX_ADD: case EX_SUB:
@@ -191,8 +424,13 @@ static int check_expr(const Func* f, Expr* e, int top)
 static int check_value(const Func* f, Expr* e, Type want, const char* who,
                        const char* verb, int line, int top)
 {
-  if (check_expr(f, e, top)) return -1;
+  if (check_expr(f, e, top) || not_struct(e)) return -1;
   if (e->type == want) return 0;
+  if (vc_is_ptr(want) && e->type == TY_NULL) return 0;
+  if (pointerish(want) || pointerish(e->type))
+    return vc_fail(line, "'%s' %s %s e il valore e' %s%s", who, verb, vc_type_name(want),
+                   vc_type_name(e->type), vc_is_ptr(want) && e->kind == EX_CONST ?
+                   ": un puntatore nullo si scrive NULL (MISRA 11.9)" : "");
   if (want == TY_BOOL)
     return vc_fail(line, "'%s' %s boolean: ci vanno solo confronti, && || !, TRUE e FALSE",
                    who, verb);
@@ -211,7 +449,7 @@ static int check_value(const Func* f, Expr* e, Type want, const char* who,
 
 static int check_cond(const Func* f, Expr* e, const char* what, int line)
 {
-  if (check_expr(f, e, 1)) return -1;
+  if (check_expr(f, e, 1) || not_struct(e)) return -1;
   if (e->type != TY_BOOL)
     return vc_fail(line, "la condizione di '%s' non e' boolean: si confronta, per esempio %s != %s",
                    what, example(f, e), zero_of(e->type));
@@ -225,10 +463,21 @@ static int check_stmts(const Func* f, Stmt* s)
     switch (s->kind)
     {
       case ST_DECL:
-      case ST_ASSIGN:
       {
         const Var* v = &f->vars[s->var];
         if (check_value(f, s->e, v->type, v->name, "e'", s->line, 1)) return -1;
+        break;
+      }
+      case ST_ASSIGN:
+      {
+        Expr* l = s->lhs;
+        if (l->kind != EX_VAR && l->kind != EX_GLOBAL && l->kind != EX_MEMBER &&
+            l->kind != EX_DEREF)
+          return vc_fail(s->line, "a sinistra di '=' ci vuole una variabile, un campo o *p");
+        if (check_expr(f, l, 0)) return -1;
+        if (vc_is_struct(l->type))
+          return vc_fail(s->line, "assegnare una struttura intera: non ancora in vc");
+        if (check_value(f, s->e, l->type, target_name(f, l), "e'", s->line, 1)) return -1;
         break;
       }
       case ST_RETURN:

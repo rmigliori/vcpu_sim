@@ -32,11 +32,21 @@ Con il tipo giusto il valore e' gia' quello del registro: un uint32 sta fra
 0 e 2^32-1 (esteso con zeri), un sint32 fra -2^31 e 2^31-1 (esteso col
 segno), e `li` lo carica cosi' com'e'. E' il patto sui registri di
 src/vc/backend.c.
+
+--- I PUNTATORI (§3.131) ---
+
+Una funzione del sorgente puo' prendere o restituire un puntatore (vc
+--firme scrive `LINK * togli(HEAD *)`), ma un caso no: un .casi non sa
+passare un indirizzo, e stampare un puntatore direbbe dove il link ha messo
+le cose, non se vc ha ragione. Le funzioni chiamate dai casi hanno solo
+uint32, sint32 e boolean, e il main in C dichiara solo quelle: le altre
+nominano tipi che il main non conosce.
 """
 
 import argparse, os, re, subprocess, sys
 
-FIRMA = re.compile(r"^(\w+) (\w+)\((.*)\)$")
+FIRMA = re.compile(r"^(.+) (\w+)\((.*)\)$")
+TIPI_DEI_CASI = ("uint32", "sint32", "boolean")
 CHIAMATA = re.compile(r"^(\w+)\s*\((.*)\)$")
 NUMERO = re.compile(r"^(-?)\s*(0[xX][0-9a-fA-F]+|[0-9]+)([uU]?)$")
 MAX_ARGOMENTI = 4                   # la convenzione di chiamata: r1..r4
@@ -101,7 +111,11 @@ def leggi_casi(path, funzioni):
             nome, dentro = m.groups()
             if nome not in funzioni:
                 sys.exit(f"{dove}: '{nome}' non e' una funzione del sorgente")
-            _, parametri = funzioni[nome]
+            ritorno, parametri = funzioni[nome]
+            for t in [ritorno] + parametri:
+                if t not in TIPI_DEI_CASI:
+                    sys.exit(f"{dove}: '{nome}' ha un {t}: i casi chiamano solo funzioni "
+                             f"di uint32, sint32 e boolean")
             testi = [a.strip() for a in dentro.split(",")] if dentro.strip() else []
             if len(testi) != len(parametri):
                 sys.exit(f"{dove}: '{nome}' vuole {len(parametri)} argomenti, "
@@ -120,8 +134,10 @@ def scrivi_main_c(path, casi_path, sorgente, funzioni, casi):
                 f" * non si modifica a mano. Si compila con {os.path.basename(sorgente)} "
                 f"e -include\n * src/vc/gcc/vc_tipi.h. */\n"
                 "#include <stdio.h>\n\n")
+        chiamate = {nome for _, nome, _ in casi}
         for nome, (ritorno, parametri) in funzioni.items():
-            f.write(f"{ritorno} {nome}({', '.join(parametri) or 'void'});\n")
+            if nome in chiamate:
+                f.write(f"{ritorno} {nome}({', '.join(parametri) or 'void'});\n")
         f.write("\nint main(void)\n{\n")
         for testo, _, _ in casi:
             f.write(f'  printf("%lld\\n", (long long){testo});\n')

@@ -1,0 +1,135 @@
+; tests/test_vc_disposizione.vasm — LA DISPOSIZIONE IN MEMORIA (28/12/2026, §3.131).
+;
+; Il chiamante di tests/vc/disposizione.c. Le strutture qui NON sono
+; riscritte: vengono dai veri tcb.vinc e semaphore.vinc, gli stessi del
+; kernel. main riempie un TCB, un PCB e un SEMAPHORE con valori diversi campo
+; per campo, chiama le funzioni VC e stampa cio' che leggono o scrivono. Un
+; campo che vc mette a un altro offset da' un altro numero.
+;
+; I puntatori restituiti non si stampano (dipendono dal link): si stampa la
+; differenza con l'indirizzo atteso, 0. dove_sp restituisce &tcb1.sp: la
+; differenza con tcb1 e' TCB.sp, 8.
+;
+; --- I NUMERI ---
+;   3            stato(tcb1)                  TCB.state, +16
+;   0            livello(tcb1) - pcb1         TCB.pcb, +12
+;   5            in_coda(pcb1)                PCB.queue + HEAD.count, +8
+;   0            interrotto(pcb1) - tcb1      PCB.preempted, +12
+;   0            primo(pcb1) - tcb1           PCB.queue + LINK.fwd, +0
+;   2 1          crit_corrente(), chiamate    current (extern) e TCB.crit,
+;                                             +20; chiamate e' una globale VC
+;   -1           risorse(sem1)                SEMAPHORE.resources, sint32
+;   -2 77        dopo paga(sem1): resources, e la parola dopo sem1, intatta
+;   1 2          dopo metti_nopreempt(tcb1, 1): nopreempt (+24), e crit
+;                (+20) intatto
+;   8            dove_sp(tcb1) - tcb1         &t->sp
+; I mutanti, scritti prima del codice: in §3.131 del diario.
+
+.include "tcb/tcb.vinc"
+.include "semaphore/semaphore.vinc"
+
+  .data
+stack:  .space 256
+stack_top:
+tcb1:   .res TCB
+pcb1:   .res PCB
+sem1:   .res SEMAPHORE
+guardia: .word 77
+current: .space 1
+
+  .text
+  .global main
+  .global current
+  .extern stato
+  .extern livello
+  .extern in_coda
+  .extern interrotto
+  .extern primo
+  .extern crit_corrente
+  .extern chiamate
+  .extern risorse
+  .extern paga
+  .extern metti_nopreempt
+  .extern dove_sp
+main:
+  li r14, stack_top
+  li r1, tcb1
+  li r2, pcb1
+  li r3, sem1
+  li r4, 1008
+  sw r4, TCB.sp(r1)
+  sw r2, TCB.pcb(r1)
+  li r4, 3
+  sw r4, TCB.state(r1)
+  li r4, 2
+  sw r4, TCB.crit(r1)
+  sw r1, LINK.fwd(r2)            ; la coda del PCB: tcb1 in testa
+  sw r1, LINK.bwd(r2)
+  li r4, 5
+  sw r4, HEAD.count(r2)
+  sw r1, PCB.preempted(r2)
+  li r4, -1
+  sw r4, SEMAPHORE.resources(r3)
+  li r5, current
+  sw r1, 0(r5)
+
+  li r1, tcb1
+  call stato
+  dumps r1                       ; 3
+
+  li r1, tcb1
+  call livello
+  li r2, pcb1
+  sub r1, r1, r2
+  dumps r1                       ; 0
+
+  li r1, pcb1
+  call in_coda
+  dumps r1                       ; 5
+
+  li r1, pcb1
+  call interrotto
+  li r2, tcb1
+  sub r1, r1, r2
+  dumps r1                       ; 0
+
+  li r1, pcb1
+  call primo
+  li r2, tcb1
+  sub r1, r1, r2
+  dumps r1                       ; 0
+
+  call crit_corrente
+  dumps r1                       ; 2
+  li r2, chiamate
+  lw r1, 0(r2)
+  dumps r1                       ; 1
+
+  li r1, sem1
+  call risorse
+  dumps r1                       ; -1
+
+  li r1, sem1
+  call paga
+  li r2, sem1
+  lw r1, SEMAPHORE.resources(r2)
+  dumps r1                       ; -2
+  li r2, guardia
+  lw r1, 0(r2)
+  dumps r1                       ; 77
+
+  li r1, tcb1
+  li r2, 1
+  call metti_nopreempt
+  li r2, tcb1
+  lw r1, TCB.nopreempt(r2)
+  dumps r1                       ; 1
+  lw r1, TCB.crit(r2)
+  dumps r1                       ; 2
+
+  li r1, tcb1
+  call dove_sp
+  li r2, tcb1
+  sub r1, r1, r2
+  dumps r1                       ; 8
+  halt

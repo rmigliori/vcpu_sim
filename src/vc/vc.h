@@ -24,8 +24,9 @@
 //  anticipato, i confronti, && || ! e boolean. Il terzo (§3.128): sint32, le
 //  costanti con segno, il meno, (uint32) e (sint32), i confronti con segno.
 //  Il quinto (§3.130): le chiamate -- le dichiarazioni, void, (void)f(x), il
-//  frame sullo stack. Tutto il resto e' un errore con file e riga, mai un
-//  silenzio.
+//  frame sullo stack. Il sesto (§3.131): le strutture e i puntatori, NULL,
+//  -> . & *, il cast al primo campo, le globali. Tutto il resto e' un errore
+//  con file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -41,6 +42,10 @@
 #define VC_MAX_PARAM  4      // la convenzione di chiamata: r1..r4
 #define VC_MAX_VARS   64     // per funzione, parametri compresi
 #define VC_MAX_IR     16384
+#define VC_MAX_TYPES  256    // i tipi: i quattro di base, i puntatori, le strutture
+#define VC_MAX_STRUCT 64
+#define VC_MAX_FIELDS 32     // per struttura
+#define VC_MAX_GLOBAL 256
 
 // --- gli errori (main.c) ----------------------------------------------------
 // Un errore dice SEMPRE dove: "file:riga: messaggio" su stderr. vc si ferma al
@@ -78,24 +83,84 @@ typedef struct
 int vc_lex(const char* src, TokList* out);
 
 // --- 2. l'albero ------------------------------------------------------------
-typedef enum
+
+// UN TIPO E' UN INDICE nella tabella Unit.types (§3.131). I primi cinque sono
+// fissi; un puntatore o una struttura ne prende uno nuovo, e lo stesso
+// puntatore lo stesso indice (vc_ptr_to): due tipi sono uguali se sono lo
+// stesso numero.
+typedef int Type;
+enum
 {
   TY_UINT32,
   TY_SINT32,
   TY_BOOL,
-  TY_VOID                   // solo come tipo restituito da una funzione
-} Type;
+  TY_VOID,                  // solo come tipo restituito da una funzione
+  TY_NULL,                  // il tipo di NULL: va con ogni puntatore
+  TY_FIRST                  // il primo indice libero
+};
+
+typedef enum
+{
+  TC_BASE,
+  TC_PTR,                   // un puntatore a `to`
+  TC_STRUCT                 // la struttura Unit.st[st]
+} TypeClass;
+
+typedef struct
+{
+  TypeClass cls;
+  Type      to;
+  int       st;
+} TypeInfo;
+
+// Una struttura: typedef struct T { ... } T; (§3.131). `struct T` prima della
+// definizione la crea incompleta: un puntatore a lei si puo' gia' scrivere.
+typedef struct
+{
+  char name[VC_NAME];
+  Type type;
+  int  off;                 // in byte dall'inizio della struttura
+  int  line;
+} Field;
+
+typedef struct
+{
+  char  name[VC_NAME];
+  Type  type;
+  int   line;
+  int   complete;           // i campi sono letti: si puo' usare per valore
+  int   typedefd;           // il nome T da solo e' un tipo
+  int   nfields;
+  Field field[VC_MAX_FIELDS];
+  int   size;
+} Struct;
+
+// Una globale: definita qui (parte a zero), o extern (in un altro file, anche
+// in assembly). static: non si esporta.
+typedef struct
+{
+  char name[VC_NAME];
+  Type type;
+  int  line;
+  int  is_static;
+  int  defined;
+} Global;
 
 typedef enum
 {
   EX_VAR,
+  EX_GLOBAL,                // var e' l'indice in Unit.glob
   EX_CONST,                 // un numero (1 sint32, 1u uint32), TRUE, FALSE
+  EX_NULL,
   EX_ADD, EX_SUB,
   EX_EQ, EX_NE, EX_LT, EX_LE, EX_GT, EX_GE,
   EX_AND, EX_OR, EX_NOT,
   EX_NEG,                   // -l
   EX_CAST,                  // (type)l
-  EX_CALL                   // callee(args...)
+  EX_CALL,                  // callee(args...)
+  EX_MEMBER,                // l.name, o l->name se arrow
+  EX_DEREF,                 // *l
+  EX_ADDR                   // &l
 } ExprKind;
 
 typedef struct Expr
@@ -103,19 +168,22 @@ typedef struct Expr
   ExprKind     kind;
   int          line;
   Type         type;        // EX_CONST, EX_CAST: dal parser; il resto: da types.c
-  int          var;         // EX_VAR: l'indice in Func.vars
+  int          var;         // EX_VAR: l'indice in Func.vars; EX_GLOBAL in Unit.glob
   uint64_t     value;       // EX_CONST
   struct Expr* l;
-  struct Expr* r;           // EX_NOT, EX_NEG, EX_CAST: solo l
+  struct Expr* r;           // EX_NOT, EX_NEG, EX_CAST, EX_MEMBER...: solo l
   int          callee;      // EX_CALL: l'indice in Unit.func
   int          nargs;
   struct Expr* args[VC_MAX_PARAM];
+  char         name[VC_NAME];   // EX_MEMBER: il campo
+  int          arrow;           // EX_MEMBER: scritto ->
+  int          off;             // EX_MEMBER: l'offset del campo, da types.c
 } Expr;
 
 typedef enum
 {
   ST_DECL,                  // vars[var] = e, la nascita di una locale
-  ST_ASSIGN,                // vars[var] = e
+  ST_ASSIGN,                // lhs = e: una locale, una globale, un campo, *p
   ST_IF,                    // if (e) body else els
   ST_WHILE,                 // while (e) body
   ST_RETURN,                // return e; e NULL in una funzione void
@@ -128,6 +196,7 @@ typedef struct Stmt
   int          line;
   int          var;
   int          discard;     // ST_CALL: scritta (void)f(...)
+  Expr*        lhs;         // ST_ASSIGN
   Expr*        e;
   struct Stmt* body;
   struct Stmt* els;         // ST_IF: NULL se non c'e' else
@@ -162,19 +231,38 @@ typedef struct
 
 typedef struct
 {
-  Func func[VC_MAX_FUNC];
-  int  nfunc;
-  Expr pool[VC_MAX_EXPR];
-  int  nexpr;
-  Stmt stmts[VC_MAX_STMT];
-  int  nstmt;
+  Func     func[VC_MAX_FUNC];
+  int      nfunc;
+  Expr     pool[VC_MAX_EXPR];
+  int      nexpr;
+  Stmt     stmts[VC_MAX_STMT];
+  int      nstmt;
+  TypeInfo types[VC_MAX_TYPES];
+  int      ntypes;
+  Struct   st[VC_MAX_STRUCT];
+  int      nst;
+  Global   glob[VC_MAX_GLOBAL];
+  int      nglob;
 } Unit;
 
 int vc_parse(const TokList* toks, Unit* u);
 
 // --- 3. i tipi --------------------------------------------------------------
-int         vc_types(Unit* u);
-const char* vc_type_name(Type t);     // "uint32", "sint32", "boolean", "void"
+int  vc_types(Unit* u);
+
+// La tabella dei tipi di u: vc_parse la apre con i tipi fissi, e da li' in
+// poi le funzioni qui sotto la leggono e la riempiono.
+void vc_types_begin(Unit* u);
+Type vc_ptr_to(Type t, int line);     // -1 se la tabella e' piena
+Type vc_struct_type(int st, int line);
+int  vc_is_ptr(Type t);
+int  vc_is_struct(Type t);
+Type vc_pointee(Type t);
+const Struct* vc_struct_of(Type t);   // NULL se t non e' una struttura
+
+// "uint32", "boolean", "void", "NULL", "LINK", "LINK *", "TCB **". Il testo
+// vive fino a qualche chiamata dopo: basta per un messaggio.
+const char* vc_type_name(Type t);
 
 // --- 4. l'IR ----------------------------------------------------------------
 //
@@ -221,8 +309,17 @@ typedef enum
   IR_BR,                    // if (a cmp b) goto Llabel
   IR_CALL,                  // d = callee(args...); d nessuno se void o scartato
   IR_RET,                   // ret a
-  IR_RET_VOID               // ret
+  IR_RET_VOID,              // ret
+  IR_ADDR,                  // d = addr g: l'indirizzo della globale sym
+  IR_LOAD,                  // d = load32u [a + off], o load32s col segno
+  IR_STORE                  // store32 [a + off], b
 } IrOpKind;
+
+// LA MEMORIA (§3.131). Un puntatore misura VC_PTR_SIZE byte (docs/proposta-
+// vc.md, sezione 3): e' un parametro dell'abbassamento, non della CPU. Una
+// load porta con se' come estende il valore -- u con zeri, s col segno --
+// cosi' il valore entra nel registro gia' nella forma del patto.
+#define VC_PTR_SIZE 4
 
 typedef struct
 {
@@ -234,6 +331,9 @@ typedef struct
   int      callee;          // IR_CALL: l'indice in IrUnit.fname
   int      nargs;
   Val      args[VC_MAX_PARAM];
+  int      sym;             // IR_ADDR: l'indice in IrUnit.gname
+  int      off;             // IR_LOAD, IR_STORE: in byte
+  int      sign;            // IR_LOAD: 1 col segno
   int      line;            // la riga di VC da cui viene
 } IrOp;
 
@@ -258,6 +358,11 @@ typedef struct
   char   fname[VC_MAX_FUNC][VC_NAME];   // le funzioni di Unit, nello stesso
   int    fbody[VC_MAX_FUNC];            // ordine: chi chiama le nomina cosi'
   int    nfname;
+  char   gname[VC_MAX_GLOBAL][VC_NAME]; // le globali di Unit, nello stesso
+  int    gsize[VC_MAX_GLOBAL];          // ordine: in byte
+  int    gdefined[VC_MAX_GLOBAL];       // 0: extern, e' altrove
+  int    gstatic[VC_MAX_GLOBAL];
+  int    nglob;
 } IrUnit;
 
 int  vc_lower(const Unit* u, IrUnit* ir);

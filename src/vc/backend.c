@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 //  backend.c — la fase 4 di vc: dall'IR al .vasm (27/12/2026, §3.126; i salti
-//  e le locali §3.127; sint32 §3.128; le chiamate e il frame §3.130).
+//  e le locali §3.127; sint32 §3.128; le chiamate e il frame §3.130; la
+//  memoria e le globali §3.131).
 //
 //  Nei registri a 64 bit un uint32 sta esteso con zeri e un sint32 esteso col
 //  segno: zext32 e sext32 sono due shift (slli 32, poi srli o srai 32), e i
@@ -49,6 +50,12 @@
 //  chiede allineamento (machine.c). Il prologo apre il frame e salva; ogni
 //  return rimette i registri, chiude il frame e torna. La misura e' scritta
 //  in un commento: lo stack e' del programmatore.
+//
+//  LA MEMORIA (§3.131). addr g e' `li r, g`; load32u e' lwu, load32s lw,
+//  store32 sw, con l'offset come immediato. Le globali definite nel file
+//  stanno in .data, con .space (che conta parole: ogni globale oggi e' fatta
+//  di parole) e .global se non sono static; quelle extern usate diventano un
+//  .extern. Partono a zero, come tutto il .data.
 //
 //  Le etichette sono _L1, _L2...: un nome _X e' dell'implementazione (C11
 //  7.1.3), e vc lo rifiuta nei sorgenti.
@@ -392,8 +399,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
     int imm = o->op == IR_ADD || o->op == IR_SUB || o->op == IR_MOV ||
               o->op == IR_ZEXT32 || o->op == IR_SEXT32;
     if (o->a.kind != VA_CONST || !imm)
-      if (o->op != IR_JMP && (ra = use_reg(&g, o->a)) < 0) return -1;
-    if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR)
+      if (o->op != IR_JMP && o->op != IR_ADDR && (ra = use_reg(&g, o->a)) < 0) return -1;
+    if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR ||
+        o->op == IR_STORE)
       if (o->b.kind != VA_CONST || !imm)
         if ((rb = use_reg(&g, o->b)) < 0) return -1;
     // ...gli operandi che muoiono qui e quelli di passaggio liberano il
@@ -466,6 +474,15 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       case IR_BR:
         fprintf(out, "  %s r%d, r%d, _L%d\n", branch_mn(o->cmp), ra, rb, o->label);
         break;
+      case IR_ADDR:
+        fprintf(out, "  li r%d, %s\n", rd, ir->gname[o->sym]);
+        break;
+      case IR_LOAD:
+        fprintf(out, "  %s r%d, %d(r%d)\n", o->sign ? "lw" : "lwu", rd, o->off, ra);
+        break;
+      case IR_STORE:
+        fprintf(out, "  sw r%d, %d(r%d)\n", rb, o->off, ra);
+        break;
       default:
         break;
     }
@@ -485,14 +502,31 @@ int vc_backend(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; %s compilato da vc: GENERATO, non si modifica a mano.\n", origin);
   fprintf(out, "\n  .text\n");
-  // le funzioni chiamate e non definite qui
+  // le funzioni chiamate e non definite qui, e le globali extern usate
   static int called[VC_MAX_FUNC];
+  static int used[VC_MAX_GLOBAL];
   memset(called, 0, sizeof called);
+  memset(used, 0, sizeof used);
   for (int k = 0; k < ir->nops; ++k)
+  {
     if (ir->op[k].op == IR_CALL) called[ir->op[k].callee] = 1;
+    if (ir->op[k].op == IR_ADDR) used[ir->op[k].sym] = 1;
+  }
   for (int i = 0; i < ir->nfname; ++i)
     if (called[i] && !ir->fbody[i]) fprintf(out, "  .extern %s\n", ir->fname[i]);
+  for (int i = 0; i < ir->nglob; ++i)
+    if (used[i] && !ir->gdefined[i]) fprintf(out, "  .extern %s\n", ir->gname[i]);
   for (int i = 0; i < ir->nfunc; ++i)
     if (emit_func(ir, &ir->func[i], out)) return -1;
+
+  int any = 0;
+  for (int i = 0; i < ir->nglob; ++i)
+  {
+    if (!ir->gdefined[i]) continue;
+    if (!any) fprintf(out, "\n  .data\n");
+    any = 1;
+    if (!ir->gstatic[i]) fprintf(out, "  .global %s\n", ir->gname[i]);
+    fprintf(out, "%s: .space %d\n", ir->gname[i], ir->gsize[i] / 4);
+  }
   return 0;
 }

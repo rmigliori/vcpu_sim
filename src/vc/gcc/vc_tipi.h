@@ -10,9 +10,14 @@
  *
  *  I nomi e le misure sono quelli di AUTOSAR (Platform_Types.h): int a 32 bit
  *  sui bersagli di VC, boolean un byte senza segno.
+ *
+ *  NULL (§3.131) e' l'unica costante puntatore nullo di VC (MISRA 11.9): vc
+ *  lo conosce di suo, gcc lo prende da <stddef.h>.
  * --------------------------------------------------------------------------- */
 #ifndef VC_TIPI_H
 #define VC_TIPI_H
+
+#include <stddef.h>
 
 typedef unsigned int  uint32;
 typedef signed int    sint32;
