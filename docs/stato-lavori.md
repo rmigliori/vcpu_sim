@@ -169,8 +169,8 @@
 > **§3.134, sola discussione:** l'IR ricco di informazione, l'idea
 > dell'utente, scritta in `docs/proposta-vc.md` sezione 8: l'IR porta fatti
 > e permessi, il backend decide; un'annotazione si può ignorare senza
-> cambiare il significato, e l'oracolo lo verifica. Proposto un passo 11,
-> l'ottimizzatore dei cicli, dopo `semaphore` (sezione 9, da confermare).
+> cambiare il significato, e l'oracolo lo verifica. Deciso il passo 11,
+> l'ottimizzatore dei cicli: dopo `semaphore`, e fino ad allora aspetta.
 > Il prossimo passo resta **l'ottavo, le locali in memoria**.
 >
 > ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, gli array)
@@ -4485,8 +4485,8 @@ esprime, non come rimedio.
 ottimizzazioni era quella di `semaphore`, che non ha array: non avrebbe mai
 visto questo costo. Claude propone un **passo 11, l'ottimizzatore dei
 cicli**, dopo `semaphore` e prima del primo codice del kernel che
-scandisce un array (sezione 9; **proposto, non ancora confermato**
-dall'utente nella sua collocazione).
+scandisce un array (sezione 9). **Confermato dall'utente lo stesso
+giorno: il passo 11 va dopo `semaphore`, e aspetta** fino ad allora.
 
 **L'ottimizzatore della CPU vettoriale.** Discusso a parte, senza decisioni.
 Il parere di Claude: nel linguaggio centrato sugli array il parallelismo non

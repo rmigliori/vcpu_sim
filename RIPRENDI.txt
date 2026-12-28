@@ -15,8 +15,9 @@ IL PROSSIMO PASSO, esattamente:
   &locale), 9 il preprocessore e l'header che genera i .vinc, 10 gli
   adattatori e semaphore. I tipi stretti dopo semaphore.
   Deciso il 28/12 (§3.134): l'IR ricco di informazione (fatti e
-  permessi, decide il backend; docs/proposta-vc.md sezione 8). Proposto,
-  da confermare: il passo 11, l'ottimizzatore dei cicli, dopo semaphore.
+  permessi, decide il backend; docs/proposta-vc.md sezione 8). Deciso: il
+  passo 11, l'ottimizzatore dei cicli, dopo semaphore; fino ad allora
+  aspetta.
   Aperto per Roberto: le quattro regole aggiunte scrivendo il settimo
   passo (docs/proposta-vc.md 4.8: *p++, ++x, p < NULL, la chiamata nel
   passo del for), e MISRA 2.7, i

@@ -38,6 +38,7 @@
 4   gli array e il for (4.8, col settimo passo, 28/12)
 8   un IR ricco di informazione: fatti e permessi, e decide il backend
     (l'idea dell'utente, 28/12)
+9   il passo 11, l'ottimizzatore dei cicli, dopo semaphore (28/12)
 8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -834,7 +835,7 @@ strutture e i puntatori), nell'ordine:
 9  il preprocessore (#include, #define delle costanti) e l'header che
    genera i .vinc (sezione 6)
 10 gli adattatori e semaphore
-11 l'ottimizzatore dei cicli, nell'IR (PROPOSTO il 28/12, §3.134): i
+11 l'ottimizzatore dei cicli, nell'IR (DECISO il 28/12, §3.134): i
    fatti della sezione 8 (le induzioni, gli indirizzi affini), poi
    l'indirizzo calcolato una volta per giro, la riduzione di forza,
    l'eliminazione di i quando serve solo da indice. Misurato su
