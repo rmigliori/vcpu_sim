@@ -81,13 +81,10 @@ Lo stato (27/12/2026):
   Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
   Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (28/12, verificato con ls-remote): master a 1dc0d8c e scalare a
-  260a91e su VPS, Pi e GitHub. Solo sul VPS: 899f992 (RIPRENDI), bae9deb
-  (il sesto passo), b805994 (il suo diario), 80e426d (T* p), 6fc4931
-  (il suo diario), aaa72a6 (il settimo passo) e il commit del diario che
-  scrive questa riga; un
-  commit nuovo resta solo sul VPS finche' non si pusha
-  (git log --oneline 260a91e..scalare).
+- PUSH (28/12 sera, verificato con ls-remote): master a 1dc0d8c e
+  scalare a 9fb188c su VPS, Pi e GitHub. Solo sul VPS il commit che
+  scrive questa riga; un commit nuovo resta solo sul VPS finche' non si
+  pusha (git log --oneline 9fb188c..scalare).
   Sulla Pi git push pi scalare (Claude, quando gli e' chiesto), su GitHub
   git push origin scalare (Roberto, dal VPS).
 - RIAVVIO DEL VPS: FATTO (il 28/12 gira il 7.0.0-48, uname -r).
