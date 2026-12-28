@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, l'ottimizzatore)
+>
+> **§3.134, sola discussione:** l'IR ricco di informazione, l'idea
+> dell'utente, scritta in `docs/proposta-vc.md` sezione 8: l'IR porta fatti
+> e permessi, il backend decide; un'annotazione si può ignorare senza
+> cambiare il significato, e l'oracolo lo verifica. Proposto un passo 11,
+> l'ottimizzatore dei cicli, dopo `semaphore` (sezione 9, da confermare).
+> Il prossimo passo resta **l'ottavo, le locali in memoria**.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, gli array)
 >
 > **§3.133: il settimo passo di `vc`, gli array e il `for`, è fatto**
@@ -4451,6 +4460,68 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.134 L'OTTIMIZZATORE: un IR ricco di informazione, e decide il backend (28/12/2026)
+
+**Sola discussione, nessun codice.** Scritto in `docs/proposta-vc.md`,
+sezioni 8 e 9, su richiesta dell'utente.
+
+**Da dove è partita.** Guardando `sched_ready_above` scritta a indice e
+compilata da `vc` (23 istruzioni per livello contro le 7 dell'assembly),
+l'utente ha chiesto perché `vc` non trasforma `i * 16` in un puntatore che
+cresce di 16. Claude ha spiegato la riduzione di forza e l'eliminazione
+delle variabili d'induzione (Allen e Cocke, anni '70; `gcc` le fa a `-O1`),
+e ha aggiunto che il `p++` avrebbe dato codice buono da un compilatore
+semplice. L'utente: **«stiamo demandando al programmatore ciò che deve fare
+l'ottimizzatore del compilatore e non è proprio corretto: non tutti hanno
+la padronanza che posso avere io dell'assembly».** Giusto: la forma
+idiomatica (gli indici, quella che MISRA preferisce) deve compilare bene;
+se è lenta, il difetto è del compilatore. Il `p++` entrerà per ciò che
+esprime, non come rimedio.
+
+**Una conseguenza vista solo allora.** La misura che doveva decidere le
+ottimizzazioni era quella di `semaphore`, che non ha array: non avrebbe mai
+visto questo costo. Claude propone un **passo 11, l'ottimizzatore dei
+cicli**, dopo `semaphore` e prima del primo codice del kernel che
+scandisce un array (sezione 9; **proposto, non ancora confermato**
+dall'utente nella sua collocazione).
+
+**L'ottimizzatore della CPU vettoriale.** Discusso a parte, senza decisioni.
+Il parere di Claude: nel linguaggio centrato sugli array il parallelismo non
+si scopre, è scritto (`y[:] = a*x[:] + y[:]`); il C invece costringe
+l'ottimizzatore a dimostrarlo, e quando non ci riesce chiede `restrict` al
+programmatore. L'ottimizzatore vettoriale cambia mestiere: la memoria
+(fondere le istruzioni su array, niente temporanei: il difetto storico di
+NumPy), la sovrapposizione fra lato destro e sinistro, le latenze. Due
+vincoli nuovi: coi float una riduzione riordinata cambia le ultime cifre
+(il linguaggio deve dire cosa si può riordinare, e l'oracolo NumPy avrà una
+tolleranza o un ordine fissato); e la prevedibilità dei cicli, perché i
+budget si contano sul `.vasm`. Proposta: le ottimizzazioni che contano
+(un'istruzione su array è un ciclo solo, senza temporanei) diventino
+**garanzie del linguaggio**.
+
+**L'idea dell'utente, decisa: un IR ricco di informazione.** «Avere l'IR
+pensato al massimo dell'ottimizzazione: sarà poi chi traduce l'intermedio
+in assembly a decidere se l'ottimizzazione richiesta è fattibile o no.» Il
+predecessore è l'IR di LLVM coi suoi *metadata* (a memoria). Claude ha
+precisato un punto, accolto: l'IR porta **fatti** («i cresce di 1»,
+«l'indirizzo è `pcb + 16 * i`») e **permessi** («queste operazioni sono
+indipendenti»), mai **ordini** («usa `vmacc`», «fai avanzare un puntatore»),
+che gli farebbero conoscere la CPU. Lo stesso fatto porta a scelte diverse:
+il backend di `vcpu_sim`, senza indice scalato nell'indirizzo, fa la
+riduzione di forza; uno con l'indice scalato lascerebbe l'indice; per i
+vettori, `setvl` su una CPU vettoriale e un ciclo su una scalare.
+
+**La regola che lo rende verificabile:** un'annotazione si può ignorare
+senza cambiare il significato. Quindi l'oracolo fa girare ogni programma col
+backend che usa le annotazioni e con quello che le ignora, e i numeri devono
+coincidere. I fatti li produce il compilatore, mai il programmatore: un
+fatto sbagliato cambia il programma in silenzio.
+
+**La forma**: annotazioni nel testo dell'IR, leggibili con `vc --emit-ir`;
+la sintassi esatta, e se l'IR resta senza SSA, col passo 11.
 
 ---
 

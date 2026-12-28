@@ -1,7 +1,7 @@
 LA FRASE PER RIPRENDERE (dopo il 28/12/2026, gli array):
 
   Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi da §3.133 a §3.126, e docs/proposta-vc.md. Proponimi la forma
+  poi da §3.134 a §3.126, e docs/proposta-vc.md. Proponimi la forma
   dell'ottavo passo di vc, le locali in memoria.
 
 IL PROSSIMO PASSO, esattamente:
@@ -14,6 +14,9 @@ IL PROSSIMO PASSO, esattamente:
   locali in memoria (locale struttura, tipo in un blocco, copia intera,
   &locale), 9 il preprocessore e l'header che genera i .vinc, 10 gli
   adattatori e semaphore. I tipi stretti dopo semaphore.
+  Deciso il 28/12 (§3.134): l'IR ricco di informazione (fatti e
+  permessi, decide il backend; docs/proposta-vc.md sezione 8). Proposto,
+  da confermare: il passo 11, l'ottimizzatore dei cicli, dopo semaphore.
   Aperto per Roberto: le quattro regole aggiunte scrivendo il settimo
   passo (docs/proposta-vc.md 4.8: *p++, ++x, p < NULL, la chiamata nel
   passo del for), e MISRA 2.7, i

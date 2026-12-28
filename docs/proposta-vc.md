@@ -36,6 +36,8 @@
 3   la forma dei puntatori: T* p, l'asterisco col tipo (28/12)
 4   p++ sui puntatori rimandato, non tolto (4.3c, 28/12)
 4   gli array e il for (4.8, col settimo passo, 28/12)
+8   un IR ricco di informazione: fatti e permessi, e decide il backend
+    (l'idea dell'utente, 28/12)
 8   la casa delle variabili e il frame (col quinto passo)
 6   l'header C sorgente unica, vc genera i .vinc
 8   il linguaggio intermedio (IR), che non conosce la CPU
@@ -678,12 +680,73 @@ Perché:
 3. il VC vettoriale lo può riusare per la sua parte scalare (cicli,
    indirizzi, chiamate);
 4. le ottimizzazioni misurate (`addw` del punto 16) si fanno nell'IR, senza
-   toccare il resto.
+   toccare il resto: come, lo dice il principio del 28/12, qui sotto.
 
 **La regola: l'IR non conosce la CPU.** Niente `r14` o `r15`, niente
 istruzioni che esistono solo in `vcpu_sim`; la misura dei puntatori (4
 byte, sezione 3) è un parametro. Tutto ciò che è della macchina sta nel
 backend.
+
+### Deciso il 28/12: un IR ricco di informazione, e decide il backend
+
+**L'idea è dell'utente** (§3.134): l'IR si pensa al massimo
+dell'ottimizzazione, e chi lo traduce in assembly decide se ciò che l'IR
+permette è fattibile sulla sua CPU. Detta con la regola qui sopra, che resta
+intera: l'IR porta **fatti** e **permessi**, mai **ordini**.
+
+```
+un fatto      cio' che e' vero del programma: "i cresce di 1 a ogni giro",
+              "questo indirizzo e' pcb + 16 * i", "questi due array non
+              si sovrappongono", "questa somma non trabocca"
+un permesso   cio' che il linguaggio lascia libero: "queste n operazioni
+              sono indipendenti", "questa riduzione si puo' riordinare"
+un ordine     NO: "usa vmacc", "srotola quattro volte", "fai avanzare un
+              puntatore di 16". Sono scelte della CPU: nell'IR gliela
+              farebbero conoscere
+```
+
+**Perché decide il backend.** Lo stesso fatto porta a scelte diverse su CPU
+diverse. In `sched_ready_above` scritta a indice l'indirizzo è `pcb + 16 *
+i`, con `i` che cresce di 1:
+
+- il backend di `vcpu_sim` non ha un indirizzamento con l'indice scalato
+  (solo `lw off(r)`): gli conviene la **riduzione di forza**, un puntatore
+  che cresce di 16, come l'assembly scritto a mano;
+- un backend per una CPU con l'indice scalato nell'indirizzo lascerebbe
+  l'indice com'è: la moltiplicazione la fa l'indirizzamento;
+- per i vettori: «queste n operazioni sono indipendenti» diventa
+  `setvl`/`vload` nel backend della CPU vettoriale, un ciclo in quello di
+  una CPU scalare. È il ripiego scalare della sezione 7.
+
+Restano del backend anche le ottimizzazioni che esistono solo dopo aver
+scelto le istruzioni: i registri, l'ordine delle istruzioni per le
+latenze, la scelta di un'istruzione composta (`vmacc`).
+
+**Chi produce i fatti: il compilatore**, dalla semantica del linguaggio (il
+`for` dice dov'è il ciclo e il suo passo; un'istruzione su array dice che
+gli elementi sono indipendenti) o da un'analisi. **Non il programmatore**:
+il C idiomatico deve compilare bene senza che chi scrive sappia com'è fatta
+la macchina (§3.134). Un fatto sbagliato è peggio di nessun fatto, perché
+il backend si fida e il programma cambia significato in silenzio.
+
+**La regola che lo rende verificabile: un'annotazione si può ignorare senza
+cambiare il significato del programma.** È il principio dei *metadata*
+dell'IR di LLVM (`noalias`, `nsw`, i suggerimenti sui cicli: a memoria). Ne
+viene il test: l'oracolo fa girare ogni programma due volte, col backend
+che usa le annotazioni e con quello che le ignora, e i numeri devono essere
+gli stessi. I mutanti dell'ottimizzatore si vedono lì.
+
+**La forma**: annotazioni scritte nel testo dell'IR, leggibili come il
+resto (`vc --emit-ir`), accanto all'operazione o al ciclo a cui si
+riferiscono:
+
+```
+loop L3, induzione i = 0, passo 1
+  t1 = addr pcb + i * 16 , affine(i)
+```
+
+La sintassi esatta si decide col passo dell'ottimizzatore (sezione 9), e
+con lei se l'IR resta senza SSA (qui sopra: «all'inizio non se ne fanno»).
 
 **Un backend RISC-V è possibile, non è nel piano.** Per la Pico il piano
 resta `gcc` sullo stesso sorgente (§3.109). Un giorno un backend per
@@ -771,7 +834,20 @@ strutture e i puntatori), nell'ordine:
 9  il preprocessore (#include, #define delle costanti) e l'header che
    genera i .vinc (sezione 6)
 10 gli adattatori e semaphore
+11 l'ottimizzatore dei cicli, nell'IR (PROPOSTO il 28/12, §3.134): i
+   fatti della sezione 8 (le induzioni, gli indirizzi affini), poi
+   l'indirizzo calcolato una volta per giro, la riduzione di forza,
+   l'eliminazione di i quando serve solo da indice. Misurato su
+   sched_ready_above e sched_scan scritti a indice contro l'assembly
 ```
+
+**Perché il passo 11 non aspetta la misura di `semaphore`.** La regola era
+«nessuna ottimizzazione finché non si misura», e la misura prevista era
+quella di `semaphore`. Ma `semaphore` non ha array: `sem_wait` scorre una
+lista, e quella misura non vedrebbe mai il costo degli indici. Il costo
+c'è già misurato (§3.133): `sched_ready_above` scritta a indice fa 23
+istruzioni per livello, l'assembly 7. Il passo 11 va prima del primo codice
+del kernel che scandisce un array: lo scheduler, `tmo_vector`, il pool.
 
 Dopo `semaphore`, quando un programma li chiede: i tipi stretti e il
 `boolean` in memoria (con `.byte` e `.align` nell'assemblatore), gli
