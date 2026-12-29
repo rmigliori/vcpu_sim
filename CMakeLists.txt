@@ -785,6 +785,17 @@ add_test(NAME vc_check
                  $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/controllo.c)
 set_tests_properties(vc_check PROPERTIES PASS_REGULAR_EXPRESSION "^rc=0\n$")
 
+# vc_forma_ir — LA FORMA DELL'IR (29/12/2026, §3.138). Il primo commit del
+# passo 7b: l'IR esatto (docs/proposta-vc.md, sezione 8). vc --emit-ir su
+# tests/vc/forma_ir.c deve dare tests/vc/forma_ir.ir, scritto a mano: le 16
+# istruzioni, i tipi in testa alla funzione, e i tipi esatti dei temporanei
+# nel commento (sub di due u32 e' s33, mul u64). Si lancia dalla radice del
+# repo, perche' la prima riga dell'IR nomina il sorgente com'e' scritto.
+add_test(NAME vc_forma_ir
+         COMMAND sh -c "\"$0\" tests/vc/forma_ir.c -o /dev/null --emit-ir \"$1\" && diff -u tests/vc/forma_ir.ir \"$1\""
+                 $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/forma_ir.ir
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
 # quattro decise il 27/12 (§3.127) e il return mancante; dal terzo le quattro

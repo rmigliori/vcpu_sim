@@ -1,12 +1,16 @@
 // ---------------------------------------------------------------------------
 //  backend.c — la fase 4 di vc: dall'IR al .vasm (27/12/2026, §3.126; i salti
 //  e le locali §3.127; sint32 §3.128; le chiamate e il frame §3.130; la
-//  memoria e le globali §3.131; mul §3.133).
+//  memoria e le globali §3.131; mul §3.133; l'IR esatto §3.138).
 //
-//  Nei registri a 64 bit un uint32 sta esteso con zeri e un sint32 esteso col
-//  segno: zext32 e sext32 sono due shift (slli 32, poi srli o srai 32), e i
-//  confronti a 64 bit danno quelli a 32 -- sltu e i salti senza segno per
-//  uint32, slt e quelli col segno per sint32.
+//  L'IR e' esatto (docs/proposta-vc.md, sezione 8): un valore e' un numero
+//  col suo tipo, e il segno di un confronto, di una load, di un wrap viene
+//  dal tipo. Nei registri a 64 bit un u32 sta esteso con zeri e un s32
+//  esteso col segno; un valore esatto (u33, s33, u64, s64) ci sta intero,
+//  e uno piu' largo di 64 bit e' un errore interno. wrap.u32 e wrap.s32
+//  sono due shift (slli 32, poi srli o srai 32), e i confronti a 64 bit
+//  danno quelli a 32 -- sltu e i salti senza segno per u32, ptr e bool, slt
+//  e quelli col segno per s32.
 //
 //  Il SOLO file di vc che conosce la macchina. La convenzione di chiamata
 //  (docs/proposta-vc.md, sezione 8):
@@ -51,8 +55,8 @@
 //  return rimette i registri, chiude il frame e torna. La misura e' scritta
 //  in un commento: lo stack e' del programmatore.
 //
-//  LA MEMORIA (§3.131). addr g e' `li r, g`; load32u e' lwu, load32s lw,
-//  store32 sw, con l'offset come immediato. Le globali definite nel file
+//  LA MEMORIA (§3.131). addr g e' `li r, g`; load.s32 e' lw, le altre load
+//  (u32, ptr, bool) lwu; store.T e' sw, con l'offset come immediato. Le globali definite nel file
 //  stanno in .data, con .space (che conta parole: ogni globale oggi e' fatta
 //  di parole) e .global se non sono static; quelle extern usate diventano un
 //  .extern. Partono a zero, come tutto il .data.
@@ -290,21 +294,19 @@ static void emit_sub(Gen* g, int rd, Val a, int ra, Val b, int rb)
     fprintf(g->out, "  sub r%d, r%d, r%d\n", rd, ra, rb);
 }
 
-// rd = (ra cmp rb), 0 o 1. La macchina ha slt e sltu; gli altri si fanno da
-// li': gt scambia gli operandi, ge e le sono 1 - il contrario, ne e' 0 < a-b.
-static void emit_set(Gen* g, int rd, Cmp cmp, int ra, int rb)
+// rd = (ra cmp rb), 0 o 1, col segno di ty. La macchina ha slt e sltu; gli
+// altri si fanno da li': gt scambia gli operandi, ge e le sono 1 - il
+// contrario, ne e' 0 < a-b.
+static void emit_set(Gen* g, int rd, Cmp cmp, IrType ty, int ra, int rb)
 {
   FILE* out = g->out;
+  const char* slt = ty.kind == IK_S ? "slt" : "sltu";
   switch (cmp)
   {
-    case CMP_ULT: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, ra, rb); return;
-    case CMP_UGT: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, rb, ra); return;
-    case CMP_UGE: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, ra, rb); break;
-    case CMP_ULE: fprintf(out, "  sltu r%d, r%d, r%d\n", rd, rb, ra); break;
-    case CMP_SLT: fprintf(out, "  slt r%d, r%d, r%d\n", rd, ra, rb); return;
-    case CMP_SGT: fprintf(out, "  slt r%d, r%d, r%d\n", rd, rb, ra); return;
-    case CMP_SGE: fprintf(out, "  slt r%d, r%d, r%d\n", rd, ra, rb); break;
-    case CMP_SLE: fprintf(out, "  slt r%d, r%d, r%d\n", rd, rb, ra); break;
+    case CMP_LT: fprintf(out, "  %s r%d, r%d, r%d\n", slt, rd, ra, rb); return;
+    case CMP_GT: fprintf(out, "  %s r%d, r%d, r%d\n", slt, rd, rb, ra); return;
+    case CMP_GE: fprintf(out, "  %s r%d, r%d, r%d\n", slt, rd, ra, rb); break;
+    case CMP_LE: fprintf(out, "  %s r%d, r%d, r%d\n", slt, rd, rb, ra); break;
     case CMP_NE:
     case CMP_EQ:
       fprintf(out, "  sub r%d, r%d, r%d\n", rd, ra, rb);
@@ -316,20 +318,18 @@ static void emit_set(Gen* g, int rd, Cmp cmp, int ra, int rb)
   fprintf(out, "  addi r%d, r%d, 1\n", rd, rd);
 }
 
-static const char* branch_mn(Cmp cmp)
+// Il salto di un confronto, col segno di ty.
+static const char* branch_mn(Cmp cmp, IrType ty)
 {
+  int s = ty.kind == IK_S;
   switch (cmp)
   {
-    case CMP_EQ:  return "beq";
-    case CMP_NE:  return "bne";
-    case CMP_ULT: return "bltu";
-    case CMP_ULE: return "bleu";
-    case CMP_UGT: return "bgtu";
-    case CMP_UGE: return "bgeu";
-    case CMP_SLT: return "blt";
-    case CMP_SLE: return "ble";
-    case CMP_SGT: return "bgt";
-    default:      return "bge";
+    case CMP_EQ: return "beq";
+    case CMP_NE: return "bne";
+    case CMP_LT: return s ? "blt" : "bltu";
+    case CMP_LE: return s ? "ble" : "bleu";
+    case CMP_GT: return s ? "bgt" : "bgtu";
+    default:     return s ? "bge" : "bgeu";
   }
 }
 
@@ -373,6 +373,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       fprintf(out, "_L%d:\n", o->label);
       continue;
     }
+    if ((o->ty.kind == IK_U || o->ty.kind == IK_S) && o->ty.bits > 64)
+      return vc_fail(o->line, "backend: un valore %s non sta in un registro a 64 bit",
+                     vc_ir_type_name(o->ty));
     if (o->line != line)
     {
       int len;
@@ -397,7 +400,7 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
     // estensioni restano immediati)...
     int ra = 0, rb = 0;
     int imm = o->op == IR_ADD || o->op == IR_SUB || o->op == IR_MOV ||
-              o->op == IR_ZEXT32 || o->op == IR_SEXT32;
+              o->op == IR_WRAP;
     if (o->a.kind != VA_CONST || !imm)
       if (o->op != IR_JMP && o->op != IR_ADDR && (ra = use_reg(&g, o->a)) < 0) return -1;
     if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR ||
@@ -446,24 +449,23 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       case IR_MUL:                          // la macchina non ha muli
         fprintf(out, "  mul r%d, r%d, r%d\n", rd, ra, rb);
         break;
-      case IR_ZEXT32:
-      case IR_SEXT32:
+      case IR_WRAP:
         // i due shift della regola 16 (§3.118). Una costante, (sint32)5u, si
-        // converte qui: il registro la riceve gia' estesa.
+        // riduce qui: il registro la riceve gia' estesa.
         if (o->a.kind == VA_CONST)
         {
           uint64_t v = o->a.value & 0xFFFFFFFFu;
-          if (o->op == IR_SEXT32 && (v & 0x80000000u)) v |= 0xFFFFFFFF00000000u;
+          if (o->ty.kind == IK_S && (v & 0x80000000u)) v |= 0xFFFFFFFF00000000u;
           fprintf(out, "  li r%d, %lld\n", rd, (long long)v);
         }
         else
         {
           fprintf(out, "  slli r%d, r%d, 32\n", rd, ra);
-          fprintf(out, "  %s r%d, r%d, 32\n", o->op == IR_ZEXT32 ? "srli" : "srai", rd, rd);
+          fprintf(out, "  %s r%d, r%d, 32\n", o->ty.kind == IK_S ? "srai" : "srli", rd, rd);
         }
         break;
       case IR_SET:
-        emit_set(&g, rd, o->cmp, ra, rb);
+        emit_set(&g, rd, o->cmp, o->cty, ra, rb);
         break;
       case IR_MOV:
         if (o->a.kind == VA_CONST)
@@ -475,13 +477,13 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
         fprintf(out, "  j _L%d\n", o->label);
         break;
       case IR_BR:
-        fprintf(out, "  %s r%d, r%d, _L%d\n", branch_mn(o->cmp), ra, rb, o->label);
+        fprintf(out, "  %s r%d, r%d, _L%d\n", branch_mn(o->cmp, o->cty), ra, rb, o->label);
         break;
       case IR_ADDR:
         fprintf(out, "  li r%d, %s\n", rd, ir->gname[o->sym]);
         break;
       case IR_LOAD:
-        fprintf(out, "  %s r%d, %d(r%d)\n", o->sign ? "lw" : "lwu", rd, o->off, ra);
+        fprintf(out, "  %s r%d, %d(r%d)\n", o->ty.kind == IK_S ? "lw" : "lwu", rd, o->off, ra);
         break;
       case IR_STORE:
         fprintf(out, "  sw r%d, %d(r%d)\n", rb, o->off, ra);

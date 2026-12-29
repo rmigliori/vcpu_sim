@@ -26,7 +26,8 @@
 //  Il quinto (§3.130): le chiamate -- le dichiarazioni, void, (void)f(x), il
 //  frame sullo stack. Il sesto (§3.131): le strutture e i puntatori, NULL,
 //  -> . & *, il cast al primo campo, le globali. Il settimo (§3.133): gli
-//  array globali, a[i], il for, x++ e x--, < fra puntatori. Tutto il resto
+//  array globali, a[i], il for, x++ e x--, < fra puntatori. Il 7b, primo
+//  commit (§3.138): l'IR esatto, coi tipi sui valori e wrap. Tutto il resto
 //  e' un errore con file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
@@ -286,6 +287,32 @@ const char* vc_type_name(Type t);
 // conosce la CPU (la sezione 8): niente registri, niente istruzioni di
 // vcpu_sim. Un operando e' un temporaneo, una variabile o una costante.
 //
+// L'IR ESATTO (deciso il 29/12, §3.135-§3.136; il codice §3.138). Un valore
+// e' un numero intero con un tipo, non una sequenza di bit: un s32 puo'
+// valere -1. Un'istruzione aritmetica da' il risultato esatto -- add e sub
+// di due tipi a n bit stanno in n+1 bit, mul in 2n -- e la riduzione del C
+// e' un'istruzione a parte, wrap.u32 o wrap.s32. Il segno di un confronto,
+// di una load, di un wrap viene dal tipo; il backend sceglie le istruzioni
+// della macchina da li'.
+typedef enum
+{
+  IK_NONE,                  // nessun valore: void, una store, un salto
+  IK_U,                     // un intero senza segno a `bits` bit
+  IK_S,                     // un intero con segno a `bits` bit
+  IK_PTR,                   // un indirizzo, senza segno
+  IK_BOOL                   // 0 o 1
+} IrKind;
+
+typedef struct
+{
+  IrKind kind;
+  int    bits;              // IK_U, IK_S: da 1 a 64 (oggi 32, 33, 64)
+} IrType;
+
+// I tipi dell'IR scritti: u32, s33, ptr, bool. Il testo vive fino a qualche
+// chiamata dopo, come vc_type_name.
+const char* vc_ir_type_name(IrType t);
+//
 // I temporanei vivono dentro UNA istruzione di VC: non attraversano mai il
 // salto all'indietro di un while, ne' una chiamata (una chiamata per
 // istruzione, §3.130). Le variabili si', e il backend da' a ognuna una casa
@@ -304,38 +331,35 @@ typedef struct
   uint64_t value;           // VA_CONST
 } Val;
 
-// I confronti dell'IR dicono il segno: e' una regola del C, non della CPU.
+// I confronti dell'IR non dicono il segno: si confrontano due numeri dello
+// stesso tipo, e il segno e' del tipo (IrOp.cty).
 typedef enum
 {
-  CMP_EQ, CMP_NE,
-  CMP_ULT, CMP_ULE, CMP_UGT, CMP_UGE,
-  CMP_SLT, CMP_SLE, CMP_SGT, CMP_SGE
+  CMP_EQ, CMP_NE, CMP_LT, CMP_LE, CMP_GT, CMP_GE
 } Cmp;
 
 typedef enum
 {
-  IR_ADD,                   // d = a + b, su tutto il registro
-  IR_SUB,                   // d = a - b
-  IR_MUL,                   // d = a * b: solo per scalare un indice (§3.133)
-  IR_ZEXT32,                // d = a riportato a 32 bit, senza segno
-  IR_SEXT32,                // d = a riportato a 32 bit, col segno
-  IR_SET,                   // d = (a cmp b), 0 o 1
+  IR_ADD,                   // d = a + b esatto; con a ptr, d e' ptr
+  IR_SUB,                   // d = a - b esatto
+  IR_MUL,                   // d = a * b esatto: solo per scalare un indice (§3.133)
+  IR_WRAP,                  // d = wrap.T a: a modulo 2^32, nell'intervallo di T
+  IR_SET,                   // d = set a cmp b: 1 se vale, 0 se no
   IR_MOV,                   // d = a
   IR_LABEL,                 // Llabel:
   IR_JMP,                   // goto Llabel
-  IR_BR,                    // if (a cmp b) goto Llabel
-  IR_CALL,                  // d = callee(args...); d nessuno se void o scartato
+  IR_BR,                    // if a cmp b goto Llabel
+  IR_CALL,                  // d = call callee(args...); d nessuno se void o scartato
   IR_RET,                   // ret a
   IR_RET_VOID,              // ret
   IR_ADDR,                  // d = addr g: l'indirizzo della globale sym
-  IR_LOAD,                  // d = load32u [a + off], o load32s col segno
-  IR_STORE                  // store32 [a + off], b
+  IR_LOAD,                  // d = load.T [a + off]
+  IR_STORE                  // store.T [a + off], b
 } IrOpKind;
 
 // LA MEMORIA (§3.131). Un puntatore misura VC_PTR_SIZE byte (docs/proposta-
-// vc.md, sezione 3): e' un parametro dell'abbassamento, non della CPU. Una
-// load porta con se' come estende il valore -- u con zeri, s col segno --
-// cosi' il valore entra nel registro gia' nella forma del patto.
+// vc.md, sezione 3): e' un parametro dell'abbassamento, non della CPU. La
+// stessa misura e' nella riga "memoria:" in testa all'IR.
 #define VC_PTR_SIZE 4
 
 typedef struct
@@ -343,6 +367,9 @@ typedef struct
   IrOpKind op;
   Val      d;               // la destinazione: un temporaneo o una variabile
   Val      a, b;
+  IrType   ty;              // il tipo del risultato; IR_WRAP quello in cui si
+                            // riporta, IR_LOAD e IR_STORE quello letto o scritto
+  IrType   cty;             // IR_SET, IR_BR: il tipo dei due operandi
   Cmp      cmp;             // IR_SET, IR_BR
   int      label;           // IR_LABEL, IR_JMP, IR_BR
   int      callee;          // IR_CALL: l'indice in IrUnit.fname
@@ -350,19 +377,20 @@ typedef struct
   Val      args[VC_MAX_PARAM];
   int      sym;             // IR_ADDR: l'indice in IrUnit.gname
   int      off;             // IR_LOAD, IR_STORE: in byte
-  int      sign;            // IR_LOAD: 1 col segno
   int      line;            // la riga di VC da cui viene
 } IrOp;
 
 typedef struct
 {
-  char name[VC_NAME];
-  int  nparams;
-  Var  vars[VC_MAX_VARS];
-  int  nvars;
-  int  first;               // le sue operazioni: op[first .. first+nops-1]
-  int  nops;
-  int  ntemps;              // t1..tntemps
+  char   name[VC_NAME];
+  int    nparams;
+  Var    vars[VC_MAX_VARS];
+  IrType vty[VC_MAX_VARS];  // il tipo di ogni variabile, nell'IR
+  IrType ret;               // IK_NONE se void
+  int    nvars;
+  int    first;             // le sue operazioni: op[first .. first+nops-1]
+  int    nops;
+  int    ntemps;            // t1..tntemps
 } IrFunc;
 
 typedef struct

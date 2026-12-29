@@ -1,25 +1,36 @@
 // ---------------------------------------------------------------------------
 //  lower.c — la fase 3 di vc: dall'albero all'IR (27/12/2026, §3.126; i
 //  salti §3.127; sint32 §3.128; la memoria §3.131; gli array e il for
-//  §3.133).
+//  §3.133; l'IR esatto §3.138).
 //
-//  Qui vivono le regole del C, non quelle della macchina. Un conto a 32 bit
-//  si riporta a 32 bit dopo ogni operazione (la regola 16 di §3.118). L'IR
-//  lavora su registri piu' larghi di 32 bit -- la misura e' del backend --
-//  quindi ogni + e ogni - e' seguito da un zext32 (uint32) o da un sext32
-//  (sint32, che trabocca modulo 2^32 come gcc -fwrapv):
+//  Qui vivono le regole del C, non quelle della macchina. L'IR e' ESATTO
+//  (docs/proposta-vc.md, sezione 8): un'istruzione aritmetica da' il numero
+//  vero, e la riduzione modulo 2^32 che il C impone a uint32 e sint32 (la
+//  regola 16 di §3.118; sint32 come gcc -fwrapv) e' un'istruzione a parte:
 //
-//      a + 1u    ->    t1 = add a, 1           s - 1    ->    t1 = sub s, 1
-//                      t2 = zext32 t1                         t2 = sext32 t1
+//      a + 1u    ->    t1 = add a, 1   ; u33   s - 1    ->  t1 = sub s, 1   ; s33
+//                      t2 = wrap.u32 t1                     t2 = wrap.s32 t1
 //
-//  Un parametro arriva gia' riportato a 32 bit -- uint32 esteso con zeri,
-//  sint32 col segno: lo garantisce chi chiama, come qui lo garantisce il
-//  valore restituito. Un boolean vale 0 o 1.
+//  I NOMI DELL'IR:
 //
-//  -x e' 0 - x, poi sext32. Le conversioni (uint32) e (sint32) non hanno
-//  un'operazione propria: sono un zext32 o un sext32. (sint32) di un uint32
-//  oltre 0x7FFFFFFF da' il valore modulo 2^32, come gcc (deciso il 27/12,
-//  §3.128: il C lo lascia all'implementazione, 6.3.1.3).
+//      u32, s32    un intero senza segno / con segno a 32 bit; uN e sN a N bit
+//      ptr, bool   un indirizzo (senza segno); 0 o 1
+//      add, sub    il risultato esatto: due tipi a n bit danno n+1 bit. La
+//                  differenza di due u32 puo' essere negativa (3 - 5 = -2),
+//                  quindi e' s33: va da -2^32 a 2^32-1
+//      mul         il risultato esatto: 2n bit (u32 * u32 e' u64)
+//      wrap.u32    a modulo 2^32, in [0, 2^32): 3u - 5u da' 4294967294
+//      wrap.s32    a modulo 2^32, in [-2^31, 2^31)
+//      load.T      i byte di T letti come T; store.T li scrive
+//      set, if     i confronti, senza segno nel nome: il segno e' del tipo
+//
+//  Un parametro arriva gia' nel suo tipo -- lo garantisce chi chiama, come
+//  qui lo garantisce il valore restituito. Un boolean vale 0 o 1.
+//
+//  -x e' 0 - x, poi wrap.s32. Le conversioni (uint32) e (sint32) non hanno
+//  un'istruzione propria: sono un wrap. (sint32) di un uint32 oltre
+//  0x7FFFFFFF da' il valore modulo 2^32, come gcc (deciso il 27/12, §3.128:
+//  il C lo lascia all'implementazione, 6.3.1.3).
 //
 //  UNA CHIAMATA (§3.130) e' un'operazione sola, t = call f(a, b): gli
 //  argomenti sono valori dell'IR, e in quali registri vanno lo decide il
@@ -42,24 +53,22 @@
 //  LA MEMORIA (§3.131). Una globale, un campo, *p sono un indirizzo -- una
 //  base e un offset costante -- e una load o una store:
 //
-//      sem->resources = sem->resources - 1   ->  t1 = load32s [sem + 8]
+//      sem->resources = sem->resources - 1   ->  t1 = load.s32 [sem + 8]
 //                                                t2 = sub t1, 1
-//                                                t3 = sext32 t2
-//                                                store32 [sem + 8], t3
+//                                                t3 = wrap.s32 t2
+//                                                store.s32 [sem + 8], t3
 //
-//  La load dice come estende: u con zeri (uint32, i puntatori), s col segno
-//  (sint32), cosi' il valore e' gia' nella forma del patto. Gli offset li ha
-//  calcolati il parser, coi puntatori a VC_PTR_SIZE byte. Un puntatore nel
-//  registro e' un numero senza segno; il cast fra una struttura e il suo
+//  Gli offset li ha calcolati il parser, coi puntatori a VC_PTR_SIZE byte.
+//  Un puntatore e' un numero senza segno; il cast fra una struttura e il suo
 //  primo campo non cambia l'indirizzo (offset 0), quindi non e' niente.
 //
 //  GLI ARRAY (§3.133). a[i] e' l'indirizzo di a piu' i per la misura di un
 //  elemento: con i costante, un offset in piu' (pcb[3].queue.count ->
-//  [t + 56]); con i variabile, una mul e una add. Un indice sint32 e' gia'
-//  esteso col segno, e il prodotto a 64 bit da' l'offset giusto anche
-//  negativo. Un array usato come valore (types.c: decay) e' il suo
-//  indirizzo. x++ e' x = x + 1, col suo zext32 o sext32; il for e' un while
-//  col passo in fondo al corpo.
+//  [t + 56]); con i variabile, una mul e una add. Il prodotto e' esatto
+//  (u64, o s64 per un indice sint32: anche negativo), e un ptr piu' un
+//  intero e' un ptr. Un array usato come valore (types.c: decay) e' il suo
+//  indirizzo. x++ e' x = x + 1, col suo wrap; il for e' un while col passo
+//  in fondo al corpo.
 //
 //  L'ORDINE IN UN ASSEGNAMENTO: prima il valore di destra, poi l'indirizzo
 //  di sinistra. Il C non lo fissa (6.5.16); vc fa cosi' perche' con una
@@ -70,6 +79,7 @@
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
+#include <stdarg.h>
 #include <string.h>
 
 typedef struct
@@ -90,6 +100,31 @@ static Val konst(uint64_t value)
 {
   Val v = { VA_CONST, 0, value };
   return v;
+}
+
+static IrType ity(IrKind kind, int bits)
+{
+  IrType t = { kind, bits };
+  return t;
+}
+
+// Il tipo dell'IR di un tipo di VC: le strutture e void non sono valori.
+static IrType ir_type_of(Type t)
+{
+  if (t == TY_UINT32) return ity(IK_U, 32);
+  if (t == TY_SINT32) return ity(IK_S, 32);
+  if (t == TY_BOOL)   return ity(IK_BOOL, 0);
+  if (t == TY_NULL || vc_is_ptr(t)) return ity(IK_PTR, 0);
+  return ity(IK_NONE, 0);
+}
+
+// Il tipo esatto di a + b o a - b, con gli operandi di tipo t (VC non
+// mescola: i due sono dello stesso tipo). Un bit in piu'; la differenza ha
+// sempre il segno, perche' anche fra due u32 puo' essere negativa.
+static IrType exact_addsub(IrOpKind op, IrType t)
+{
+  if (op == IR_SUB || t.kind == IK_S) return ity(IK_S, t.bits + 1);
+  return ity(IK_U, t.bits + 1);
 }
 
 static IrOp* emit(Lower* c, IrOpKind op, int line)
@@ -131,12 +166,14 @@ static int emit_jmp(Lower* c, int label, int line)
   return 0;
 }
 
-static int emit_mov(Lower* c, Val d, Val a, int line)
+// d = a; ty e' il tipo di d.
+static int emit_mov(Lower* c, Val d, Val a, IrType ty, int line)
 {
   IrOp* o = emit(c, IR_MOV, line);
   if (!o) return -1;
-  o->d = d;
-  o->a = a;
+  o->d  = d;
+  o->a  = a;
+  o->ty = ty;
   return 0;
 }
 
@@ -145,19 +182,18 @@ static int is_compare(ExprKind k)
   return k == EX_EQ || k == EX_NE || k == EX_LT || k == EX_LE || k == EX_GT || k == EX_GE;
 }
 
-// Il confronto di e: col segno se gli operandi sono sint32 (types.c li vuole
-// dello stesso tipo).
+// Il confronto di e, senza segno nel nome: il segno e' del tipo degli
+// operandi (types.c li vuole dello stesso tipo), che va in IrOp.cty.
 static Cmp cmp_of(const Expr* e)
 {
-  int s = e->l->type == TY_SINT32;
   switch (e->kind)
   {
     case EX_EQ: return CMP_EQ;
     case EX_NE: return CMP_NE;
-    case EX_LT: return s ? CMP_SLT : CMP_ULT;
-    case EX_LE: return s ? CMP_SLE : CMP_ULE;
-    case EX_GT: return s ? CMP_SGT : CMP_UGT;
-    default:    return s ? CMP_SGE : CMP_UGE;
+    case EX_LT: return CMP_LT;
+    case EX_LE: return CMP_LE;
+    case EX_GT: return CMP_GT;
+    default:    return CMP_GE;
   }
 }
 
@@ -165,16 +201,12 @@ static Cmp negate(Cmp c)
 {
   switch (c)
   {
-    case CMP_EQ:  return CMP_NE;
-    case CMP_NE:  return CMP_EQ;
-    case CMP_ULT: return CMP_UGE;
-    case CMP_UGE: return CMP_ULT;
-    case CMP_UGT: return CMP_ULE;
-    case CMP_ULE: return CMP_UGT;
-    case CMP_SLT: return CMP_SGE;
-    case CMP_SGE: return CMP_SLT;
-    case CMP_SGT: return CMP_SLE;
-    default:      return CMP_SGT;
+    case CMP_EQ: return CMP_NE;
+    case CMP_NE: return CMP_EQ;
+    case CMP_LT: return CMP_GE;
+    case CMP_GE: return CMP_LT;
+    case CMP_GT: return CMP_LE;
+    default:     return CMP_GT;
   }
 }
 
@@ -191,6 +223,7 @@ static int lower_addr(Lower* c, const Expr* e, Val* base, int* off)
       IrOp* o = emit(c, IR_ADDR, e->line);
       if (!o) return -1;
       o->d   = temp(++c->f->ntemps);
+      o->ty  = ity(IK_PTR, 0);
       o->sym = e->var;
       *base = o->d;
       *off  = 0;
@@ -224,17 +257,21 @@ static int lower_addr(Lower* c, const Expr* e, Val* base, int* off)
       // niente
       Val i = g_none;
       if (lower_value(c, e->r, &i)) return -1;
+      // il prodotto esatto: 2n bit, col segno dell'indice
+      IrType it = ir_type_of(e->r->type);
       IrOp* m = emit(c, IR_MUL, e->line);
       if (!m) return -1;
-      m->d = temp(++c->f->ntemps);
-      m->a = i;
-      m->b = konst((uint64_t)size);
+      m->d  = temp(++c->f->ntemps);
+      m->ty = ity(it.kind, 2 * it.bits);
+      m->a  = i;
+      m->b  = konst((uint64_t)size);
       if (lower_addr(c, e->l, base, off)) return -1;
       IrOp* a = emit(c, IR_ADD, e->line);
       if (!a) return -1;
-      a->d = temp(++c->f->ntemps);
-      a->a = *base;
-      a->b = m->d;
+      a->d  = temp(++c->f->ntemps);
+      a->ty = ity(IK_PTR, 0);
+      a->a  = *base;
+      a->b  = m->d;
       *base = a->d;
       return 0;
     }
@@ -252,6 +289,7 @@ static int lower_call(Lower* c, const Expr* e, IrOp** out)
     if (lower_value(c, e->args[i], &args[i])) return -1;
   IrOp* o = emit(c, IR_CALL, e->line);
   if (!o) return -1;
+  o->ty     = ir_type_of(e->type);
   o->callee = e->callee;
   o->nargs  = e->nargs;
   for (int i = 0; i < e->nargs; ++i) o->args[i] = args[i];
@@ -259,14 +297,15 @@ static int lower_call(Lower* c, const Expr* e, IrOp** out)
   return 0;
 }
 
-// Riporta a 32 bit un valore di tipo `type`: zext32 per uint32, sext32 per
-// sint32.
-static int extend(Lower* c, Type type, Val a, int line, Val* out)
+// La riduzione del C: un valore esatto riportato nel tipo `type`, wrap.u32
+// per uint32, wrap.s32 per sint32.
+static int wrap(Lower* c, Type type, Val a, int line, Val* out)
 {
-  IrOp* z = emit(c, type == TY_SINT32 ? IR_SEXT32 : IR_ZEXT32, line);
+  IrOp* z = emit(c, IR_WRAP, line);
   if (!z) return -1;
-  z->d = temp(++c->f->ntemps);
-  z->a = a;
+  z->d  = temp(++c->f->ntemps);
+  z->ty = type == TY_SINT32 ? ity(IK_S, 32) : ity(IK_U, 32);
+  z->a  = a;
   *out = z->d;
   return 0;
 }
@@ -299,10 +338,10 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       }
       IrOp* o = emit(c, IR_LOAD, e->line);
       if (!o) return -1;
-      o->d    = temp(++c->f->ntemps);
-      o->a    = base;
-      o->off  = off;
-      o->sign = e->type == TY_SINT32;
+      o->d   = temp(++c->f->ntemps);
+      o->ty  = ir_type_of(e->type);
+      o->a   = base;
+      o->off = off;
       *out = o->d;
       return 0;
     }
@@ -318,9 +357,10 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       }
       IrOp* o = emit(c, IR_ADD, e->line);
       if (!o) return -1;
-      o->d = temp(++c->f->ntemps);
-      o->a = base;
-      o->b = konst((uint64_t)off);
+      o->d  = temp(++c->f->ntemps);
+      o->ty = ity(IK_PTR, 0);
+      o->a  = base;
+      o->b  = konst((uint64_t)off);
       *out = o->d;
       return 0;
     }
@@ -337,10 +377,11 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
         return -1;
       IrOp* o = emit(c, e->kind == EX_ADD ? IR_ADD : IR_SUB, e->line);
       if (!o) return -1;
-      o->d = temp(++c->f->ntemps);
-      o->a = a;
-      o->b = b;
-      return extend(c, e->type, o->d, e->line, out);
+      o->d  = temp(++c->f->ntemps);
+      o->ty = exact_addsub(o->op, ir_type_of(e->type));
+      o->a  = a;
+      o->b  = b;
+      return wrap(c, e->type, o->d, e->line, out);
     }
     case EX_CALL:
     {
@@ -359,7 +400,7 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
         *out = a;                           // fra puntatori: lo stesso indirizzo
         return 0;
       }
-      return extend(c, e->type, a, e->line, out);
+      return wrap(c, e->type, a, e->line, out);
     }
     case EX_NOT:
     {
@@ -368,6 +409,8 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       IrOp* o = emit(c, IR_SET, e->line);
       if (!o) return -1;
       o->d   = temp(++c->f->ntemps);
+      o->ty  = ity(IK_BOOL, 0);
+      o->cty = ity(IK_BOOL, 0);
       o->cmp = CMP_EQ;
       o->a   = a;
       o->b   = konst(0);
@@ -380,9 +423,10 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
       // t = 1 se vale, 0 se no: un solo temporaneo scritto in due rami
       int lf = new_label(c), lend = new_label(c);
       Val t = temp(++c->f->ntemps);
+      IrType b = ity(IK_BOOL, 0);
       if (lower_branch(c, e, 0, lf)) return -1;
-      if (emit_mov(c, t, konst(1), e->line) || emit_jmp(c, lend, e->line)) return -1;
-      if (emit_label(c, lf, e->line) || emit_mov(c, t, konst(0), e->line)) return -1;
+      if (emit_mov(c, t, konst(1), b, e->line) || emit_jmp(c, lend, e->line)) return -1;
+      if (emit_label(c, lf, e->line) || emit_mov(c, t, konst(0), b, e->line)) return -1;
       if (emit_label(c, lend, e->line)) return -1;
       *out = t;
       return 0;
@@ -397,6 +441,8 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
   IrOp* o = emit(c, IR_SET, e->line);
   if (!o) return -1;
   o->d   = temp(++c->f->ntemps);
+  o->ty  = ity(IK_BOOL, 0);
+  o->cty = ir_type_of(e->l->type);
   o->cmp = cmp_of(e);
   o->a   = a;
   o->b   = b;
@@ -437,6 +483,7 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
       if (lower_value(c, e, &t)) return -1;
       IrOp* o = emit(c, IR_BR, e->line);
       if (!o) return -1;
+      o->cty   = ity(IK_BOOL, 0);
       o->cmp   = when ? CMP_NE : CMP_EQ;
       o->a     = t;
       o->b     = konst(0);
@@ -447,6 +494,7 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
     {
       IrOp* o = emit(c, IR_BR, e->line);
       if (!o) return -1;
+      o->cty   = ity(IK_BOOL, 0);
       o->cmp   = when ? CMP_NE : CMP_EQ;
       o->a.kind = VA_VAR;
       o->a.n   = e->var;
@@ -463,6 +511,7 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
   if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b)) return -1;
   IrOp* o = emit(c, IR_BR, e->line);
   if (!o) return -1;
+  o->cty   = ir_type_of(e->l->type);
   o->cmp   = when ? cmp_of(e) : negate(cmp_of(e));
   o->a     = a;
   o->b     = b;
@@ -477,13 +526,14 @@ static int store_to(Lower* c, const Expr* lhs, Val v, int line)
   if (lhs->kind == EX_VAR)
   {
     Val d = { VA_VAR, lhs->var, 0 };
-    return emit_mov(c, d, v, line);
+    return emit_mov(c, d, v, c->f->vty[lhs->var], line);
   }
   Val base = g_none;
   int off = 0;
   if (lower_addr(c, lhs, &base, &off)) return -1;
   IrOp* o = emit(c, IR_STORE, line);
   if (!o) return -1;
+  o->ty  = ir_type_of(lhs->type);
   o->a   = base;
   o->b   = v;
   o->off = off;
@@ -499,7 +549,8 @@ static int lower_stmts(Lower* c, const Stmt* s)
       case ST_DECL:
       {
         Val v = g_none, d = { VA_VAR, s->var, 0 };
-        if (lower_value(c, s->e, &v) || emit_mov(c, d, v, s->line)) return -1;
+        if (lower_value(c, s->e, &v) || emit_mov(c, d, v, c->f->vty[s->var], s->line))
+          return -1;
         break;
       }
       case ST_ASSIGN:
@@ -514,10 +565,11 @@ static int lower_stmts(Lower* c, const Stmt* s)
         if (lower_value(c, s->lhs, &v)) return -1;
         IrOp* o = emit(c, s->delta > 0 ? IR_ADD : IR_SUB, s->line);
         if (!o) return -1;
-        o->d = temp(++c->f->ntemps);
-        o->a = v;
-        o->b = konst(1);
-        if (extend(c, s->lhs->type, o->d, s->line, &r) || store_to(c, s->lhs, r, s->line))
+        o->d  = temp(++c->f->ntemps);
+        o->ty = exact_addsub(o->op, ir_type_of(s->lhs->type));
+        o->a  = v;
+        o->b  = konst(1);
+        if (wrap(c, s->lhs->type, o->d, s->line, &r) || store_to(c, s->lhs, r, s->line))
           return -1;
         break;
       }
@@ -607,6 +659,8 @@ int vc_lower(const Unit* u, IrUnit* ir)
     f->nparams = src->nparams;
     f->nvars   = src->nvars;
     memcpy(f->vars, src->vars, sizeof f->vars);
+    for (int v = 0; v < src->nvars; ++v) f->vty[v] = ir_type_of(src->vars[v].type);
+    f->ret   = ir_type_of(src->ret);
     f->first = ir->nops;
 
     Lower c = { ir, f };
@@ -622,58 +676,119 @@ int vc_lower(const Unit* u, IrUnit* ir)
 }
 
 // --- la stampa: vc --emit-ir ------------------------------------------------
+//
+// La forma della sezione 8: in testa la riga "memoria:", poi ogni funzione
+// coi tipi dei parametri, quello restituito e quelli delle locali (var). Un
+// temporaneo ha il suo tipo in commento, alla destra dell'istruzione che lo
+// scrive: e' li' che si vede l'aritmetica esatta (sub ... ; s33).
+
+const char* vc_ir_type_name(IrType t)
+{
+  static char buf[4][8];
+  static int  next;
+  char* s = buf[next];
+  next = (next + 1) % 4;
+  switch (t.kind)
+  {
+    case IK_U:    snprintf(s, sizeof buf[0], "u%d", t.bits); break;
+    case IK_S:    snprintf(s, sizeof buf[0], "s%d", t.bits); break;
+    case IK_PTR:  return "ptr";
+    case IK_BOOL: return "bool";
+    default:      return "?";
+  }
+  return s;
+}
 
 static const char* cmp_text(Cmp c)
 {
   switch (c)
   {
-    case CMP_EQ:  return "==";
-    case CMP_NE:  return "!=";
-    case CMP_ULT: return "<u";
-    case CMP_ULE: return "<=u";
-    case CMP_UGT: return ">u";
-    case CMP_UGE: return ">=u";
-    case CMP_SLT: return "<s";
-    case CMP_SLE: return "<=s";
-    case CMP_SGT: return ">s";
-    default:      return ">=s";
+    case CMP_EQ: return "==";
+    case CMP_NE: return "!=";
+    case CMP_LT: return "<";
+    case CMP_LE: return "<=";
+    case CMP_GT: return ">";
+    default:     return ">=";
   }
+}
+
+// Una riga dell'IR si compone in un buffer, perche' il commento col tipo va
+// in colonna dopo di lei.
+typedef struct
+{
+  char s[256];
+  int  n;
+} Line;
+
+static void put(Line* l, const char* fmt, ...)
+{
+  va_list ap;
+  va_start(ap, fmt);
+  int k = vsnprintf(l->s + l->n, sizeof l->s - (size_t)l->n, fmt, ap);
+  va_end(ap);
+  if (k > 0) l->n += k;
+  if (l->n >= (int)sizeof l->s) l->n = (int)sizeof l->s - 1;
 }
 
 // Una variabile col suo nome; se un'altra prima di lei ha lo stesso nome (due
 // blocchi fratelli), col numero: i, i.2.
-static void print_val(const IrFunc* f, Val v, FILE* out)
+static void put_var(Line* l, const IrFunc* f, int n)
+{
+  int same = 0;
+  for (int i = 0; i < n; ++i)
+    if (strcmp(f->vars[i].name, f->vars[n].name) == 0) ++same;
+  put(l, "%s", f->vars[n].name);
+  if (same) put(l, ".%d", same + 1);
+}
+
+static void put_val(Line* l, const IrFunc* f, Val v)
 {
   switch (v.kind)
   {
-    case VA_TEMP:
-      fprintf(out, "t%d", v.n);
-      break;
-    case VA_VAR:
-    {
-      int same = 0;
-      for (int i = 0; i < v.n; ++i)
-        if (strcmp(f->vars[i].name, f->vars[v.n].name) == 0) ++same;
-      fprintf(out, "%s", f->vars[v.n].name);
-      if (same) fprintf(out, ".%d", same + 1);
-      break;
-    }
-    case VA_CONST:
-      fprintf(out, "%llu", (unsigned long long)v.value);
-      break;
+    case VA_TEMP:  put(l, "t%d", v.n); break;
+    case VA_VAR:   put_var(l, f, v.n); break;
+    case VA_CONST: put(l, "%llu", (unsigned long long)v.value); break;
   }
+}
+
+static void put_mem(Line* l, const IrFunc* f, const IrOp* o)
+{
+  put(l, "[");
+  put_val(l, f, o->a);
+  if (o->off) put(l, " + %d", o->off);
+  put(l, "]");
 }
 
 void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; l'IR di %s, generato da vc\n", origin);
+  fprintf(out, "memoria: puntatore %d, u32 4, s32 4, allineamento 4\n", VC_PTR_SIZE);
   for (int i = 0; i < ir->nfunc; ++i)
   {
     const IrFunc* f = &ir->func[i];
-    fprintf(out, "\nfunc %s(", f->name);
+    Line l = { "", 0 };
+    put(&l, "func %s(", f->name);
     for (int k = 0; k < f->nparams; ++k)
-      fprintf(out, "%s%s", k ? ", " : "", f->vars[k].name);
-    fprintf(out, ")\n");
+    {
+      if (k) put(&l, ", ");
+      put_var(&l, f, k);
+      put(&l, ": %s", vc_ir_type_name(f->vty[k]));
+    }
+    put(&l, ")");
+    if (f->ret.kind != IK_NONE) put(&l, ": %s", vc_ir_type_name(f->ret));
+    fprintf(out, "\n%s\n", l.s);
+    if (f->nvars > f->nparams)
+    {
+      l.n = 0;
+      put(&l, "  var ");
+      for (int k = f->nparams; k < f->nvars; ++k)
+      {
+        if (k > f->nparams) put(&l, ", ");
+        put_var(&l, f, k);
+        put(&l, ": %s", vc_ir_type_name(f->vty[k]));
+      }
+      fprintf(out, "%s\n", l.s);
+    }
     for (int k = 0; k < f->nops; ++k)
     {
       const IrOp* o = &ir->op[f->first + k];
@@ -682,81 +797,82 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
         fprintf(out, "L%d:\n", o->label);
         continue;
       }
-      fprintf(out, "  ");
+      l.n = 0;
+      put(&l, "  ");
       if (o->d.kind != VA_CONST)                    // ha una destinazione
       {
-        print_val(f, o->d, out);
-        fprintf(out, " = ");
+        put_val(&l, f, o->d);
+        put(&l, " = ");
       }
       switch (o->op)
       {
         case IR_ADD:
         case IR_SUB:
         case IR_MUL:
-          fprintf(out, "%s ", o->op == IR_ADD ? "add" : o->op == IR_SUB ? "sub" : "mul");
-          print_val(f, o->a, out);
-          fprintf(out, ", ");
-          print_val(f, o->b, out);
+          put(&l, "%s ", o->op == IR_ADD ? "add" : o->op == IR_SUB ? "sub" : "mul");
+          put_val(&l, f, o->a);
+          put(&l, ", ");
+          put_val(&l, f, o->b);
           break;
-        case IR_ZEXT32:
-        case IR_SEXT32:
-          fprintf(out, "%s ", o->op == IR_ZEXT32 ? "zext32" : "sext32");
-          print_val(f, o->a, out);
+        case IR_WRAP:
+          put(&l, "wrap.%s ", vc_ir_type_name(o->ty));
+          put_val(&l, f, o->a);
           break;
         case IR_SET:
-          print_val(f, o->a, out);
-          fprintf(out, " %s ", cmp_text(o->cmp));
-          print_val(f, o->b, out);
+          put(&l, "set ");
+          put_val(&l, f, o->a);
+          put(&l, " %s ", cmp_text(o->cmp));
+          put_val(&l, f, o->b);
           break;
         case IR_MOV:
-          print_val(f, o->a, out);
+          put_val(&l, f, o->a);
           break;
         case IR_JMP:
-          fprintf(out, "goto L%d", o->label);
+          put(&l, "goto L%d", o->label);
           break;
         case IR_BR:
-          fprintf(out, "if ");
-          print_val(f, o->a, out);
-          fprintf(out, " %s ", cmp_text(o->cmp));
-          print_val(f, o->b, out);
-          fprintf(out, " goto L%d", o->label);
+          put(&l, "if ");
+          put_val(&l, f, o->a);
+          put(&l, " %s ", cmp_text(o->cmp));
+          put_val(&l, f, o->b);
+          put(&l, " goto L%d", o->label);
           break;
         case IR_CALL:
-          fprintf(out, "call %s(", ir->fname[o->callee]);
-          for (int i = 0; i < o->nargs; ++i)
+          put(&l, "call %s(", ir->fname[o->callee]);
+          for (int a = 0; a < o->nargs; ++a)
           {
-            if (i) fprintf(out, ", ");
-            print_val(f, o->args[i], out);
+            if (a) put(&l, ", ");
+            put_val(&l, f, o->args[a]);
           }
-          fprintf(out, ")");
+          put(&l, ")");
           break;
         case IR_RET:
-          fprintf(out, "ret ");
-          print_val(f, o->a, out);
+          put(&l, "ret ");
+          put_val(&l, f, o->a);
           break;
         case IR_RET_VOID:
-          fprintf(out, "ret");
+          put(&l, "ret");
           break;
         case IR_ADDR:
-          fprintf(out, "addr %s", ir->gname[o->sym]);
+          put(&l, "addr %s", ir->gname[o->sym]);
           break;
         case IR_LOAD:
-          fprintf(out, "load32%s [", o->sign ? "s" : "u");
-          print_val(f, o->a, out);
-          if (o->off) fprintf(out, " + %d", o->off);
-          fprintf(out, "]");
+          put(&l, "load.%s ", vc_ir_type_name(o->ty));
+          put_mem(&l, f, o);
           break;
         case IR_STORE:
-          fprintf(out, "store32 [");
-          print_val(f, o->a, out);
-          if (o->off) fprintf(out, " + %d", o->off);
-          fprintf(out, "], ");
-          print_val(f, o->b, out);
+          put(&l, "store.%s ", vc_ir_type_name(o->ty));
+          put_mem(&l, f, o);
+          put(&l, ", ");
+          put_val(&l, f, o->b);
           break;
         case IR_LABEL:
           break;
       }
-      fprintf(out, "\n");
+      if (o->d.kind == VA_TEMP)
+        fprintf(out, "%-24s ; %s\n", l.s, vc_ir_type_name(o->ty));
+      else
+        fprintf(out, "%s\n", l.s);
     }
     fprintf(out, "endfunc\n");
   }
