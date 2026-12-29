@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, sera: sezioni 8 e 9 approvate)
+>
+> **§3.136, sola discussione:** approvate la sezione 8 (l'IR esatto di
+> §3.135, e in più: istruzioni e annotazioni, il `forall` senza tipo
+> vettore, le riduzioni sui float come istruzioni, il compilatore a più
+> passi col riassunto mod/ref per modulo, l'analisi delle dipendenze come
+> scopo dell'ottimizzatore) e la sezione 9 (il 7b in tre commit, il terzo
+> col lettore dell'IR e il `forall`). Resta da approvare la **4.9**, con
+> le aperte: il tipo nel blocco, le quattro regole del 4.8, MISRA 2.7.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, l'IR esatto)
 >
 > **§3.135, sola discussione:** scritti in `docs/proposta-vc.md`, **da
@@ -4470,6 +4480,102 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.136 APPROVATE LA SEZIONE 8 E LA 9: istruzioni e annotazioni, il `forall`, il compilatore a più passi (29/12/2026, sera)
+
+**Sola discussione, nessun codice.** Alla ripresa l'utente ha fatto due
+domande sull'IR prima di approvare; ne è uscito molto, scritto in
+`docs/proposta-vc.md` sezioni 8 e 9. **Approvate entrambe** dall'utente;
+la 4.9 resta da approvare. A metà l'utente ha scritto «non toccare il
+codice perché il messaggio non era completo»: il codice non era stato
+toccato, il documento è rimasto modificato su disco come voleva.
+
+**«Ha senso un tipo vettore nell'IR?»** Claude: no. Un `<64 x f32>` alla
+LLVM mette `VLMAX` nell'IR, e il programma non lo vede (`setvl` satura,
+`docs/manual.md` su `master`); LLVM l'ha pagato coi vettori «scalabili»
+per SVE e RVV. Il vettore è una regione **`forall`** col corpo per un
+elemento e i tipi scalari: il backend scalare ne fa un ciclo (il ripiego
+della sezione 7 gratis), il vettoriale fa lo strip-mining. Predecessori:
+`scf.parallel` di MLIR, `omp simd`, ISPC/CUDA, il `FORALL` di Fortran 95.
+
+**«Cosa intendi con fatto e operazione? Non sei chiaro.»** Aveva ragione:
+due parole mai definite. Spiegate sul ciclo di `sched_init`, e rinominate:
+**istruzione** (cosa calcolare: tolta, il programma fa un'altra cosa) e
+**annotazione** (una cosa vera del calcolo, per andare più veloce: tolte
+tutte, il programma fa lo stesso). La prova è «toglila e guarda i numeri».
+Esempi: la saturazione è un'istruzione, il MAC sugli interi
+un'annotazione, la FMA sui float un'istruzione (stessa istruzione della
+macchina, specie opposta: decide la semantica). **Un buco trovato da
+Claude** nel suo stesso criterio e nel testo del 28/12: «questa riduzione
+si può riordinare» stava fra i permessi, ma sui float riordinare cambia i
+numeri. La riduzione sui float è un'istruzione, due: ordinata e libera
+(`vredsum` è un albero di ⌈log₂VL⌉, e con lo strip-mining dipende da
+`VLMAX`); quale delle due è `sum(x[:])` lo dirà il linguaggio vettoriale.
+
+**Il `forall` «lo metterei ora».** Claude aveva obiettato che nessuno lo
+produce né lo usa, e che **i cicli del kernel sono scansioni o
+riduzioni: detto senza rileggere il kernel, ed era sbagliato.** L'utente:
+«il kernel usa il forall, è una cosa che ho progettato io», e il suo
+principio, «non progetterei mai una cosa monca: io tendo ad avere tutto e
+poi, se necessario, sfoltisco». Riletto: `sched_init` è un `forall` (ogni
+giro passa a `queue_init` il suo PCB); `pool_fill` no, ogni giro accoda
+alla stessa testa e l'ordine decide la lista: è un `for`, l'utente
+d'accordo. Chi lo scrive: il compilatore, la regola di §3.134 resta.
+
+**«Alcune ottimizzazioni introducono bachi.»** Vero: Csmith (2011),
+CompCert (Leroy), la validazione della traduzione (Pnueli, 1998). Le
+difese scritte: annotare solo ciò che una regola semplice dimostra;
+l'interprete esegue il `forall` in avanti e all'indietro; l'oracolo con e
+senza annotazioni; e su `vcpu_sim` scalare il `forall` non lo usa nessuno.
+
+**Il compilatore a più passi** (l'utente: «sono d'accordissimo»): passi
+da IR a IR, verificatore dopo ognuno, l'interprete fra un passo e l'altro
+(Alive2, 2021). **L'utente: l'ottimizzatore analizzi anche le procedure
+chiamate.** È l'analisi interprocedurale, il riassunto *mod/ref* (Banning
+1979; `ipa-modref` di `gcc`, `FunctionAttrs` di LLVM). **Deciso
+dall'utente:** un **riassunto per modulo** (`vc` compila un file alla
+volta: lo scrive accanto al `.vo` e lo legge nei chiamanti, come
+ThinLTO); **le routine in assembly scrivono tutto**, «anche perché non
+potresti assolutamente controllarlo». Il riassunto dice dove (i 12 byte di
+una `HEAD` dentro i 16 di un `PCB`), e l'interprete confronta ogni
+`store` col riassunto.
+
+**Lo scopo, dell'utente:** «un ottimizzatore in grado di analizzare se i
+dati elaborati da una funzione sono dipendenti fra loro, per capire se,
+nel caso di CPU vettoriali, è possibile ottimizzare gli accessi». È
+**l'analisi delle dipendenze** (Kuck, Allen e Kennedy, Banerjee, l'Omega
+test, il modello poliedrico); l'utente non sapeva che fosse formalizzata.
+Scritti: i quattro esiti (nessuna dipendenza, a distanza d con `VL ≤ d`,
+riduzione, non si sa), il modo di accedere (`vload`, con lo stride,
+`vloadx`), i puntatori fra parametri (il chiamante visibile o il
+*versioning*), e che serve anche allo scalare per non rileggere. Il passo
+11 allargato di conseguenza.
+
+**Il `forall` col 7b: le controindicazioni**, chieste dall'utente. Una
+vera: nessun programma VC lo produce prima del passo 11, e un mutante
+resterebbe verde; si risolve con un **lettore dell'IR** (i test scritti
+in IR: `sched_init` deve dare gli stessi numeri nei due ordini,
+`pool_fill` scritto come `forall` deve fermare l'interprete). Due da
+decidere bene: la regione cambia la struttura dell'IR (niente salti fuori
+né `return` nel corpo, annidata sì, solo interi), e il passo 11 potrebbe
+chiedere altro (il principio dell'utente: rifare costa di più che
+sfoltire). **Il 7b in tre commit**: l'IR esatto col `.vasm` identico;
+verificatore, interprete, terza colonna; il lettore dell'IR e il
+`forall`.
+
+**L'approvazione.** Prima di approvare la 8 Claude ha elencato ciò che
+l'utente non aveva guardato una per una: le tre scelte di §3.135 (i
+confronti senza segno nel nome, i tipi in testa alla funzione,
+l'interprete che si ferma fuori da un oggetto), i nomi nuovi, la `copy`
+che non ammette sovrapposizioni parziali, la correzione al 28/12.
+«Vanno bene, approviamo 8 e 9.» Corretto un errore di Claude del 29/12
+mattina: nella nota riletta sull'esempio `sem->resources + 1` c'era `sub`
+invece di `add`.
+
+**Prossimo:** la 4.9 (8a, 8b) e le aperte: il tipo nel blocco, le quattro
+regole del 4.8, MISRA 2.7. Poi il codice del 7b.
 
 ---
 

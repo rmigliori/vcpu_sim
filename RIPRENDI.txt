@@ -1,51 +1,39 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026):
+LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026, sera):
 
-  Sul ramo scalare (git switch scalare). Ho letto (o leggo adesso)
-  docs/proposta-vc.md: la sezione 8 "Proposto il 29/12, da approvare: un
-  IR esatto, unico, con la sua semantica", la 4.9 (l'ottavo passo, 8a e
-  8b) e la sezione 9 (il passo 7b). Ti dico cosa approvo e cosa no, e
-  chiudiamo le aperte della 4.9.
+  Sul ramo scalare (git switch scalare). Le sezioni 8 e 9 di
+  docs/proposta-vc.md sono approvate (§3.136). Rileggo la 4.9 (8a e 8b)
+  e ti dico cosa approvo; poi chiudiamo le aperte: il tipo nel blocco,
+  le quattro regole del 4.8, MISRA 2.7.
 
-  Per Claude: leggi §0 e §3.135 di docs/stato-lavori.md, poi le tre parti
-  del documento qui sopra. La discussione e' finita li': non riproporre,
-  rispondi a cio' che l'utente dice leggendo. A una frase senza argomento
-  chiedi l'argomento invece di adeguarti (§3.135). Prima di citare il
-  kernel come esempio, rileggilo (grep).
+  Per Claude: leggi §0, §3.136 e §3.135 di docs/stato-lavori.md, poi la
+  4.9 di docs/proposta-vc.md. Non riproporre cio' che e' approvato. A una
+  frase senza argomento chiedi l'argomento invece di adeguarti (§3.135).
+  Prima di citare il kernel come esempio, rileggilo (grep): il 29/12 sera
+  non l'ho fatto, e ho sbagliato (§3.136).
 
 IL PROSSIMO PASSO, esattamente:
 
-  1. L'utente approva (o corregge) in docs/proposta-vc.md:
-     - sezione 8, l'IR esatto: un valore e' un intero esatto con un tipo
-       (u32 s32 ptr bool, parametrici nella larghezza); add/sub danno n+1
-       bit, mul 2n; la riduzione del C e' wrap.u32 / wrap.s32 (oggi
-       zext32/sext32); load.T/store.T; i confronti senza segno nel nome
-       (il segno dal tipo); la configurazione e' solo cio' che il
-       programma vede (puntatore 4, allineamento 4: "memoria: ..." in
-       testa all'IR); un IR solo per ogni CPU, col criterio "cambia il
-       risultato = un'operazione / cambia la velocita' = un fatto"; il
-       verificatore; l'interprete (vc --esegui-ir) come terza colonna
-       dell'oracolo, la traccia a richiesta con un tetto, su disco.
-       Tre scelte di Claude da guardare: i confronti senza segno nel
-       nome, i tipi in testa alla funzione (func mcd(a: u32, b: u32): u32,
-       var x: u32), l'interprete che si ferma su un accesso fuori da un
-       oggetto.
-     - 4.9: 8a (le locali in memoria: le strutture e gli interi con &;
-       la copia intera; &m dove va un puntatore; addrlocal e copy
-       nell'IR; la zona del frame) e 8b (static T x; nel corpo).
-     - le aperte della 4.9: il tipo nel blocco (l'utente: serve; Claude:
-       non lo chiede ne' la copia ne' la static), le quattro regole del
-       4.8 (*p++, ++x, p < NULL, la chiamata nel passo del for: si' o no
-       a ognuna), MISRA 2.7 (parametri inutilizzati).
-  2. Con l'approvazione: aggiornare l'elenco "Deciso" in testa al
-     documento (togliere "Proposto ... da approvare"), commit del
-     documento.
-  3. Poi il codice, nell'ordine della sezione 9: 7b in due commit (prima
-     l'IR esatto: tipi, wrap, confronti; il .vasm IDENTICO byte per byte
-     su tutti i test, verificarlo; poi verificatore, interprete, terza
-     colonna in tools/oracolo.py, coi mutanti: uno nell'abbassamento da'
-     gcc != IR, uno nel backend gcc = IR != vcpu_sim); poi 8a, 8b, 9
-     (preprocessore e .vinc), 10 (adattatori e semaphore), 11
-     (l'ottimizzatore dei cicli, dopo semaphore).
+  1. L'utente approva (o corregge) in docs/proposta-vc.md la 4.9: 8a (le
+     locali in memoria: le strutture e gli interi con &; la copia
+     intera; &m dove va un puntatore; addrlocal e copy nell'IR; la zona
+     del frame) e 8b (static T x; nel corpo). E le aperte della 4.9: il
+     tipo nel blocco (l'utente: serve; Claude: non lo chiede ne' la
+     copia ne' la static: chiedere l'argomento), le quattro regole del
+     4.8 (*p++, ++x, p < NULL, la chiamata nel passo del for: si' o no
+     a ognuna), MISRA 2.7 (parametri inutilizzati).
+  2. Con l'approvazione: l'elenco "Deciso" in testa al documento (la
+     riga 4 della 4.9 esce da "Proposto"), commit del documento.
+  3. Poi il codice, nell'ordine della sezione 9: 7b in TRE commit
+     (1. l'IR esatto: tipi, wrap, confronti; il .vasm IDENTICO byte per
+     byte su tutti i test, verificarlo; 2. verificatore, interprete,
+     terza colonna in tools/oracolo.py, coi mutanti: uno
+     nell'abbassamento da' gcc != IR, uno nel backend gcc = IR !=
+     vcpu_sim; 3. il lettore dell'IR e il forall, coi test scritti in IR:
+     sched_init vero nei due ordini, pool_fill come forall falso ferma
+     l'interprete); poi 8a, 8b, 9 (preprocessore e .vinc), 10
+     (adattatori e semaphore), 11 (l'ottimizzatore: piu' passi,
+     riassunto mod/ref per modulo, analisi delle dipendenze; dopo
+     semaphore).
 
 Lo stato (29/12/2026):
 
@@ -69,14 +57,20 @@ Lo stato (29/12/2026):
   ricco di informazione (fatti e permessi, decide il backend); il passo
   11 dopo semaphore. Il costo misurato: sched_ready_above a indice 23
   istruzioni per livello, a mano 7.
-- DISCUSSO IL 29/12 (§3.135), da approvare: vedi IL PROSSIMO PASSO. Gia'
+- APPROVATE IL 29/12 SERA (§3.136) le sezioni 8 e 9: l'IR esatto;
+  istruzioni e annotazioni ("toglila e guarda i numeri"); il forall
+  senza tipo vettore; le riduzioni sui float come istruzioni (ordinata e
+  libera); il compilatore a piu' passi; il riassunto mod/ref per modulo,
+  l'assembly scrive tutto; lo scopo dell'ottimizzatore, l'analisi delle
+  dipendenze (dell'utente); il 7b in tre commit.
+- DISCUSSO IL 29/12 (§3.135), la 4.9 ancora da approvare. Gia'
   deciso parlando: il passo 8 intero, diviso in 8a e 8b; &m dove va un
   puntatore (ritirata la proposta "solo come argomento"); la locale
   static entra; l'MDX era solo un esempio (non citarlo come motivo);
   l'aritmetica esatta e la configurazione solo di cio' che il programma
   vede (l'utente); un IR solo, non uno per tipo di CPU.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125) nelle parti "Deciso";
-  le parti "Proposto il 29/12" no.
+  resta "Proposto il 29/12" solo la 4.9.
 - L'ISA: i punti 1-12 di §3.112 tutti chiusi; i punti 13-18 e l'indice
   di vloadx decisi il 27/12 (§3.118). Restano solo regole di VC: 13 (char
   e boolean), 14 (niente double), 16 (le promozioni), 18 (debiti per

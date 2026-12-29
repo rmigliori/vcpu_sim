@@ -45,18 +45,23 @@
 8   vc scritto in C, come l'assemblatore
 8   la convenzione di chiamata
 8   gli adattatori .vasm fra VC e il kernel in assembly
+8   un IR esatto e unico: l'aritmetica binaria esatta, wrap per la
+    riduzione del C, i tipi sui valori; un IR solo per ogni CPU; la
+    configurazione e' solo cio' che il programma vede; il verificatore e
+    l'interprete (l'idea dell'utente, 29/12, §3.135-§3.136)
+8   istruzioni e annotazioni (la prova "toglila"); le riduzioni sui
+    float sono istruzioni; il forall nell'IR, senza tipo vettore; il
+    compilatore a piu' passi, col riassunto mod/ref per modulo e
+    l'assembly che scrive tutto; lo scopo dell'ottimizzatore, l'analisi
+    delle dipendenze (l'utente, 29/12, §3.136)
+9   il passo 7b prima dell'8a, in tre commit; il forall col terzo,
+    insieme al lettore dell'IR; il passo 11 allargato (29/12, §3.136)
 ```
 
 **Proposto il 29/12, da approvare leggendo** (§3.135):
 
 ```
-8   un IR esatto e unico: l'aritmetica binaria esatta, wrap per la
-    riduzione del C, i tipi sui valori; un IR solo per ogni CPU (cambia
-    il risultato: un'operazione; cambia la velocita': un fatto); la
-    configurazione e' solo cio' che il programma vede; il verificatore e
-    l'interprete (l'idea dell'utente)
 4   le locali in memoria (8a) e la locale static (8b), 4.9
-9   il passo 7b prima dell'8a
 ```
 
 ---
@@ -764,7 +769,7 @@ un `sext32` in più. L'indirizzo di una globale è `addr g`.
 
 (Riletto il 29/12: «nel registro» e «la forma del patto» sono di
 `vcpu_sim`, non del C. Con l'IR esatto lo stesso esempio si scrive
-`load.s32`, `sub`, `wrap.s32`, `store.s32`: qui sotto, «Proposto il
+`load.s32`, `add`, `wrap.s32`, `store.s32`: qui sotto, «Deciso il
 29/12».)
 
 Perché:
@@ -851,14 +856,14 @@ l'Hazard3 (RV32, testo `.s` per `as` di GNU) permetterebbe di misurare
 (Thumb-2, le convenzioni di chiamata dell'M33, il pico-sdk), e non si
 prevede.
 
-### Proposto il 29/12, da approvare: un IR esatto, unico, con la sua semantica
+### Deciso il 29/12: un IR esatto, unico, con la sua semantica
 
 **Da dove viene** (§3.135). Per provare l'IR da solo serve un interprete
-che lo esegua, e per scriverlo serve la semantica di ogni operazione.
+che lo esegua, e per scriverlo serve la semantica di ogni istruzione.
 Cercandola si è visto che l'IR di oggi viola la regola qui sopra:
 `lower.c` dice «l'IR lavora su registri più larghi di 32 bit», cioè un
 valore dell'IR è un registro di `vcpu_sim`. L'utente ha proposto
-l'**aritmetica esatta**: un'operazione dà il risultato dell'aritmetica
+l'**aritmetica esatta**: un'istruzione dà il risultato dell'aritmetica
 binaria (`u32 * u32` è sempre un numero a 64 bit), e l'IR diventa
 indipendente dall'hardware; e l'ha voluto indipendente anche dal
 linguaggio.
@@ -866,29 +871,65 @@ linguaggio.
 **Un IR solo, non uno per tipo di CPU.** Uno scalare, uno DSP e uno
 vettoriale sarebbero tre semantiche, tre interpreti, e un programma
 vettoriale che non gira più sulla CPU scalare (il ripiego della sezione 7).
-Il criterio per ciò che entra:
+Il criterio per ciò che entra viene da come è fatto il testo dell'IR.
+
+**Due specie di righe: le istruzioni e le annotazioni.** (I nomi del
+29/12, sera: prima si diceva «operazione» e «fatto», e non era chiaro.)
+Sul ciclo di `sched_init`:
 
 ```
-cambia il RISULTATO      e' semantica: un'operazione dell'IR, uguale per
-                         tutti. La riduzione modulo 2^n del C; domani la
-                         saturazione e il punto fisso del DSP, l'arrotonda-
-                         mento dei float (IEEE 754: li' l'aritmetica esatta
-                         non vale)
-cambia solo la VELOCITA' e' un fatto o un permesso (qui sopra): il MAC, i
-                         vettori ("indipendenti"), "non si sovrappongono",
-                         l'indirizzo circolare (i mod N), i cicli hardware
+un'istruzione    dice COSA calcolare: "chiama queue_init su questo PCB",
+                 "scrivi 0 in preempted", "somma 16", "riduci modulo
+                 2^32". Se la togli il programma fa un'altra cosa
+un'annotazione   dice una cosa VERA del calcolo, perche' un backend vada
+                 piu' veloce: "questo ciclo fa 8 giri", "il puntatore
+                 cresce di 16", "i giri non dipendono l'uno dall'altro".
+                 Se le togli tutte il programma fa lo stesso, forse piu'
+                 lento. Sono i fatti e i permessi del 28/12, qui sopra
 ```
 
-**Ogni backend realizza ogni operazione**: ciò che la CPU non ha, lo fa con
+La prova, per decidere dove va una cosa: **toglila e fai girare il
+programma.** Se i numeri cambiano è un'istruzione; se restano uguali è
+un'annotazione. Ne vengono tre regole: l'interprete esegue le istruzioni e
+salta le annotazioni; ogni backend sa fare ogni istruzione e può ignorare
+ogni annotazione; l'oracolo fa girare il programma con e senza annotazioni,
+e i numeri devono coincidere.
+
+```
+la riduzione modulo 2^n    istruzione: 0 - 1 da' -1 o 4294967295
+la saturazione del DSP     istruzione: 200 + 100 in 8 bit da' 255 o 44.
+                           La CPU scalare la fa con un confronto
+il MAC sugli interi        annotazione: moltiplica e somma, fuso o no,
+                           da' lo stesso numero
+il MAC sui float (FMA)     istruzione: arrotonda una volta, mul e add due,
+                           e l'ultima cifra cambia. Stessa istruzione
+                           della macchina, specie opposta: decide la
+                           semantica, non l'hardware
+"giri indipendenti"        annotazione (il forall, qui sotto)
+la riduzione sui float     istruzione, due: ordinata e libera (qui sotto).
+                           L'ordine cambia il risultato
+"non si sovrappongono",    annotazioni
+l'indirizzo circolare
+(il "% N" resta
+istruzione), i cicli
+hardware
+```
+
+**Una correzione al 28/12.** Lì «questa riduzione si può riordinare» è
+fra i permessi. Sugli interi, con l'aritmetica esatta, è vero; sui float
+no, perché riordinare cambia i numeri, e un permesso che cambia i numeri
+non si può ignorare: per la regola del 28/12 non è un permesso.
+
+**Ogni backend realizza ogni istruzione**: ciò che la CPU non ha, lo fa con
 ciò che ha (una saturazione con un confronto, un vettore con un ciclo, un
 `u64` su una CPU a 32 bit con due somme e il riporto). È la
 *legalizzazione* di LLVM. Il predecessore più vicino all'idea di un IR per
 più domini è **MLIR** (2019): i suoi «dialetti» però sono livelli di
 astrazione, non tipi di CPU, e un programma scende fino a una CPU qualunque.
 
-**Indipendente dal linguaggio**: niente del C entra come operazione. Le
+**Indipendente dal linguaggio**: niente del C entra come istruzione. Le
 promozioni, l'ordine di MISRA 13.2, il `boolean` li traduce l'abbassamento
-in operazioni generali (riduzioni, sequenze, valori 0/1). Il linguaggio
+in istruzioni generali (riduzioni, sequenze, valori 0/1). Il linguaggio
 della CPU vettoriale userà lo stesso IR (motivo 3, qui sopra).
 
 **La configurazione: solo ciò che il programma vede.** La misura dei
@@ -904,7 +945,7 @@ stessi numeri a 32 e a 64 bit). È del backend.
 
 **I valori.** Ogni valore ha un tipo: `u32`, `s32`, `ptr` (un indirizzo,
 senza segno), `bool` (0 o 1), ed **esatto** per il risultato di
-un'operazione aritmetica. Un valore è un **numero intero**, non una
+un'istruzione aritmetica. Un valore è un **numero intero**, non una
 sequenza di bit: un `s32` può essere −1, non 0xFFFFFFFF. I tipi sono
 parametrici nella larghezza (`u8` ... `u64`, `s8` ... `s64`): oggi `vc`
 produce solo `u32`, `s32`, `ptr` e `bool`.
@@ -917,16 +958,17 @@ wrap.s32 a       a modulo 2^32, in [-2^31, 2^31): come gcc -fwrapv
 ```
 
 Il nome viene da `-fwrapv`, che l'oracolo usa già. Un conto del C su
-`uint32` è un'operazione esatta seguita da un `wrap.u32`; un conto il cui
+`uint32` è un'istruzione esatta seguita da un `wrap.u32`; un conto il cui
 risultato serve intero (`(uint64)a * b`, quando entrerà `uint64`) è il
 `mul` da solo. Il backend decide quanto costa un `wrap`: su `vcpu_sim` due
 shift; su una CPU a 32 bit niente; niente anche dove un fatto dice che il
 valore ci sta già («questa somma non trabocca»). Il backend rifiuta, con un
 errore interno, un valore esatto più largo di quanto sa tenere: con il VC di
-oggi non succede, perché ogni operazione del C finisce in un `wrap`, tranne
+oggi non succede, perché ogni istruzione del C finisce in un `wrap`, tranne
 gli indirizzi.
 
-**Le 16 operazioni**, con il nome di oggi a destra:
+**Le 16 istruzioni**, con il nome di oggi a destra (poi il `forall`, qui
+sotto, col 7b; `addrlocal` e `copy` con l'8a):
 
 ```
 d = add a, b          a + b esatto; con a ptr, d e' ptr       add
@@ -974,7 +1016,7 @@ L1:                               L1:
 malformato è un errore interno:
 
 ```
-i tipi          gli operandi hanno il tipo che l'operazione vuole: store.T
+i tipi          gli operandi hanno il tipo che l'istruzione vuole: store.T
                 un T, cmp due valori dello stesso tipo, call i tipi dei
                 parametri, ret il tipo restituito
 i temporanei    scritti prima di essere letti, su ogni cammino; nessuno vivo
@@ -988,7 +1030,7 @@ le etichette    ogni goto ha la sua; ogni funzione finisce in un ret
 memoria sua: ogni globale è un **oggetto** con la sua misura, a indirizzi
 suoi. Si ferma con un messaggio su un accesso fuori da ogni oggetto (in C
 un comportamento indefinito, qui visto), su una chiamata verso l'assembly
-(il corpo non c'è), e dopo un tetto di operazioni (un ciclo che non
+(il corpo non c'è), e dopo un tetto di istruzioni (un ciclo che non
 finisce).
 
 - **I risultati**: una riga per caso del `.casi`, come il `main` di `gcc`.
@@ -1001,7 +1043,7 @@ gcc = IR ≠ vcpu_sim     il backend
 gcc = vcpu_sim ≠ IR     l'interprete: la semantica scritta qui
 ```
 
-- **La traccia**, solo con `--traccia <file>`: un'operazione per riga, com'è
+- **La traccia**, solo con `--traccia <file>`: un'istruzione per riga, com'è
   scritta in `--emit-ir`, con i valori letti e scritti come interi (un `s32`
   −1 si legge −1). Un tetto di righe, poi `traccia troncata`; il file in
   `out/`, mai nello scratchpad (`/tmp` è RAM). Non entra in `ctest`: serve a
@@ -1010,6 +1052,157 @@ gcc = vcpu_sim ≠ IR     l'interprete: la semantica scritta qui
 Ciò che l'interprete non vede: gli offset sbagliati ma coerenti (resta
 `vc_disposizione`), la convenzione di chiamata (resta `vc_esterne`), i
 temporanei attraverso una chiamata (il verificatore), il costo.
+
+**La `copy` dell'8a (4.9)**: due blocchi che si sovrappongono in parte non
+sono ammessi, come in C (6.5.16.1: comportamento indefinito); lo stesso
+blocco su se stesso sì. L'interprete si ferma su una sovrapposizione
+parziale, come su un accesso fuori da un oggetto.
+
+**Il `forall`: i vettori senza un tipo vettore** (29/12, sera, chiesto
+dall'utente: «lo metterei ora»). Nell'IR il vettore non è un valore: è un
+ciclo di cui l'IR conosce la forma, col corpo scritto per un elemento solo
+e i tipi scalari. Quanti elementi alla volta, lo decide il backend.
+
+```
+forall i in [0, n) {          ; i giri sono indipendenti
+  t1 = load.f32 [x + 4*i]     ; annotazione: indirizzo affine, passo 4
+  t2 = load.f32 [y + 4*i]
+  t3 = fmul a, t1
+  t4 = fadd t3, t2
+  store.f32 [y + 4*i], t4
+}
+```
+
+(È `y[:] = a*x[:] + y[:]`; `f32`, `fmul` e `fadd` non ci sono ancora, il
+`forall` sì.) È le due specie insieme: un ciclo con le sue istruzioni, e
+l'annotazione «i giri sono indipendenti».
+
+```
+il backend scalare      ignora l'annotazione: un ciclo, un elemento per
+                        giro. Il ripiego della sezione 7 viene gratis
+il backend vettoriale   strip-mining: setvl, e ogni istruzione del corpo
+                        su VL corsie. Il load col passo 4 e' vload, con un
+                        altro passo vload con lo stride, x[idx[i]] vloadx;
+                        un if nel corpo e' vms* e vmerge, o le mascherate
+l'interprete            esegue i giri in avanti E all'indietro: se i numeri
+                        cambiano, l'annotazione era falsa. E' l'unico
+                        controllo che non dipende da un backend
+il verificatore         i nella regione e' solo letta; nessun salto entra
+                        o esce dal corpo
+```
+
+**Niente tipo vettore** (`<64 x f32>` di LLVM): metterebbe `VLMAX` nell'IR,
+e il programma non lo vede (`setvl` satura apposta, `docs/manual.md` su
+`master`). LLVM l'ha pagato con SVE e RVV, aggiungendo i vettori
+«scalabili» (a memoria). Il corpo per elemento lascia la larghezza al
+backend, come quella dei registri.
+
+**Le riduzioni sono istruzioni**, perché sui float l'ordine cambia il
+risultato. `vredsum` di `vcpu_sim` è un albero di ⌈log₂VL⌉ livelli, e con
+lo strip-mining le somme parziali dipendono da `VLMAX`:
+
+```
+reduce.fadd ordinata   il risultato del ciclo in sequenza: il backend
+                       vettoriale non usa vredsum
+reduce.fadd libera     un risultato fra quelli dei vari ordini: usa
+                       vredsum; i numeri dipendono dalla macchina, e
+                       l'oracolo NumPy ha una tolleranza
+reduce.add (interi)    una sola: con l'aritmetica esatta l'ordine non conta
+```
+
+Quale delle due è `sum(x[:])` lo decide il linguaggio vettoriale, non
+l'IR. Il lato sinistro che si sovrappone al destro (`x[1:] = x[:-1]`) è
+dell'abbassamento: una copia prima, o il linguaggio lo vieta.
+
+**Chi scrive il `forall`: il compilatore**, mai il programmatore (la regola
+del 28/12, qui sopra). Il kernel ne ha uno: `sched_init` (`scheduler.vasm`)
+chiama `queue_init` su ognuno degli otto PCB e azzera `preempted`, e ogni
+giro tocca solo il suo PCB. `pool_fill` invece è un `for`: ogni giro
+accoda alla stessa testa e legge la coda e il contatore lasciati dal giro
+prima; all'indietro la lista uscirebbe rovesciata, e `buf_alloc`
+consegnerebbe i blocchi in un altro ordine.
+
+**Il compilatore a più passi** (l'utente: «sono d'accordissimo»). Fra
+l'abbassamento e il backend, passi che prendono un IR e ne danno un altro,
+ognuno piccolo; dopo ognuno il verificatore, e l'interprete può eseguire
+l'IR fra un passo e l'altro: un difetto si vede nel passo che l'ha
+introdotto, non in fondo. È la validazione della traduzione (Pnueli, 1998)
+fatta passo per passo; il predecessore è Alive2 (Lopes e altri, 2021, a
+memoria), che controlla i passi di LLVM. Per `sched_init` i passi sono
+due: il primo calcola cosa scrive ogni funzione («`queue_init` scrive solo
+dentro l'oggetto che riceve»), il secondo vede che ogni giro passa un PCB
+diverso e scrive il `forall`. Quali passi e in che ordine, col passo 11.
+
+**Il primo passo guarda dentro le funzioni chiamate** (l'utente). È
+l'analisi interprocedurale, e il pezzo che serve è il riassunto
+*mod/ref*: per ogni funzione, cosa scrive e cosa legge (Banning 1979,
+Cooper e Kennedy; oggi `ipa-modref` di `gcc` e `FunctionAttrs` di LLVM, a
+memoria). Deciso parlando, il 29/12:
+
+```
+un riassunto      vc compila un file alla volta (sched_init e queue_init
+per modulo        stanno in due moduli): compilando un modulo scrive,
+                  accanto al .vo, il riassunto di ogni sua funzione, e
+                  compilando un chiamante lo legge. La toolchain resta un
+                  file alla volta (come i riassunti di ThinLTO)
+l'assembly        una routine in assembly SCRIVE TUTTO: nessun riassunto
+scrive tutto      scritto a mano, perche' nessuno lo potrebbe controllare.
+                  Finche' queue_init e' in assembly, sched_init non ha il
+                  forall: piu' lento, non sbagliato. Il problema sparisce
+                  man mano che il kernel passa a VC
+```
+
+Il riassunto dice dove, non solo se: `queue_init(&pcb[i])` scrive
+[argomento, argomento + 12), una `HEAD`, dentro un `PCB` da 16; il passo
+del ciclo vede che 12 ≤ 16 e che un giro non tocca il PCB del giro dopo.
+**L'interprete lo controlla**: durante una chiamata confronta ogni `store`
+col riassunto della funzione, e si ferma se scrive fuori. Con i giri del
+`forall` in avanti e all'indietro, sono due controlli che non dipendono da
+un backend.
+
+**Lo scopo dell'ottimizzatore: l'analisi delle dipendenze** (l'utente,
+29/12: «un ottimizzatore che è in grado di analizzare se i dati elaborati
+da una funzione sono dipendenti fra loro, per capire se, nel caso di CPU
+vettoriali, è possibile ottimizzare gli accessi»). I predecessori, a
+memoria: Kuck a Illinois negli anni '70 (Parafrase), Allen e Kennedy a
+Rice negli anni '80 (*Optimizing Compilers for Modern Architectures*,
+2001), i test sugli indici (del MCD, di Banerjee), l'Omega test di Pugh
+(1991), il modello poliedrico. Due metà: il riassunto per modulo, qui
+sopra (la funzione chiamata tocca questi dati?), e le dipendenze fra i
+giri di un ciclo, che confrontano gli indirizzi di due giri diversi:
+
+```
+nessuna dipendenza   y[i] = a*x[i] + y[i]: il forall
+a distanza d         x[i+4] = x[i] + 1: il giro i scrive cio' che il
+                     giro i+4 legge. Si vettorizza con VL <= 4:
+                     l'annotazione "al massimo d per volta", naturale
+                     per una macchina col setvl
+una riduzione        s = s + x[i]: una dipendenza vera ma riconosciuta,
+                     e diventa la reduce (ordinata o libera)
+non si sa            il ciclo resta in sequenza
+```
+
+Per ogni accesso, il modo: passo uguale all'elemento (`vload`), un altro
+passo costante (`vload` con lo stride), un indice letto da un array
+(`x[idx[i]]`, `vloadx`). Ogni risultato è un'annotazione: il `forall`, la
+distanza, il modo di accedere; e l'interprete li controlla come il
+`forall`.
+
+**Il punto difficile in C sono i puntatori**: con due parametri `T* a` e
+`T* b` non si sa se si sovrappongono, ed è per questo che il C ha
+`restrict`. In VC le regole aiutano: gli array sono solo globali,
+l'aritmetica dei puntatori sono solo gli indici, due array globali diversi
+non si sovrappongono mai. Per i parametri, due strade, nessuna chiede
+niente a chi scrive: il chiamante visibile (il riassunto del modulo dice
+cosa passa), o il *versioning* come in `gcc` (un ciclo vettoriale e uno
+in sequenza, e un controllo all'ingresso sceglie guardando se `a` e `b` si
+sovrappongono davvero).
+
+**Serve anche alla CPU scalare**, per non rileggere: in
+`sched_ready_above` un `pcb[i].count` letto una volta resta in un registro
+solo se nessuna scrittura in mezzo lo tocca. È la stessa analisi con un
+guadagno più piccolo, e il passo 11 la prova su questo ramo, con
+l'oracolo, prima che esista un backend vettoriale.
 
 ### Deciso il 27/12: `vc` è scritto in C
 
@@ -1085,10 +1278,21 @@ strutture e i puntatori), nell'ordine:
 ```
 7  gli array: a[i], &a[i], il < fra puntatori, il for, x++ e x--
    (p++ rimandato, 4.3c)
-7b l'IR esatto e verificabile (proposto il 29/12, sezione 8), due
-   commit: l'IR esatto (wrap, i tipi, i confronti senza segno nel
-   nome: il .vasm resta identico byte per byte su tutti i test); poi
-   il verificatore, l'interprete e la terza colonna dell'oracolo
+7b l'IR esatto e verificabile (deciso il 29/12, sezione 8), tre
+   commit:
+   1. l'IR esatto (wrap, i tipi, i confronti senza segno nel nome:
+      il .vasm resta identico byte per byte su tutti i test);
+   2. il verificatore, l'interprete e la terza colonna dell'oracolo;
+   3. il lettore dell'IR e il forall (29/12, sera). vc legge un file
+      di IR scritto a mano, e lo esegue con l'interprete o lo passa
+      al backend: nessun programma VC produce il forall prima del
+      passo 11, e senza il lettore nessun test lo vedrebbe. I test
+      scritti in IR: un forall vero (sched_init, con queue_init in
+      IR) da' gli stessi numeri nei due ordini, uno falso (pool_fill
+      scritto come forall) ferma l'interprete; i mutanti come
+      sempre. La regione: niente salti verso fuori e niente return
+      nel corpo, annidata si'; solo interi, le reduce col passo 11.
+      Non tocca il .vasm di nessun programma VC
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9)
 8b la locale static (4.9)
@@ -1099,7 +1303,11 @@ strutture e i puntatori), nell'ordine:
    fatti della sezione 8 (le induzioni, gli indirizzi affini), poi
    l'indirizzo calcolato una volta per giro, la riduzione di forza,
    l'eliminazione di i quando serve solo da indice. Misurato su
-   sched_ready_above e sched_scan scritti a indice contro l'assembly
+   sched_ready_above e sched_scan scritti a indice contro l'assembly.
+   Allargato il 29/12 (deciso, sezione 8): il compilatore a piu'
+   passi, il riassunto mod/ref per modulo (l'assembly scrive tutto),
+   l'analisi delle dipendenze (forall, distanza, modo di accedere),
+   che sulla CPU scalare serve a non rileggere
 ```
 
 **Perché il passo 11 non aspetta la misura di `semaphore`.** La regola era
