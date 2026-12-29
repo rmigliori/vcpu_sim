@@ -47,6 +47,18 @@
 8   gli adattatori .vasm fra VC e il kernel in assembly
 ```
 
+**Proposto il 29/12, da approvare leggendo** (§3.135):
+
+```
+8   un IR esatto e unico: l'aritmetica binaria esatta, wrap per la
+    riduzione del C, i tipi sui valori; un IR solo per ogni CPU (cambia
+    il risultato: un'operazione; cambia la velocita': un fatto); la
+    configurazione e' solo cio' che il programma vede; il verificatore e
+    l'interprete (l'idea dell'utente)
+4   le locali in memoria (8a) e la locale static (8b), 4.9
+9   il passo 7b prima dell'8a
+```
+
 ---
 
 ## 1. Lo scopo
@@ -482,8 +494,9 @@ i campi        uint32, sint32, puntatori, strutture gia' definite
                (annidate per valore). boolean e i tipi stretti: non
                ancora (un byte in memoria)
 per valore     una struttura non si passa e non si restituisce: MAI
-le locali      la locale struttura, il tipo in un blocco, la copia
-               intera, &locale: col passo delle locali in memoria
+le locali      la locale struttura, la copia intera, &locale: col
+               passo delle locali in memoria (4.9; il tipo in un
+               blocco, riletto il 29/12, e' aperto)
 i puntatori    a uint32, sint32, a una struttura, a un puntatore; come
                parametri, locali, valore restituito. void* non e' VC
 NULL           l'unica costante puntatore nullo: p == 0 rifiutato,
@@ -557,6 +570,83 @@ col passo in fondo al corpo. Nessuna ottimizzazione: ogni `pcb[i]` ricalcola
 `li`, `mul`, `li`, `add`, e la scansione di `sched_ready_above` costa circa
 20 istruzioni per livello contro le 7 dell'assembly. Lo dirà la misura di
 `semaphore`.
+
+### 4.9 Proposto il 29/12, da approvare: le locali in memoria e la locale `static`
+
+Il passo 8 della sezione 9, diviso in due commit come il sesto (§3.131). Il
+kernel le usa poco: `semaphore` niente (ogni routine che chiama
+restituisce una cosa sola, riletto in `semaphore.vasm`); `&locale` serve
+al chiamante di `buf_alloc` (`tmgr_drain`, `timeout_manager.vasm:135`),
+che riceve l'esito in r1 e il blocco in r2. La copia intera non ha un uso
+nel kernel: entra perché decisa il 28/12 (4.2), con un anello scritto per
+il test.
+
+**8a, le locali sullo stack:**
+
+```
+due specie     in registro, come oggi (un registro o una cella da 8
+di locali      byte); IN MEMORIA: le locali struttura, e le intere di
+               cui si prende l'indirizzo in un punto qualunque della
+               funzione. Casa fissa nella memoria del frame per tutta
+               la funzione; si leggono e si scrivono con load e store
+la locale      nasce con una copia di una struttura dello stesso tipo:
+struttura      MSG m = *slot; (anche p->f, una globale, a[i], un'altra
+               locale). { 0 } e { .a = x } aspettano un programma
+               che li chieda                                 MISRA 9.1
+la copia       dst = src fra due strutture dello stesso tipo, da e
+intera         verso qualunque cosa si assegni (*slot = m, g = m). Per
+               valore (parametro, ritorno, espressione): MAI (4.2)
+&m, &m.f, &x   dove va un puntatore. Che l'indirizzo non sopravviva
+               alla funzione e' di chi scrive                MISRA 18.6
+               (gcc -Wall -Werror nell'oracolo ferma return &m e g = &m:
+               verificato il 29/12)
+```
+
+`&locale` solo come argomento di una chiamata, proposto da Claude, è
+ritirato: restringeva chi scrive per semplificare il futuro ottimizzatore
+(§3.134: l'ottimizzatore non è il programmatore).
+
+**L'IR**: `d = addrlocal m` (un `ptr`: la casa in memoria; il backend fa
+`addi d, r14, off`), e `copy [a], [b], n`: n byte in blocco, un'operazione
+sola, che il backend di oggi srotola in `lwu`/`sw` parola per parola. Le
+due nascono con la loro semantica nell'interprete (sezione 8).
+
+**Il frame**: dopo r15, r10..r13 e le celle, la zona delle locali in
+memoria, ognuna della sua misura, allineata a 4; la zona si arrotonda a 8.
+Il commento le nomina: `; frame di 48 byte: r15 r10, 1 cella, msg 16
+byte, buf 4 byte`. Una foglia con una locale struttura ha un frame.
+
+**8b, la locale `static`:**
+
+```
+static T x;    in un corpo: il nome vale nel blocco, la memoria e' quella
+               di una globale (.data, non .global). Parte a zero, senza
+               inizializzatore, come le globali. &x e' sempre lecito: la
+               memoria non muore al return                   MISRA 8.9
+il simbolo     _S1, _S2...: un nome _X nei sorgenti vc lo rifiuta, come
+               per le etichette _L1. Il commento: ; f: x, 4 byte
+per chi scrive e' condivisa fra i task che chiamano la funzione, come una
+               globale: se due task la toccano, fra irq_save e
+               irq_restore (4.2)
+```
+
+L'uso viene dall'utente («a volte definisco nelle procedure `static tipo
+nomeVariabile`»); il predecessore è l'`own` dell'Algol 60.
+
+**Aperte:**
+
+```
+il tipo in     l'utente: serve. Claude: la copia non lo usa (in C due
+un blocco      strutture con tag diversi non si assegnano, verificato con
+               gcc), e la static non lo chiede (il tipo puo' stare nel
+               file); aggiunge solo un nome nascosto al resto del file.
+               Una locale automatica di quel tipo non puo' nascere senza
+               { ... }
+4.8, le        *p++, ++x, p < NULL, la chiamata nel passo del for: si'
+quattro        o no a ognuna
+MISRA 2.7      i parametri inutilizzati: oggi li rifiuta solo l'oracolo
+               (gcc -Wextra -Werror, §3.130)
+```
 
 ## 5. La macchina
 
@@ -672,6 +762,11 @@ La load dice come estende il valore (`load32u` con zeri, `load32s` col
 segno): così il valore entra nel registro già nella forma del patto, senza
 un `sext32` in più. L'indirizzo di una globale è `addr g`.
 
+(Riletto il 29/12: «nel registro» e «la forma del patto» sono di
+`vcpu_sim`, non del C. Con l'IR esatto lo stesso esempio si scrive
+`load.s32`, `sub`, `wrap.s32`, `store.s32`: qui sotto, «Proposto il
+29/12».)
+
 Perché:
 1. le regole del C (promozioni, troncamenti, confronti con e senza segno)
    diventano righe che si leggono: un risultato sbagliato dice se l'errore
@@ -756,6 +851,166 @@ l'Hazard3 (RV32, testo `.s` per `as` di GNU) permetterebbe di misurare
 (Thumb-2, le convenzioni di chiamata dell'M33, il pico-sdk), e non si
 prevede.
 
+### Proposto il 29/12, da approvare: un IR esatto, unico, con la sua semantica
+
+**Da dove viene** (§3.135). Per provare l'IR da solo serve un interprete
+che lo esegua, e per scriverlo serve la semantica di ogni operazione.
+Cercandola si è visto che l'IR di oggi viola la regola qui sopra:
+`lower.c` dice «l'IR lavora su registri più larghi di 32 bit», cioè un
+valore dell'IR è un registro di `vcpu_sim`. L'utente ha proposto
+l'**aritmetica esatta**: un'operazione dà il risultato dell'aritmetica
+binaria (`u32 * u32` è sempre un numero a 64 bit), e l'IR diventa
+indipendente dall'hardware; e l'ha voluto indipendente anche dal
+linguaggio.
+
+**Un IR solo, non uno per tipo di CPU.** Uno scalare, uno DSP e uno
+vettoriale sarebbero tre semantiche, tre interpreti, e un programma
+vettoriale che non gira più sulla CPU scalare (il ripiego della sezione 7).
+Il criterio per ciò che entra:
+
+```
+cambia il RISULTATO      e' semantica: un'operazione dell'IR, uguale per
+                         tutti. La riduzione modulo 2^n del C; domani la
+                         saturazione e il punto fisso del DSP, l'arrotonda-
+                         mento dei float (IEEE 754: li' l'aritmetica esatta
+                         non vale)
+cambia solo la VELOCITA' e' un fatto o un permesso (qui sopra): il MAC, i
+                         vettori ("indipendenti"), "non si sovrappongono",
+                         l'indirizzo circolare (i mod N), i cicli hardware
+```
+
+**Ogni backend realizza ogni operazione**: ciò che la CPU non ha, lo fa con
+ciò che ha (una saturazione con un confronto, un vettore con un ciclo, un
+`u64` su una CPU a 32 bit con due somme e il riporto). È la
+*legalizzazione* di LLVM. Il predecessore più vicino all'idea di un IR per
+più domini è **MLIR** (2019): i suoi «dialetti» però sono livelli di
+astrazione, non tipi di CPU, e un programma scende fino a una CPU qualunque.
+
+**Indipendente dal linguaggio**: niente del C entra come operazione. Le
+promozioni, l'ordine di MISRA 13.2, il `boolean` li traduce l'abbassamento
+in operazioni generali (riduzioni, sequenze, valori 0/1). Il linguaggio
+della CPU vettoriale userà lo stesso IR (motivo 3, qui sopra).
+
+**La configurazione: solo ciò che il programma vede.** La misura dei
+puntatori e dei tipi, gli allineamenti: cambiano gli offset e `sizeof`, e
+stanno in testa al testo dell'IR, come il `target datalayout` di LLVM:
+
+```
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+```
+
+La larghezza dei registri no: nessun programma la vede (un `uint32` da' gli
+stessi numeri a 32 e a 64 bit). È del backend.
+
+**I valori.** Ogni valore ha un tipo: `u32`, `s32`, `ptr` (un indirizzo,
+senza segno), `bool` (0 o 1), ed **esatto** per il risultato di
+un'operazione aritmetica. Un valore è un **numero intero**, non una
+sequenza di bit: un `s32` può essere −1, non 0xFFFFFFFF. I tipi sono
+parametrici nella larghezza (`u8` ... `u64`, `s8` ... `s64`): oggi `vc`
+produce solo `u32`, `s32`, `ptr` e `bool`.
+
+```
+add sub          il risultato esatto: su due tipi a n bit sta in n+1 bit
+mul              il risultato esatto: su due tipi a n bit sta in 2n bit
+wrap.u32 a       a modulo 2^32, in [0, 2^32): la riduzione del C
+wrap.s32 a       a modulo 2^32, in [-2^31, 2^31): come gcc -fwrapv
+```
+
+Il nome viene da `-fwrapv`, che l'oracolo usa già. Un conto del C su
+`uint32` è un'operazione esatta seguita da un `wrap.u32`; un conto il cui
+risultato serve intero (`(uint64)a * b`, quando entrerà `uint64`) è il
+`mul` da solo. Il backend decide quanto costa un `wrap`: su `vcpu_sim` due
+shift; su una CPU a 32 bit niente; niente anche dove un fatto dice che il
+valore ci sta già («questa somma non trabocca»). Il backend rifiuta, con un
+errore interno, un valore esatto più largo di quanto sa tenere: con il VC di
+oggi non succede, perché ogni operazione del C finisce in un `wrap`, tranne
+gli indirizzi.
+
+**Le 16 operazioni**, con il nome di oggi a destra:
+
+```
+d = add a, b          a + b esatto; con a ptr, d e' ptr       add
+d = sub a, b          a - b esatto                            sub
+d = mul a, b          a * b esatto (oggi solo per l'indice)   mul
+d = wrap.u32 a        a modulo 2^32 in [0, 2^32)              zext32
+d = wrap.s32 a        a modulo 2^32 in [-2^31, 2^31)          sext32
+d = set a cmp b       1 se vale, 0 se no: bool                set
+d = a                 la copia, col tipo di d                 mov
+L:                    un'etichetta                            label
+goto L                                                        goto
+if a cmp b goto L                                             if
+d = call f(a, b)      gli argomenti hanno i tipi dei para-    call
+                      metri; d il tipo restituito
+ret a, ret            ret a: a ha il tipo restituito          ret
+d = addr g            l'indirizzo della globale g: ptr        addr
+d = load.T [a + k]    i byte di T da a+k, letti come T        load32u, load32s
+store.T [a + k], b    b, di tipo T, scritto nei byte di T     store32
+```
+
+`cmp` è `== != < <= > >=` **senza segno nel nome**: si confrontano due
+numeri, e i due operandi hanno lo stesso tipo. Se il confronto si fa con
+`bltu` o con `blt` lo decide il backend dal tipo. `load.ptr` e `store.ptr`
+sono quelli di un puntatore. Una costante è un numero, col tipo dell'altro
+operando o della destinazione. Le variabili hanno il tipo dichiarato, in
+testa alla funzione.
+
+`mcd`, oggi e con l'IR esatto (il `.vasm` resta lo stesso):
+
+```
+func mcd(a, b)                    func mcd(a: u32, b: u32): u32
+                                    var x: u32, y: u32
+  x = a                             x = a
+  y = b                             y = b
+L1:                               L1:
+  if x == y goto L2                 if x == y goto L2
+  if x <=u y goto L3                if x <= y goto L3
+  t1 = sub x, y                     t1 = sub x, y
+  t2 = zext32 t1                    t2 = wrap.u32 t1
+  x = t2                            x = t2
+  ...                               ...
+```
+
+**Il verificatore**, in `vc`, sempre acceso dopo l'abbassamento; un IR
+malformato è un errore interno:
+
+```
+i tipi          gli operandi hanno il tipo che l'operazione vuole: store.T
+                un T, cmp due valori dello stesso tipo, call i tipi dei
+                parametri, ret il tipo restituito
+i temporanei    scritti prima di essere letti, su ogni cammino; nessuno vivo
+                attraverso una call o un'etichetta raggiunta da un salto
+                all'indietro (oggi lo scopre il backend, ai registri r5..r9)
+le etichette    ogni goto ha la sua; ogni funzione finisce in un ret
+```
+
+**L'interprete**, `vc --esegui-ir`, esegue l'IR senza backend e senza
+`vcpu_sim`. Una tabella di valori per chiamata, gli interi esatti, una
+memoria sua: ogni globale è un **oggetto** con la sua misura, a indirizzi
+suoi. Si ferma con un messaggio su un accesso fuori da ogni oggetto (in C
+un comportamento indefinito, qui visto), su una chiamata verso l'assembly
+(il corpo non c'è), e dopo un tetto di operazioni (un ciclo che non
+finisce).
+
+- **I risultati**: una riga per caso del `.casi`, come il `main` di `gcc`.
+  `tools/oracolo.py` mette le colonne una accanto all'altra:
+
+```
+gcc = IR = vcpu_sim     giusto
+gcc ≠ IR = vcpu_sim     l'abbassamento: l'IR stesso e' sbagliato
+gcc = IR ≠ vcpu_sim     il backend
+gcc = vcpu_sim ≠ IR     l'interprete: la semantica scritta qui
+```
+
+- **La traccia**, solo con `--traccia <file>`: un'operazione per riga, com'è
+  scritta in `--emit-ir`, con i valori letti e scritti come interi (un `s32`
+  −1 si legge −1). Un tetto di righe, poi `traccia troncata`; il file in
+  `out/`, mai nello scratchpad (`/tmp` è RAM). Non entra in `ctest`: serve a
+  capire un rosso.
+
+Ciò che l'interprete non vede: gli offset sbagliati ma coerenti (resta
+`vc_disposizione`), la convenzione di chiamata (resta `vc_esterne`), i
+temporanei attraverso una chiamata (il verificatore), il costo.
+
 ### Deciso il 27/12: `vc` è scritto in C
 
 Come l'assemblatore e il linker (`src/`): la stessa build CMake, gli stessi
@@ -830,8 +1085,13 @@ strutture e i puntatori), nell'ordine:
 ```
 7  gli array: a[i], &a[i], il < fra puntatori, il for, x++ e x--
    (p++ rimandato, 4.3c)
-8  le locali in memoria: la locale struttura, il tipo in un blocco, la
-   copia intera, &locale
+7b l'IR esatto e verificabile (proposto il 29/12, sezione 8), due
+   commit: l'IR esatto (wrap, i tipi, i confronti senza segno nel
+   nome: il .vasm resta identico byte per byte su tutti i test); poi
+   il verificatore, l'interprete e la terza colonna dell'oracolo
+8a le locali sullo stack: la locale struttura, la copia intera, &m
+   (4.9)
+8b la locale static (4.9)
 9  il preprocessore (#include, #define delle costanti) e l'header che
    genera i .vinc (sezione 6)
 10 gli adattatori e semaphore
@@ -852,7 +1112,8 @@ del kernel che scandisce un array: lo scheduler, `tmo_vector`, il pool.
 
 Dopo `semaphore`, quando un programma li chiede: i tipi stretti e il
 `boolean` in memoria (con `.byte` e `.align` nell'assemblatore), gli
-inizializzatori designati (`super_tcb`), i parametri d'uscita.
+inizializzatori designati (`super_tcb`). I parametri d'uscita, che qui
+stavano dal 28/12, li rende usabili `&m` nel passo 8a.
 
 **Dopo**, nell'ordine: gli altri servizi (`wait`, `mutex`, la mailbox), poi
 `generic/` (le code, il pool, i timeout), poi gli algoritmi dello

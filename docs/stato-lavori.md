@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, l'IR esatto)
+>
+> **§3.135, sola discussione:** scritti in `docs/proposta-vc.md`, **da
+> approvare**, l'IR esatto e unico (sezione 8: l'aritmetica binaria esatta,
+> `wrap` per la riduzione del C, i tipi sui valori, il criterio risultato /
+> velocità, il verificatore e l'interprete come terza colonna
+> dell'oracolo) e la forma dell'ottavo passo (4.9: 8a le locali in memoria,
+> 8b la locale `static`). Prima dell'8a un passo **7b**, l'IR esatto. Aperti:
+> il tipo nel blocco, le quattro regole del 4.8, MISRA 2.7.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 28/12/2026, l'ottimizzatore)
 >
 > **§3.134, sola discussione:** l'IR ricco di informazione, l'idea
@@ -4460,6 +4470,99 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.135 L'IR ESATTO: la forma dell'ottavo passo, e un passo 7b prima (29/12/2026)
+
+**Sola discussione, nessun codice.** Scritto in `docs/proposta-vc.md`
+(l'elenco in testa, 4.7, la 4.9 nuova, la sezione 8, la sezione 9), **da
+approvare**: l'utente lo legge alla ripresa. Il VPS riavviato dopo gli
+aggiornamenti (kernel 7.0.0-56; gcc 15.2.0, binutils, libc non toccati):
+`ctest` 216/216.
+
+**La forma dell'ottavo passo, discutendo.** Rileggendo il confine: `semaphore`
+non usa niente del passo 8 (in `semaphore.vasm` ogni routine chiamata
+restituisce una cosa sola); `&locale` serve al chiamante di `buf_alloc`
+(`tmgr_drain`); la copia intera nel kernel non ha un uso. L'MDX dell'utente
+(§3.131) **era solo un esempio**, e non va citato come motivo: il test della
+copia usa un anello scritto apposta. Decisioni e proposte, tutte in 4.9:
+
+- il passo intero, diviso in **8a** (le locali in memoria: le strutture e
+  gli interi di cui si prende l'indirizzo; la copia intera; `&m`; la zona
+  del frame; `addrlocal` e `copy` nell'IR) e **8b** (la locale `static`);
+- **`&m` dove va un puntatore.** Claude aveva proposto «solo come argomento
+  di una chiamata»; l'utente ha chiesto perché `M* q = &m;` fosse vietato, e
+  la regola restringeva chi scrive per semplificare il futuro ottimizzatore:
+  ritirata (§3.134). MISRA 18.6 è di chi scrive; `gcc -Wall -Werror`
+  nell'oracolo ferma `return &m` (`-Wreturn-local-addr`) e `g = &m`
+  (`-Wdangling-pointer`), provato;
+- **la locale `static`**, dall'utente («a volte definisco nelle procedure
+  `static tipo nomeVariabile`»): la memoria di una globale, il nome del
+  blocco, parte a zero; simboli `_S1`...; MISRA 8.9; predecessore l'`own`
+  dell'Algol 60;
+- **il tipo nel blocco, APERTO.** L'utente: serve. Claude: la copia non lo
+  usa (due strutture con tag diversi non si assegnano: `gcc` da' «invalid
+  initializer», provato), la `static` non lo chiede, e una locale
+  automatica di quel tipo non può nascere senza `{ ... }`.
+
+**L'utente ha chiesto a Claude se tende a dargli ragione.** Sì: il tipo nel
+blocco accettato senza un argomento, `&locale` ritirato a una domanda (il
+ritiro regge nel merito, ma il segnale c'era). D'ora in poi, a una frase
+senza argomento Claude chiede l'argomento.
+
+**Come si provano i passi di `vc`**, spiegato all'utente: l'oracolo
+(`gcc -m32` contro `vcpu_sim` sui `.casi`), i chiamanti in assembly per ciò
+che l'oracolo non vede (`vc_esterne`, `vc_disposizione`), gli errori, i
+mutanti coi numeri previsti. Nessun test guarda il costo del `.vasm`.
+
+**L'idea dell'utente: «concentriamoci su un ottimo IR, testiamo l'IR, poi
+gcc».** Claude: l'IR da solo non ha un giudice, il significato lo dà il C,
+quindi l'IR diventa una **terza colonna** dell'oracolo. Un **interprete**
+dell'IR (`vc --esegui-ir`) e un **verificatore**: `gcc ≠ IR` è un errore
+dell'abbassamento, `gcc = IR ≠ vcpu_sim` del backend, `gcc = vcpu_sim ≠ IR`
+della semantica scritta. Una traccia a richiesta, con un tetto e su disco.
+`gcc` scrive le sue forme intermedie (`-fdump-tree-gimple`,
+`-fdump-tree-optimized`, `-fdump-tree-ivopts`, `-fdump-rtl-*`), provato
+sulla somma a indice su `pcb[8]`: dopo `ivopts` la `i` sparisce e resta un
+puntatore che cresce di 16. Maestro, non oracolo (il formato non è stabile
+e non si esegue). E GIMPLE tiene `pcb[i].count` come accesso a un
+elemento: un argomento per abbassare tardi, rimandato al passo 11.
+
+**L'aritmetica esatta (l'utente).** Scrivendo la semantica è emerso che un
+valore dell'IR è «un registro a 64 bit» (`lower.c`): la CPU dentro l'IR.
+L'utente: l'IR conosca i tipi, e rispetti **l'aritmetica binaria**,
+`u32 * u32` dà sempre 64 bit; Claude aveva scritto che sarebbe stata
+«un'operazione con regole sue», **sbagliato**, corretto. Ne viene: un
+valore è un intero esatto con un tipo; `add`/`sub` danno n+1 bit, `mul` 2n;
+la riduzione del C è esplicita, `wrap.u32`/`wrap.s32` (oggi `zext32` e
+`sext32`, che quindi non erano un difetto ma la riduzione col nome della
+macchina); i confronti senza segno nel nome. Il «carry flag» dell'utente
+era un esempio dell'aritmetica esatta, non una richiesta di flag (un flag
+è stato nascosto, e `vcpu_sim` non ne ha: punto 11 dell'ISA).
+**La configurazione: solo ciò che il programma vede** (la misura dei
+puntatori e dei tipi, gli allineamenti: il `target datalayout` di LLVM),
+non la larghezza dei registri.
+
+**Un IR solo, anche dal linguaggio.** L'utente ha chiesto di configurare
+l'IR per tipo di CPU (scalare, DSP, vettoriale). Claude: tre IR, tre
+semantiche, e niente più ripiego scalare; invece un IR solo col criterio
+**cambia il risultato** (un'operazione: la riduzione, domani saturazione,
+punto fisso, arrotondamento) / **cambia la velocità** (un fatto: MAC,
+vettori, non sovrapposti, indirizzo circolare, cicli hardware), e ogni
+backend realizza ogni operazione (la legalizzazione). L'utente ha
+ricordato che i fatti di §3.134 («non si sovrappongono») sono già di quel
+tipo. Predecessore: MLIR (i dialetti sono livelli, non CPU).
+
+**La strada proposta** (sezione 9): **7b** l'IR esatto, in due commit
+(prima i tipi e `wrap`, col `.vasm` identico byte per byte su tutti i test;
+poi verificatore, interprete, terza colonna), poi **8a**, **8b**, 9, 10.
+
+**Da decidere alla ripresa:** l'approvazione della sezione 8 nuova e della
+4.9 (con tre scelte di Claude da guardare: i confronti senza segno nel
+nome, i tipi in testa alla funzione, l'interprete che si ferma su un
+accesso fuori da un oggetto); il tipo nel blocco; le quattro regole del 4.8;
+MISRA 2.7.
 
 ---
 

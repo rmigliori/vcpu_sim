@@ -1,115 +1,111 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 28/12/2026 sera):
+LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026):
 
-  Sul ramo scalare (git switch scalare). Leggi docs/stato-lavori.md, §0 e
-  poi da §3.134 a §3.126, e docs/proposta-vc.md. Proponimi la forma
-  dell'ottavo passo di vc, le locali in memoria.
+  Sul ramo scalare (git switch scalare). Ho letto (o leggo adesso)
+  docs/proposta-vc.md: la sezione 8 "Proposto il 29/12, da approvare: un
+  IR esatto, unico, con la sua semantica", la 4.9 (l'ottavo passo, 8a e
+  8b) e la sezione 9 (il passo 7b). Ti dico cosa approvo e cosa no, e
+  chiudiamo le aperte della 4.9.
 
-  Per Claude, prima di proporre: ripassa il confine (proposta-vc.md 4.1)
-  voce per voce, e rileggi (grep) ogni pezzo del kernel che citi come
-  esempio. Il 28/12 quattro errori venivano dal non averlo fatto (§3.132,
-  §3.134).
+  Per Claude: leggi §0 e §3.135 di docs/stato-lavori.md, poi le tre parti
+  del documento qui sopra. La discussione e' finita li': non riproporre,
+  rispondi a cio' che l'utente dice leggendo. A una frase senza argomento
+  chiedi l'argomento invece di adeguarti (§3.135). Prima di citare il
+  kernel come esempio, rileggilo (grep).
 
 IL PROSSIMO PASSO, esattamente:
 
-  L'ottavo passo di vc: le locali in memoria (la locale struttura, il tipo
-  dichiarato in un blocco, la copia intera msg = *slot, &locale per i
-  parametri d'uscita). Le celle del frame diventano di misura variabile.
-  Il caso che lo motiva e' di Roberto (§3.131): nel suo MDX una procedura
-  dichiara la struttura in cui copia il messaggio dall'anello, libera lo
-  slot e lavora sulla copia. Passare/restituire una struttura per valore
-  resta vietato per sempre.
-  Il settimo e' fatto (aaa72a6, §3.133): gli array e il for. La strada
-  fino al semaforo e' in docs/proposta-vc.md sezione 9: 7 gli array, 8 le
-  locali in memoria (locale struttura, tipo in un blocco, copia intera,
-  &locale), 9 il preprocessore e l'header che genera i .vinc, 10 gli
-  adattatori e semaphore. I tipi stretti dopo semaphore.
-  Deciso il 28/12 (§3.134): l'IR ricco di informazione (fatti e
-  permessi, decide il backend; docs/proposta-vc.md sezione 8). Deciso: il
-  passo 11, l'ottimizzatore dei cicli, dopo semaphore; fino ad allora
-  aspetta.
-  Aperto per Roberto: le quattro regole aggiunte scrivendo il settimo
-  passo (docs/proposta-vc.md 4.8: *p++, ++x, p < NULL, la chiamata nel
-  passo del for), e MISRA 2.7, i
-  parametri inutilizzati (oggi li rifiuta solo l'oracolo, con gcc
-  -Werror). Claude propone prima la forma, Roberto approva, poi il codice.
-  Il punto e resta su master.
+  1. L'utente approva (o corregge) in docs/proposta-vc.md:
+     - sezione 8, l'IR esatto: un valore e' un intero esatto con un tipo
+       (u32 s32 ptr bool, parametrici nella larghezza); add/sub danno n+1
+       bit, mul 2n; la riduzione del C e' wrap.u32 / wrap.s32 (oggi
+       zext32/sext32); load.T/store.T; i confronti senza segno nel nome
+       (il segno dal tipo); la configurazione e' solo cio' che il
+       programma vede (puntatore 4, allineamento 4: "memoria: ..." in
+       testa all'IR); un IR solo per ogni CPU, col criterio "cambia il
+       risultato = un'operazione / cambia la velocita' = un fatto"; il
+       verificatore; l'interprete (vc --esegui-ir) come terza colonna
+       dell'oracolo, la traccia a richiesta con un tetto, su disco.
+       Tre scelte di Claude da guardare: i confronti senza segno nel
+       nome, i tipi in testa alla funzione (func mcd(a: u32, b: u32): u32,
+       var x: u32), l'interprete che si ferma su un accesso fuori da un
+       oggetto.
+     - 4.9: 8a (le locali in memoria: le strutture e gli interi con &;
+       la copia intera; &m dove va un puntatore; addrlocal e copy
+       nell'IR; la zona del frame) e 8b (static T x; nel corpo).
+     - le aperte della 4.9: il tipo nel blocco (l'utente: serve; Claude:
+       non lo chiede ne' la copia ne' la static), le quattro regole del
+       4.8 (*p++, ++x, p < NULL, la chiamata nel passo del for: si' o no
+       a ognuna), MISRA 2.7 (parametri inutilizzati).
+  2. Con l'approvazione: aggiornare l'elenco "Deciso" in testa al
+     documento (togliere "Proposto ... da approvare"), commit del
+     documento.
+  3. Poi il codice, nell'ordine della sezione 9: 7b in due commit (prima
+     l'IR esatto: tipi, wrap, confronti; il .vasm IDENTICO byte per byte
+     su tutti i test, verificarlo; poi verificatore, interprete, terza
+     colonna in tools/oracolo.py, coi mutanti: uno nell'abbassamento da'
+     gcc != IR, uno nel backend gcc = IR != vcpu_sim); poi 8a, 8b, 9
+     (preprocessore e .vinc), 10 (adattatori e semaphore), 11
+     (l'ottimizzatore dei cicli, dopo semaphore).
 
-Lo stato (28/12/2026 sera):
+Lo stato (29/12/2026):
 
 - DUE LINEE (§3.122): il ramo scalare, dove si lavora; master fermo a
   1dc0d8c, lo studio vettoriale (ctest 159/159). Sul ramo: fase A 83984b3
   (dsp/ e altimetro/ fuori); fase B 34d6cbb (CPU senza unita' vettoriale,
   --vettoriale, codice 5) e 75bc5b1 (HAL senza contesto vettoriale, frame
   132 e 196). Il buco di R6 chiuso in 57e73b1 (§3.124, test_banco col
-  passo 4 nuovo). ctest 151/151, pulito con UBSan.
+  passo 4 nuovo).
 - VC (src/vc/): il primo passo 9afbea1 (§3.126), funzioni foglia
   uint32; il secondo 69986ab (§3.127), il corpo di una funzione e i tipi;
   il terzo dd45aab (§3.128), sint32; il quarto e78241b (§3.129),
   l'oracolo (gcc -m32, gcc-multilib installato il 27/12); il quinto
   542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
-  array e il for. ctest 216/216, pulito con UBSan.
-- DECISO IL 28/12 discutendo (§3.131): una struttura per valore MAI, ma la
-  copia voluta in una locale entra (l'MDX di Roberto); MISRA 13.2 e' una
-  regola per chi scrive, vc fa prima la chiamata e poi l'indirizzo (gcc
-  -m32 il contrario, misurato).
-- DECISO IL 28/12, dopo (§3.132-§3.134): i puntatori si scrivono T* p
-  (Roberto ha studiato il Pascal: il puntatore fa parte del tipo); p++
-  rimandato, non tolto ("prima o poi"); l'ottimizzatore non e' il
-  programmatore (il C idiomatico, a indice, deve compilare bene); l'IR
+  array e il for. ctest 216/216 (rifatto il 29/12 dopo il riavvio), pulito
+  con UBSan.
+- DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
+  copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
+  rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
   ricco di informazione (fatti e permessi, decide il backend); il passo
-  11, l'ottimizzatore dei cicli, dopo semaphore. Il costo misurato che lo
-  motiva: sched_ready_above a indice 23 istruzioni per livello, a mano 7.
-- docs/proposta-vc.md APPROVATA (7a907dd, §3.125): VC senza vettori, il
-  confine letto nel kernel, l'IR che non conosce la CPU, vc in C, la
-  convenzione di chiamata, gli adattatori, gcc -m32 come oracolo.
-- L'ISA, punti 1-12 dell'elenco di §3.112: TUTTI CHIUSI.
-    1-5   accessi a byte lb lbu lh lhu lwu sb sh     2d39ead (§3.112)
-    6-7   bge bltu bgeu, pseudo bgt ble bgtu bleu,
-          slt sltu                                   fe2d166 (§3.114)
-    9     divu remu (divisore zero: rc 4)            3b1fa3e (§3.115)
-    10    sll srl sra, i 6 bit bassi                 a1c6aeb (§3.116)
-    8, 11, 12  nessun codice (immediati dopo una misura, carry senza
-          flag, mul basta)
-  E prima: §3.111 (1f4e9a0) aritmetica modulo 2^64, div per zero rc 4;
-  bc82666 gli indirizzi modulo 2^64.
-- I PUNTI 13-18 E L'INDICE DI VLOADX: TUTTI DECISI il 27/12 (§3.118,
-  nessun codice). Lo stato di ognuno:
-    15  fdiv per zero: il risultato IEEE        FATTO 0d4581d (§3.120)
-    e   vloadx/vstorex: indice NaN, +-inf, fuori da
-        +-2^31 -> bus fault; il resto troncato           un commit
-    17  docs/proposta-vc.md, il VC scalare      FATTO 7a907dd (§3.125);
-        accanto resta docs/proposta-linguaggio-alto-livello.md, seme
-        del VC vettoriale (§3.119)
-  Solo regole di VC, gia' scritte in §3.118: 13 (char e boolean), 14
-  (niente double), 16 (le promozioni come il C), 18 (debiti per l'altimetro
-  in VC).
-- §3.113: l'architettura scalare/vettoriale separata era RIMANDATA alla
-  Pico; §3.119 la precisa (l'architettura dell'utente, due rami).
-- §3.121: docs/interfaccia-cpu-soc.md, il contratto fra CPU e SoC com'e'
-  oggi. Il SoC c'e' gia' nello stesso processo (machine.c); separarlo in
-  un processo e' rimandato a quando serve GHDL. vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel
-  repo niente dettagli di quel prodotto.
-- IL BANCO DELLA PICO, DECISO (27/12): la Pi 1 Model B+, niente acquisti;
-  Roberto ora lavora da un laptop. Gia' pronti: ssh (utente hostpi),
-  openocd da apt con rp2350.cfg e rp2350-riscv.cfg (niente da compilare),
-  la Debug Probe col firmware aggiornato, la UART in /dev/ttyACM0.
-  Accesso di Claude fatto: ssh banco dal VPS. Resta gdb-multiarch sul VPS.
-  Dettagli in fondo a §3.113. Serve quando arriva la Pico, dopo VC.
+  11 dopo semaphore. Il costo misurato: sched_ready_above a indice 23
+  istruzioni per livello, a mano 7.
+- DISCUSSO IL 29/12 (§3.135), da approvare: vedi IL PROSSIMO PASSO. Gia'
+  deciso parlando: il passo 8 intero, diviso in 8a e 8b; &m dove va un
+  puntatore (ritirata la proposta "solo come argomento"); la locale
+  static entra; l'MDX era solo un esempio (non citarlo come motivo);
+  l'aritmetica esatta e la configurazione solo di cio' che il programma
+  vede (l'utente); un IR solo, non uno per tipo di CPU.
+- docs/proposta-vc.md APPROVATA (7a907dd, §3.125) nelle parti "Deciso";
+  le parti "Proposto il 29/12" no.
+- L'ISA: i punti 1-12 di §3.112 tutti chiusi; i punti 13-18 e l'indice
+  di vloadx decisi il 27/12 (§3.118). Restano solo regole di VC: 13 (char
+  e boolean), 14 (niente double), 16 (le promozioni), 18 (debiti per
+  l'altimetro in VC). L'indice di vloadx/vstorex (bus fault) e' un commit
+  su master.
+- §3.121: docs/interfaccia-cpu-soc.md, il contratto fra CPU e SoC.
+  vcpu_sim resta uno studio, non il modello del SoC del lavoro; nel repo
+  niente dettagli di quel prodotto.
+- IL BANCO DELLA PICO (27/12): la Pi 1 Model B+; ssh, openocd con
+  rp2350.cfg e rp2350-riscv.cfg, la Debug Probe, la UART in /dev/ttyACM0;
+  ssh banco dal VPS. Resta gdb-multiarch sul VPS. Dettagli in fondo a
+  §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (28/12 sera, verificato con ls-remote): master a 1dc0d8c e
-  scalare a 9fb188c su VPS, Pi e GitHub. Solo sul VPS il commit che
-  scrive questa riga; un commit nuovo resta solo sul VPS finche' non si
-  pusha (git log --oneline 9fb188c..scalare).
-  Sulla Pi git push pi scalare (Claude, quando gli e' chiesto), su GitHub
-  git push origin scalare (Roberto, dal VPS).
-- RIAVVIO DEL VPS: FATTO (il 28/12 gira il 7.0.0-48, uname -r).
+- PUSH (29/12, verificato con ls-remote): master a 1dc0d8c e scalare a
+  fd1f077 su VPS, Pi e GitHub. Il commit che scrive questa riga e' solo
+  sul VPS (git log --oneline fd1f077..scalare). Sulla Pi git push pi
+  scalare (Claude, quando gli e' chiesto), su GitHub git push origin
+  scalare (Roberto, dal VPS). Dal 29/12 ssh verso la Pi avvisa che lo
+  scambio di chiavi non e' post-quantum: solo un avviso (sshd della Pi
+  vecchio), il fetch funziona.
+- RIAVVIO DEL VPS: FATTO il 29/12 (gira il 7.0.0-56, uname -r).
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
-  uno alla volta; ctest; un build UBSan nello scratchpad
-  (halt_on_error=1); equiv.py contro HEAD. Poi due commit: il codice, e il
-  diario (§3.x, §0, RIPRENDI.txt).
+  uno alla volta coi numeri previsti; ctest; un build UBSan nello
+  scratchpad (halt_on_error=1); equiv.py contro HEAD. Poi due commit: il
+  codice, e il diario (§3.x, §0, RIPRENDI.txt).
 - equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
   RAM): due corse fanno ~900 MB. Cancellarle dopo, col worktree.
 - Fuori da ctest, un programma nuovo lanciato a mano: timeout 5 ... | head -c.
-- Fuori dal repo: il plugin di micro ~/.config/micro/plug/glow/glow.lua, F5
-  mostra il markdown con glow.
+- Leggere i documenti: glow -p docs/proposta-vc.md (cercare "Proposto il
+  29"), oppure micro + F5 (plugin ~/.config/micro/plug/glow/glow.lua), o
+  git diff. Se l'utente apre un file in micro, non salvarlo mentre Claude
+  lo modifica.
