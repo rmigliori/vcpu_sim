@@ -31,7 +31,8 @@ endfunction()
 #  dumps r1. Il primo si compila con gcc insieme a x.c, il secondo si linka
 #  con x.c compilato da vc; il test oracolo_nome (cmake/oracolo_check.cmake)
 #  li esegue tutti e due e confronta i numeri, uno per uno. Il valore atteso
-#  lo da' gcc: nessun numero e' scritto a mano.
+#  lo da' gcc: nessun numero e' scritto a mano. La terza colonna (§3.139) e'
+#  l'IR di x.c eseguito da vc --esegui-ir x.casi, senza backend ne' vcpu_sim.
 #
 #  L'oracolo e' gcc -m32 (docs/proposta-vc.md, sezione 3): i puntatori a 4
 #  byte, come VC e la Pico. -fwrapv e -funsigned-char sono la macchina di VC;
@@ -107,6 +108,7 @@ function(vc_oracolo name)
 
   add_test(NAME oracolo_${name}
            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/oracolo_check.cmake
-                   -- ${A_CASI} ${exe} $<TARGET_FILE:vcpu_sim> ${vx})
+                   -- ${A_CASI} ${exe} $<TARGET_FILE:vcpu_sim> ${vx}
+                      $<TARGET_FILE:vc> ${A_SOURCE})
   set_tests_properties(oracolo_${name} PROPERTIES TIMEOUT ${VASM_TEST_TIMEOUT})
 endfunction()

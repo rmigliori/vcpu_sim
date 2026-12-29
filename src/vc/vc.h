@@ -14,6 +14,8 @@
 //      parse.c    i token       -> l'albero (Unit)
 //      types.c    l'albero      -> l'albero coi tipi; vc --check si ferma qui
 //      lower.c    l'albero      -> l'IR (IrUnit), e la sua stampa
+//      verifica.c l'IR          -> giusto o un errore interno, sempre
+//      esegui.c   l'IR e i casi -> i risultati: vc --esegui-ir, l'interprete
 //      backend.c  l'IR          -> il .vasm. Il SOLO file che conosce i
 //                                  registri della macchina
 //
@@ -27,8 +29,9 @@
 //  frame sullo stack. Il sesto (§3.131): le strutture e i puntatori, NULL,
 //  -> . & *, il cast al primo campo, le globali. Il settimo (§3.133): gli
 //  array globali, a[i], il for, x++ e x--, < fra puntatori. Il 7b, primo
-//  commit (§3.138): l'IR esatto, coi tipi sui valori e wrap. Tutto il resto
-//  e' un errore con file e riga, mai un silenzio.
+//  commit (§3.138): l'IR esatto, coi tipi sui valori e wrap; secondo
+//  (§3.139): il verificatore e l'interprete. Tutto il resto e' un errore con
+//  file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
 //  come locator.c.
@@ -402,6 +405,10 @@ typedef struct
   int    nlabels;           // L1..Lnlabels, unici nel file
   char   fname[VC_MAX_FUNC][VC_NAME];   // le funzioni di Unit, nello stesso
   int    fbody[VC_MAX_FUNC];            // ordine: chi chiama le nomina cosi'
+  int    ffunc[VC_MAX_FUNC];            // l'indice in func, -1 se esterna
+  IrType fret[VC_MAX_FUNC];             // la firma, anche delle esterne: la
+  IrType fpar[VC_MAX_FUNC][VC_MAX_PARAM];   // controlla il verificatore
+  int    fnpar[VC_MAX_FUNC];
   int    nfname;
   char   gname[VC_MAX_GLOBAL][VC_NAME]; // le globali di Unit, nello stesso
   int    gsize[VC_MAX_GLOBAL];          // ordine: in byte
@@ -412,6 +419,26 @@ typedef struct
 
 int  vc_lower(const Unit* u, IrUnit* ir);
 void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out);
+
+// Un'istruzione dell'IR com'e' scritta da vc_print_ir, senza il commento col
+// tipo: per la traccia dell'interprete.
+void vc_ir_op_text(const IrUnit* ir, const IrFunc* f, const IrOp* o, char* out, int n);
+
+// Un tipo intero dell'IR contiene il numero v? Una costante, un valore
+// dell'interprete. ptr: un indirizzo a VC_PTR_SIZE byte.
+int vc_ir_fits(IrType t, __int128 v);
+
+// --- 4b. il verificatore (§3.139) -------------------------------------------
+// Sempre acceso dopo l'abbassamento: i tipi, i temporanei, le etichette
+// (docs/proposta-vc.md, sezione 8). Un IR malformato e' un errore di vc, e
+// si ferma con "file:riga: verificatore: ...".
+int vc_verify(const IrUnit* ir);
+
+// --- 4c. l'interprete (§3.139) ----------------------------------------------
+// vc --esegui-ir: esegue l'IR sui casi di un file .casi, senza backend ne'
+// vcpu_sim, e scrive un numero per caso. traccia: NULL, o il file della
+// traccia.
+int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia);
 
 // --- 5. il backend ----------------------------------------------------------
 int vc_backend(const IrUnit* ir, const char* origin, FILE* out);

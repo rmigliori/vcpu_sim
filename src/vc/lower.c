@@ -637,8 +637,13 @@ int vc_lower(const Unit* u, IrUnit* ir)
   ir->nfname  = u->nfunc;
   for (int i = 0; i < u->nfunc; ++i)
   {
-    memcpy(ir->fname[i], u->func[i].name, VC_NAME);
-    ir->fbody[i] = u->func[i].has_body;
+    const Func* src = &u->func[i];
+    memcpy(ir->fname[i], src->name, VC_NAME);
+    ir->fbody[i] = src->has_body;
+    ir->ffunc[i] = -1;
+    ir->fret[i]  = ir_type_of(src->ret);
+    ir->fnpar[i] = src->nparams;
+    for (int k = 0; k < src->nparams; ++k) ir->fpar[i][k] = ir_type_of(src->vars[k].type);
   }
   ir->nglob = u->nglob;
   for (int i = 0; i < u->nglob; ++i)
@@ -653,6 +658,7 @@ int vc_lower(const Unit* u, IrUnit* ir)
   {
     const Func* src = &u->func[i];
     if (!src->has_body) continue;           // esterna: la nomina chi la chiama
+    ir->ffunc[i] = ir->nfunc;
     IrFunc* f = &ir->func[ir->nfunc++];
     memset(f, 0, sizeof *f);
     memcpy(f->name, src->name, VC_NAME);
@@ -697,6 +703,19 @@ const char* vc_ir_type_name(IrType t)
     default:      return "?";
   }
   return s;
+}
+
+int vc_ir_fits(IrType t, __int128 v)
+{
+  __int128 one = 1;
+  switch (t.kind)
+  {
+    case IK_U:    return v >= 0 && v < (one << t.bits);
+    case IK_S:    return v >= -(one << (t.bits - 1)) && v < (one << (t.bits - 1));
+    case IK_PTR:  return v >= 0 && v < (one << (8 * VC_PTR_SIZE));
+    case IK_BOOL: return v == 0 || v == 1;
+    default:      return 0;
+  }
 }
 
 static const char* cmp_text(Cmp c)
@@ -759,6 +778,91 @@ static void put_mem(Line* l, const IrFunc* f, const IrOp* o)
   put(l, "]");
 }
 
+// Il testo di un'istruzione (non un'etichetta), senza i due spazi in testa.
+static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
+{
+  if (o->d.kind != VA_CONST)                    // ha una destinazione
+  {
+    put_val(l, f, o->d);
+    put(l, " = ");
+  }
+  switch (o->op)
+  {
+    case IR_ADD:
+    case IR_SUB:
+    case IR_MUL:
+      put(l, "%s ", o->op == IR_ADD ? "add" : o->op == IR_SUB ? "sub" : "mul");
+      put_val(l, f, o->a);
+      put(l, ", ");
+      put_val(l, f, o->b);
+      break;
+    case IR_WRAP:
+      put(l, "wrap.%s ", vc_ir_type_name(o->ty));
+      put_val(l, f, o->a);
+      break;
+    case IR_SET:
+      put(l, "set ");
+      put_val(l, f, o->a);
+      put(l, " %s ", cmp_text(o->cmp));
+      put_val(l, f, o->b);
+      break;
+    case IR_MOV:
+      put_val(l, f, o->a);
+      break;
+    case IR_JMP:
+      put(l, "goto L%d", o->label);
+      break;
+    case IR_BR:
+      put(l, "if ");
+      put_val(l, f, o->a);
+      put(l, " %s ", cmp_text(o->cmp));
+      put_val(l, f, o->b);
+      put(l, " goto L%d", o->label);
+      break;
+    case IR_CALL:
+      put(l, "call %s(", ir->fname[o->callee]);
+      for (int a = 0; a < o->nargs; ++a)
+      {
+        if (a) put(l, ", ");
+        put_val(l, f, o->args[a]);
+      }
+      put(l, ")");
+      break;
+    case IR_RET:
+      put(l, "ret ");
+      put_val(l, f, o->a);
+      break;
+    case IR_RET_VOID:
+      put(l, "ret");
+      break;
+    case IR_ADDR:
+      put(l, "addr %s", ir->gname[o->sym]);
+      break;
+    case IR_LOAD:
+      put(l, "load.%s ", vc_ir_type_name(o->ty));
+      put_mem(l, f, o);
+      break;
+    case IR_STORE:
+      put(l, "store.%s ", vc_ir_type_name(o->ty));
+      put_mem(l, f, o);
+      put(l, ", ");
+      put_val(l, f, o->b);
+      break;
+    case IR_LABEL:
+      break;
+  }
+}
+
+void vc_ir_op_text(const IrUnit* ir, const IrFunc* f, const IrOp* o, char* out, int n)
+{
+  Line l = { "", 0 };
+  if (o->op == IR_LABEL)
+    put(&l, "L%d:", o->label);
+  else
+    put_op(&l, ir, f, o);
+  snprintf(out, (size_t)n, "%s", l.s);
+}
+
 void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; l'IR di %s, generato da vc\n", origin);
@@ -799,76 +903,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
       }
       l.n = 0;
       put(&l, "  ");
-      if (o->d.kind != VA_CONST)                    // ha una destinazione
-      {
-        put_val(&l, f, o->d);
-        put(&l, " = ");
-      }
-      switch (o->op)
-      {
-        case IR_ADD:
-        case IR_SUB:
-        case IR_MUL:
-          put(&l, "%s ", o->op == IR_ADD ? "add" : o->op == IR_SUB ? "sub" : "mul");
-          put_val(&l, f, o->a);
-          put(&l, ", ");
-          put_val(&l, f, o->b);
-          break;
-        case IR_WRAP:
-          put(&l, "wrap.%s ", vc_ir_type_name(o->ty));
-          put_val(&l, f, o->a);
-          break;
-        case IR_SET:
-          put(&l, "set ");
-          put_val(&l, f, o->a);
-          put(&l, " %s ", cmp_text(o->cmp));
-          put_val(&l, f, o->b);
-          break;
-        case IR_MOV:
-          put_val(&l, f, o->a);
-          break;
-        case IR_JMP:
-          put(&l, "goto L%d", o->label);
-          break;
-        case IR_BR:
-          put(&l, "if ");
-          put_val(&l, f, o->a);
-          put(&l, " %s ", cmp_text(o->cmp));
-          put_val(&l, f, o->b);
-          put(&l, " goto L%d", o->label);
-          break;
-        case IR_CALL:
-          put(&l, "call %s(", ir->fname[o->callee]);
-          for (int a = 0; a < o->nargs; ++a)
-          {
-            if (a) put(&l, ", ");
-            put_val(&l, f, o->args[a]);
-          }
-          put(&l, ")");
-          break;
-        case IR_RET:
-          put(&l, "ret ");
-          put_val(&l, f, o->a);
-          break;
-        case IR_RET_VOID:
-          put(&l, "ret");
-          break;
-        case IR_ADDR:
-          put(&l, "addr %s", ir->gname[o->sym]);
-          break;
-        case IR_LOAD:
-          put(&l, "load.%s ", vc_ir_type_name(o->ty));
-          put_mem(&l, f, o);
-          break;
-        case IR_STORE:
-          put(&l, "store.%s ", vc_ir_type_name(o->ty));
-          put_mem(&l, f, o);
-          put(&l, ", ");
-          put_val(&l, f, o->b);
-          break;
-        case IR_LABEL:
-          break;
-      }
+      put_op(&l, ir, f, o);
       if (o->d.kind == VA_TEMP)
         fprintf(out, "%-24s ; %s\n", l.s, vc_ir_type_name(o->ty));
       else

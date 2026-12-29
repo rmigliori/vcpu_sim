@@ -88,6 +88,8 @@ int main(int argc, char** argv)
   const char* in = NULL;
   const char* out = NULL;
   const char* ir_out = NULL;
+  const char* casi = NULL;
+  const char* traccia = NULL;
   int check = 0, firme = 0;
   for (int i = 1; i < argc; ++i)
   {
@@ -95,14 +97,19 @@ int main(int argc, char** argv)
     else if (strcmp(argv[i], "--firme") == 0)                     firme = 1;
     else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)          out = argv[++i];
     else if (strcmp(argv[i], "--emit-ir") == 0 && i + 1 < argc)   ir_out = argv[++i];
+    else if (strcmp(argv[i], "--esegui-ir") == 0 && i + 1 < argc) casi = argv[++i];
+    else if (strcmp(argv[i], "--traccia") == 0 && i + 1 < argc)   traccia = argv[++i];
     else if (argv[i][0] != '-' && !in)                            in = argv[i];
     else { in = NULL; break; }
   }
-  if (!in || check + firme > 1 || ((check || firme) ? (out || ir_out) : !out))
+  int modes = check + firme + (casi != NULL);
+  if (!in || modes > 1 || (modes ? (out || ir_out) : !out) || (traccia && !casi))
   {
     fprintf(stderr, "usage: %s <in.c> -o <out.vasm> [--emit-ir <file>]\n"
                     "       %s --check <in.c>\n"
-                    "       %s --firme <in.c>\n", argv[0], argv[0], argv[0]);
+                    "       %s --firme <in.c>\n"
+                    "       %s <in.c> --esegui-ir <casi> [--traccia <file>]\n",
+            argv[0], argv[0], argv[0], argv[0]);
     return 2;
   }
 
@@ -125,6 +132,8 @@ int main(int argc, char** argv)
     return 0;
   }
   if (vc_lower(&g_unit, &g_ir)) return 1;
+  if (vc_verify(&g_ir)) return 1;
+  if (casi) return vc_esegui(&g_ir, casi, traccia) ? 1 : 0;
 
   if (ir_out)
   {

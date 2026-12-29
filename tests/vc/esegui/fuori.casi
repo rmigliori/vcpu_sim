@@ -1,0 +1,3 @@
+# tests/vc/esegui/fuori.casi — il secondo caso esce dall'array.
+leggi(3u)
+leggi(4u)

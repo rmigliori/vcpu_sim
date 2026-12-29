@@ -49,6 +49,8 @@ add_executable(vc
   src/vc/parse.c
   src/vc/types.c
   src/vc/lower.c
+  src/vc/verifica.c
+  src/vc/esegui.c
   src/vc/backend.c
   src/vc/main.c)
 
@@ -795,6 +797,22 @@ add_test(NAME vc_forma_ir
          COMMAND sh -c "\"$0\" tests/vc/forma_ir.c -o /dev/null --emit-ir \"$1\" && diff -u tests/vc/forma_ir.ir \"$1\""
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/forma_ir.ir
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# vc_esegui_* — I FERMI DELL'INTERPRETE (29/12/2026, §3.139). vc --esegui-ir
+# esegue l'IR sui casi (la terza colonna dell'oracolo) e si ferma, con la
+# riga di VC e il caso: fuori da ogni oggetto (a[4] su un array di 4), su una
+# chiamata verso l'assembly, dopo il tetto di istruzioni (while (TRUE)).
+set(_vc_esegui_fuori "tests/vc/esegui/fuori[.]c:12: esegui-ir: accesso a [0-9]+: fuori da ogni oggetto [(]il caso tests/vc/esegui/fuori[.]casi:3: leggi[(]4u[)][)]")
+set(_vc_esegui_esterna "tests/vc/esegui/esterna[.]c:10: esegui-ir: chiamata a 'doppio': il corpo e' in assembly")
+set(_vc_esegui_tetto "tests/vc/esegui/tetto[.]c:[0-9]+: esegui-ir: piu' di 10000000 istruzioni")
+foreach(caso fuori esterna tetto)
+  add_test(NAME vc_esegui_${caso}
+           COMMAND sh -c "\"$0\" \"$1\" --esegui-ir \"$2\" 2>&1; echo rc=$?"
+                   $<TARGET_FILE:vc> tests/vc/esegui/${caso}.c tests/vc/esegui/${caso}.casi
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(vc_esegui_${caso} PROPERTIES
+                       PASS_REGULAR_EXPRESSION "${_vc_esegui_${caso}}.*rc=1")
+endforeach()
 
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo
 # (sezione 3); gli altri dal secondo: le regole della sezione 3 sui boolean, le
