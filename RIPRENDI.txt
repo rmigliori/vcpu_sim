@@ -1,34 +1,32 @@
 LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026, notte):
 
-  Sul ramo scalare (git switch scalare). Il primo commit del 7b, l'IR
-  esatto, e' fatto (86a1abc, §3.138). Proponimi la forma del secondo:
-  verificatore, interprete e terza colonna dell'oracolo.
+  Sul ramo scalare (git switch scalare). Il secondo commit del 7b e'
+  fatto (e5169f1, §3.139): verificatore, interprete, terza colonna.
+  Proponimi la forma del terzo: il lettore dell'IR e il forall.
 
-  Per Claude: leggi §0 e §3.138 di docs/stato-lavori.md, poi in
-  docs/proposta-vc.md il glossario e la sezione 8 ("Il verificatore",
-  "L'interprete", il forall). Prima del codice proponi la forma e aspetta
-  l'approvazione. A una frase senza argomento chiedi l'argomento invece
-  di adeguarti (§3.135). Prima di citare il kernel o un test come
-  esempio, rileggilo (grep): il 29/12 non l'ho fatto due volte (§3.136,
-  §3.138, chiamate.c).
+  Per Claude: leggi §0, §3.139 e §3.138 di docs/stato-lavori.md, poi in
+  docs/proposta-vc.md la sezione 8 (il forall, il compilatore a piu'
+  passi) e la sezione 9 (7b, terzo commit). Prima del codice proponi la
+  forma e aspetta l'approvazione. A una frase senza argomento chiedi
+  l'argomento invece di adeguarti (§3.135). Prima di citare il kernel o
+  un test come esempio, rileggilo (grep).
 
 IL PROSSIMO PASSO, esattamente:
 
-  1. Il 7b, secondo commit: il verificatore (sempre acceso dopo
-     l'abbassamento: i tipi, i temporanei scritti prima di essere letti
-     e mai vivi attraverso una call o un salto all'indietro, le
-     etichette), l'interprete (vc --esegui-ir: interi esatti, una
-     memoria sua a oggetti, si ferma fuori da un oggetto, su una
-     chiamata verso l'assembly, dopo un tetto), la traccia a richiesta
-     con un tetto, su disco (out/), la terza colonna in
-     tools/oracolo.py. I mutanti: uno nell'abbassamento da' gcc != IR,
-     uno nel backend gcc = IR != vcpu_sim. Il .vasm resta identico:
-     out/7b/vc_head e out/7b/confronta.sh sono ancora li' (fuori da git).
-  2. Il 7b, terzo commit: il lettore dell'IR e il forall, coi test
-     scritti in IR (sched_init vero nei due ordini, pool_fill come
-     forall falso ferma l'interprete); qui si decide come stampare un
-     confronto fra due costanti (oggi il tipo sta in IrOp.cty).
-  3. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
+  1. Il 7b, terzo commit: il lettore dell'IR (vc legge un file .ir
+     scritto a mano, lo verifica, lo esegue con l'interprete o lo passa
+     al backend) e il forall (la regione: niente salti fuori ne' return
+     nel corpo, annidata si', solo interi). I test scritti in IR: i casi
+     negativi del verificatore (il mutante N5 di §3.139 deve diventare
+     rosso), sched_init come forall vero nei due ordini, pool_fill come
+     forall falso che ferma l'interprete. Da decidere: come si scrivono
+     nel testo le globali (oggi --emit-ir non le stampa) e un confronto
+     fra due costanti (il tipo sta in IrOp.cty).
+  2. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
+
+  Fuori da git, in out/7b/: vc_head (il vc di prima del 7b) e
+  confronta.sh (il .vasm identico sui 61 sorgenti), le previsioni dei
+  mutanti.
 
 Lo stato (29/12/2026):
 
@@ -44,8 +42,8 @@ Lo stato (29/12/2026):
   l'oracolo (gcc -m32, gcc-multilib installato il 27/12); il quinto
   542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
-  array e il for; il 7b primo commit 86a1abc (§3.138), l'IR esatto. ctest
-  217/217, pulito con UBSan.
+  array e il for; il 7b: 86a1abc (§3.138) e e5169f1 (§3.139). ctest 220/220,
+  pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -58,6 +56,9 @@ Lo stato (29/12/2026):
   libera); il compilatore a piu' passi; il riassunto mod/ref per modulo,
   l'assembly scrive tutto; lo scopo dell'ottimizzatore, l'analisi delle
   dipendenze (dell'utente); il 7b in tre commit.
+- IL 7b, SECONDO COMMIT (§3.139, e5169f1): il verificatore, l'interprete
+  (vc x.c --esegui-ir x.casi [--traccia f]), la terza colonna
+  dell'oracolo. Cinque mutanti come previsti; ctest 220/220, UBSan.
 - IL 7b, PRIMO COMMIT (§3.138, 86a1abc): l'IR esatto. Il .vasm
   identico sui 61 sorgenti di tests/vc; 4 mutanti rossi; ctest 217/217,
   pulito con UBSan. Un glossario in testa a docs/proposta-vc.md.

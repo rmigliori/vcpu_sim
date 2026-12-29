@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, notte: il 7b, secondo commit)
+>
+> **§3.139: il secondo commit del 7b è fatto** (`e5169f1`): il
+> verificatore (sempre acceso), l'interprete (`vc x.c --esegui-ir x.casi
+> [--traccia f]`) e la terza colonna dell'oracolo, che per ogni caso
+> diverso dice se guardare l'abbassamento, il backend o l'interprete. Il
+> `.vasm` identico sui 61 sorgenti; cinque mutanti come previsti; `ctest`
+> **220/220**, pulito con UBSan. Prossimo: **il terzo commit del 7b**, il
+> lettore dell'IR e il `forall`, di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, notte: il 7b, primo commit)
 >
 > **§3.138: il primo commit del 7b, l'IR esatto, è fatto** (`86a1abc`):
@@ -4500,6 +4510,91 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.139 IL PASSO 7b, SECONDO COMMIT: il verificatore, l'interprete, la terza colonna (29/12/2026, notte)
+
+**La forma, approvata dall'utente prima del codice** («vai»), con le due
+scelte di Claude: (a) l'interprete controlla dopo ogni istruzione che il
+valore stia nel suo tipo; (b) `vc` legge il `.casi` da sé. Un commit solo
+(Claude aveva offerto di dividerlo in due). `e5169f1`.
+
+**Una differenza dalla forma, piccola:** per (b) Claude aveva detto
+«riusando il suo lessico»; scrivendo si è visto che gli errori del lessico
+nominano il `.c`, non il `.casi`. Il `.casi` lo legge un lettore piccolo
+dentro `esegui.c`, con le regole di `tools/oracolo.py` sulle costanti.
+
+**Il verificatore** (`src/vc/verifica.c`, 356 righe), sempre acceso dopo
+l'abbassamento, anche per `--emit-ir` e per il `.vasm`:
+- ricalcola il tipo di ogni istruzione con le regole dell'IR esatto
+  (add n+1 bit, sub sempre col segno, mul 2n, un ptr più un intero è un
+  ptr) e lo confronta con quello scritto; una costante deve stare nel
+  tipo che prende (un ptr costante è solo 0); un temporaneo ha un tipo
+  solo; `load.T`/`store.T` solo u32, s32, ptr;
+- i temporanei: scritti su ogni cammino prima di essere letti, mai vivi
+  attraverso una `call` o un'etichetta raggiunta da un salto all'indietro.
+  Basta scorrere le righe, perché i salti dei temporanei vanno solo in
+  avanti: a un'etichetta, l'intersezione degli insiemi dei salti che ci
+  arrivano. Un tetto di 4096 temporanei per funzione;
+- le etichette: ogni salto ha la sua nella stessa funzione, scritta una
+  volta; nessuna funzione cade oltre l'ultima riga.
+`IrUnit` ha ora le firme di tutte le funzioni, anche le esterne.
+
+**L'interprete** (`src/vc/esegui.c`, 454 righe): interi esatti in
+`__int128`; una memoria a oggetti da 0x1000, con un buco di 16 byte fra
+l'uno e l'altro, parole di 4 byte little endian (come `vcpu_sim`); si
+ferma fuori da ogni oggetto, su una chiamata verso l'assembly, su una
+globale `extern`, dopo 10 milioni di istruzioni per caso, e su un valore
+fuori dal suo tipo. La traccia: `funzione: istruzione  letti -> scritto`,
+100000 righe al più. Sull'oracolo di `segno` si legge l'aritmetica esatta:
+`sub risorse, 1  risorse=-2147483648 -> -2147483649`, poi `wrap.s32` →
+2147483647.
+
+**La terza colonna:** `cmake/oracolo_check.cmake` lancia `vc --esegui-ir`
+sullo stesso sorgente e sugli stessi casi, e per ogni caso diverso scrive
+`gcc ..., IR ..., vc ... -> l'abbassamento | il backend | l'interprete |
+tutti diversi`.
+
+**Visto rosso:** con la terza colonna e il `vc` di prima tutti e sei gli
+oracoli rossi (`--esegui-ir` sconosciuto). Tre test nuovi dei fermi,
+`tests/vc/esegui/` (`fuori`: `leggi(4u)` su un array di 4; `esterna`;
+`tetto`: `while (TRUE)`, 0,1 s), rossi col `vc` di HEAD e verdi col nuovo.
+
+**Il `.vasm` identico** sui 61 sorgenti (`out/7b/confronta.sh`).
+
+**I mutanti, coi numeri scritti prima** (`out/7b/previsioni2.txt`):
+
+```
+N1  abbassamento: l'indice    oracolo_array: confronti(0u): gcc 11, IR
+    costante non scalato      1101, vc 1101 -> l'abbassamento. Esatto
+N2  backend: load.s32 con lwu oracolo_strutture: valore_di(-1): gcc -1,
+                              IR -1, vc 4294967295 -> il backend; e
+                              vc_disposizione. Esatto
+N3  interprete: sub fa b - a  oracolo_aritmetica: differenza(7u, 2u): gcc
+                              5, IR 4294967291, vc 5 -> l'interprete. Gli
+                              altri cinque oracoli rossi: per colonna, o
+                              fermi (controllo: il tetto, il ciclo di mcd;
+                              array: un valore fuori dal suo tipo, cioe'
+                              la scelta (a) al lavoro). Esatto
+N4  verificatore: sub di due  "aritmetica.c:18: verificatore: in
+    u32 tipata u33            differenza, 't1 = sub a, b': il risultato e'
+                              scritto u33, le regole danno s33". Rossi
+                              vc_forma_ir e gli oracoli. I vc_* a dumps
+                              restano verdi solo perche' girano sugli
+                              oggetti della build prima: make fallisce
+N5  verificatore: tolta la    TUTTO VERDE, come previsto: l'abbassamento
+    regola della call         non produce quell'IR. Lo vedra' il terzo
+                              commit, con l'IR scritto a mano
+```
+
+`ctest` **220/220**; UBSan nello scratchpad 220/220, traccia compresa,
+poi cancellato.
+
+**Prossimo:** il terzo commit del 7b, il lettore dell'IR e il `forall`
+(sezione 9): i casi negativi del verificatore (N5) scritti in IR, e il
+`forall` di `sched_init` vero nei due ordini e quello di `pool_fill`
+falso. Claude ne propone prima la forma.
 
 ---
 

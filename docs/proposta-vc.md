@@ -1130,6 +1130,13 @@ un comportamento indefinito, qui visto), su una chiamata verso l'assembly
 (il corpo non c'è), e dopo un tetto di istruzioni (un ciclo che non
 finisce).
 
+Col codice (29/12, §3.139, approvate dall'utente): si lancia `vc x.c
+--esegui-ir x.casi`, e legge il `.casi` da sé, cosi' si usa anche a mano;
+e dopo ogni istruzione **controlla che il valore stia nel suo tipo** (un
+u33 in [0, 2^33)): un `wrap` mancante si ferma li', invece di diventare un
+numero sbagliato più avanti. Si ferma anche su una globale `extern`, che
+è in assembly come una funzione senza corpo.
+
 - **I risultati**: una riga per caso del `.casi`, come il `main` di `gcc`.
   `tools/oracolo.py` mette le colonne una accanto all'altra:
 
