@@ -1,37 +1,34 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026, sera):
+LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026, notte):
 
-  Sul ramo scalare (git switch scalare). docs/proposta-vc.md e' tutta
-  approvata (§3.136, §3.137). Cominciamo il codice del 7b, primo
-  commit: l'IR esatto.
+  Sul ramo scalare (git switch scalare). Il primo commit del 7b, l'IR
+  esatto, e' fatto (86a1abc, §3.138). Proponimi la forma del secondo:
+  verificatore, interprete e terza colonna dell'oracolo.
 
-  Per Claude: leggi §0, §3.137, §3.136 e §3.135 di docs/stato-lavori.md,
-  poi in docs/proposta-vc.md la sezione 8 ("Deciso il 29/12: un IR
-  esatto") e la sezione 9. Prima del codice proponi la forma del primo
-  commit (cosa cambia in src/vc/, come verifichi il .vasm identico) e
-  aspetta l'approvazione, come per ogni passo. A una frase senza
-  argomento chiedi l'argomento invece di adeguarti (§3.135). Prima di
-  citare il kernel come esempio, rileggilo (grep): il 29/12 sera non
-  l'ho fatto, e ho sbagliato (§3.136).
+  Per Claude: leggi §0 e §3.138 di docs/stato-lavori.md, poi in
+  docs/proposta-vc.md il glossario e la sezione 8 ("Il verificatore",
+  "L'interprete", il forall). Prima del codice proponi la forma e aspetta
+  l'approvazione. A una frase senza argomento chiedi l'argomento invece
+  di adeguarti (§3.135). Prima di citare il kernel o un test come
+  esempio, rileggilo (grep): il 29/12 non l'ho fatto due volte (§3.136,
+  §3.138, chiamate.c).
 
 IL PROSSIMO PASSO, esattamente:
 
-  1. Il 7b in TRE commit (sezione 9):
-     1. l'IR esatto: i tipi sui valori (u32 s32 ptr bool), wrap.u32 e
-        wrap.s32 al posto di zext32/sext32, load.T/store.T, i confronti
-        senza segno nel nome, i tipi in testa alla funzione, "memoria:
-        ..." in testa all'IR. Il .vasm IDENTICO byte per byte su tutti
-        i test: verificarlo (equiv.py o un diff dei .vasm contro HEAD,
-        le uscite in out/, mai nello scratchpad);
-     2. verificatore, interprete (vc --esegui-ir), terza colonna in
-        tools/oracolo.py, coi mutanti: uno nell'abbassamento da' gcc !=
-        IR, uno nel backend gcc = IR != vcpu_sim;
-     3. il lettore dell'IR e il forall, coi test scritti in IR:
-        sched_init vero nei due ordini, pool_fill come forall falso
-        ferma l'interprete.
-  2. Poi 8a, 8b, 8c (il tipo nel blocco, { 0 }, MISRA 2.7 con
-     (void)p;), 9 (preprocessore e .vinc), 10 (adattatori e
-     semaphore), 11 (l'ottimizzatore: piu' passi, riassunto mod/ref per
-     modulo, analisi delle dipendenze; dopo semaphore).
+  1. Il 7b, secondo commit: il verificatore (sempre acceso dopo
+     l'abbassamento: i tipi, i temporanei scritti prima di essere letti
+     e mai vivi attraverso una call o un salto all'indietro, le
+     etichette), l'interprete (vc --esegui-ir: interi esatti, una
+     memoria sua a oggetti, si ferma fuori da un oggetto, su una
+     chiamata verso l'assembly, dopo un tetto), la traccia a richiesta
+     con un tetto, su disco (out/), la terza colonna in
+     tools/oracolo.py. I mutanti: uno nell'abbassamento da' gcc != IR,
+     uno nel backend gcc = IR != vcpu_sim. Il .vasm resta identico:
+     out/7b/vc_head e out/7b/confronta.sh sono ancora li' (fuori da git).
+  2. Il 7b, terzo commit: il lettore dell'IR e il forall, coi test
+     scritti in IR (sched_init vero nei due ordini, pool_fill come
+     forall falso ferma l'interprete); qui si decide come stampare un
+     confronto fra due costanti (oggi il tipo sta in IrOp.cty).
+  3. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
 
 Lo stato (29/12/2026):
 
@@ -47,8 +44,8 @@ Lo stato (29/12/2026):
   l'oracolo (gcc -m32, gcc-multilib installato il 27/12); il quinto
   542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
-  array e il for. ctest 216/216 (rifatto il 29/12 dopo il riavvio), pulito
-  con UBSan.
+  array e il for; il 7b primo commit 86a1abc (§3.138), l'IR esatto. ctest
+  217/217, pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -61,6 +58,9 @@ Lo stato (29/12/2026):
   libera); il compilatore a piu' passi; il riassunto mod/ref per modulo,
   l'assembly scrive tutto; lo scopo dell'ottimizzatore, l'analisi delle
   dipendenze (dell'utente); il 7b in tre commit.
+- IL 7b, PRIMO COMMIT (§3.138, 86a1abc): l'IR esatto. Il .vasm
+  identico sui 61 sorgenti di tests/vc; 4 mutanti rossi; ctest 217/217,
+  pulito con UBSan. Un glossario in testa a docs/proposta-vc.md.
 - APPROVATA IL 29/12 SERA (§3.137) la 4.9: 8a, 8b e un 8c nuovo (il
   tipo nel blocco, l'argomento dell'utente: l'incapsulamento; { 0 };
   MISRA 2.7 in vc con (void)p;). Approvate le quattro regole del 4.8.

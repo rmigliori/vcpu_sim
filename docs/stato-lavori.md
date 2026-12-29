@@ -164,6 +164,17 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, notte: il 7b, primo commit)
+>
+> **§3.138: il primo commit del 7b, l'IR esatto, è fatto** (`86a1abc`):
+> i tipi sui valori, `wrap.u32`/`wrap.s32`, `load.T`/`store.T`, i
+> confronti senza segno nel nome, i tipi esatti dei temporanei in commento
+> (`sub` di due u32 è s33). Il `.vasm` identico byte per byte sui 61
+> sorgenti di `tests/vc`; quattro mutanti rossi; `ctest` **217/217**,
+> pulito con UBSan. Un glossario in testa a `docs/proposta-vc.md`.
+> Prossimo: **il secondo commit del 7b**, verificatore, interprete e terza
+> colonna, di cui Claude propone prima la forma.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, sera: `docs/proposta-vc.md` tutta approvata)
 >
 > **§3.137, sola discussione:** approvata la 4.9: 8a (le locali in
@@ -4489,6 +4500,83 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.138 IL PASSO 7b, PRIMO COMMIT: l'IR esatto (29/12/2026, notte)
+
+**La forma, approvata dall'utente prima del codice**, con un'aggiunta di
+Claude accettata: il tipo di ogni temporaneo in commento, alla destra
+dell'istruzione (`t1 = sub x, y ; s33`). Nell'esempio della sezione 8 non
+c'era; senza, i tipi esatti non li vedeva nessun test fino al verificatore.
+Un commit, `86a1abc`.
+
+**Due domande dell'utente prima di cominciare.** «Dove sono descritti gli
+acronimi?»: da nessuna parte in `docs/proposta-vc.md`. Ora c'è un
+**glossario** in testa al documento (i nomi dell'IR, le istruzioni della
+macchina con le righe di `docs/manual.md`, le sigle), e la stessa tabella
+dei nomi dell'IR in testa a `lower.c`. «Non vedo una spiegazione per
+s33»: la sezione 8 dava solo la regola; ora c'è il perché, con
+`3u - 5u` (−2 esatto, 4294967294 dopo il `wrap`) e la tabella degli
+intervalli. Il 33 è la misura del numero, non un registro.
+
+**Cosa cambia in `vc`** (il linguaggio no):
+
+- `vc.h`: `IrType` (specie `u s ptr bool` e larghezza); ogni istruzione
+  porta `ty` (il tipo del risultato; per `wrap`, `load`, `store` quello
+  in cui si riporta, si legge, si scrive) e i confronti `cty`; i confronti
+  da dieci a sei; `IR_WRAP` al posto di `IR_ZEXT32`/`IR_SEXT32`; il campo
+  `sign` delle load sparisce; la funzione porta `vty` e `ret`.
+- `lower.c`: i tipi esatti (add n+1 bit; sub sempre col segno, perché
+  anche fra due u32 può essere negativa; mul 2n, quindi un indice u32
+  scalato è u64 e un s32 è s64; un `ptr` più un intero è `ptr`); la stampa
+  nuova: la riga `memoria:`, `func f(a: u32): u32`, `var x: u32`, `set`,
+  `wrap.u32`, `load.s32`, `store.ptr`.
+- `backend.c`: il segno dal tipo (`lw`/`lwu`, `blt`/`bltu`, `slt`/`sltu`,
+  `srai`/`srli`); un valore esatto oltre 64 bit è un errore interno.
+
+**Il test**: `tests/vc/forma_ir.c` (le 16 istruzioni, i quattro tipi) e
+`forma_ir.ir` scritto a mano; `vc_forma_ir` li confronta con `diff -u`.
+**Visto rosso** col `vc` di prima (la riga `memoria:` mancante, `zext32`,
+`>=s`...).
+
+**Il `.vasm` identico**: il `vc` di HEAD copiato in `out/7b/vc_head` prima
+di toccare i sorgenti, e `out/7b/confronta.sh` lancia i due `vc` sui 61
+sorgenti di `tests/vc` e `tests/vc/errori`: il `.vasm`, il messaggio e il
+codice d'uscita. **61 uguali, 0 diversi.** `equiv.py` non lanciato: il
+simulatore e il kernel non cambiano, e il `.vasm` identico è più forte.
+
+**I mutanti, coi numeri scritti prima** (`out/7b/previsioni.txt`):
+
+```
+M1  load.s32 resa con lwu     previsti rossi oracolo_strutture e
+                              vc_disposizione; rossi quei due. Esatto
+                              (valore_di(-1): gcc -1, vc 4294967295)
+M2  il confronto s32 senza    previsti rossi oracolo_segno, forse
+    segno                     vc_segno; rossi quei due E oracolo_chiamate:
+                              non avevo letto chiamate.c, che ha un
+                              minore() su sint32 coi negativi
+M3  wrap.s32 con srli         previsti rossi segno, vc_segno, array,
+                              strutture, disposizione. Rossi segno,
+                              vc_segno, strutture e chiamate (di nuovo
+                              non letto). Verdi array (segni_di da' solo
+                              risultati positivi: v - 1, e -2^31 - 1
+                              trabocca in 2^31 - 1) e disposizione (il -1
+                              e il -2 vengono da lw, non da un wrap)
+M4  sub di due u32 tipata     previsto rosso solo vc_forma_ir, e 0
+    u33                       diversi nel .vasm. Esatto
+```
+
+Le previsioni sbagliate sono mie, non dei test: ogni mutante è rosso in
+almeno un test. M3 dice però una cosa: nessun caso di `array.c` restituisce
+un `sint32` negativo calcolato.
+
+`ctest` **217/217**; un build UBSan nello scratchpad (halt_on_error),
+217/217, poi cancellato.
+
+**Prossimo**: il secondo commit del 7b, il verificatore, l'interprete
+(`vc --esegui-ir`) e la terza colonna in `tools/oracolo.py`; Claude ne
+propone prima la forma.
 
 ---
 

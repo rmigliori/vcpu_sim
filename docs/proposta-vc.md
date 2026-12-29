@@ -63,6 +63,63 @@
 
 ---
 
+## Glossario
+
+Le sigle e i nomi usati più avanti (aggiunto il 29/12, §3.138; si
+aggiorna a ogni nome nuovo).
+
+**I nomi dell'IR** (sezione 8):
+
+```
+u32, s32      un intero senza segno (unsigned) / con segno (signed) a 32
+              bit. In generale uN e sN: N bit. u32 va da 0 a 2^32-1, s32
+              da -2^31 a 2^31-1
+s33, u33,     i tipi esatti dei risultati: add e sub di due tipi a n bit
+u64, s64      stanno in n+1 bit, mul in 2n (sezione 8, "Perche' s33")
+ptr           un indirizzo di memoria (pointer), senza segno
+bool          0 o 1
+wrap.u32      riporta un numero esatto nei 32 bit senza segno: modulo 2^32
+wrap.s32      lo stesso, nell'intervallo con segno
+load.T        legge dalla memoria un valore di tipo T; store.T lo scrive
+addr g        l'indirizzo della globale g
+set, if       un confronto come valore (0 o 1), o come salto
+t1, t2        i temporanei: i valori intermedi senza nome
+L1:           un'etichetta, dove salta un goto
+istruzione,   cio' che si calcola; cio' che e' vero del calcolo, e si
+annotazione   puo' ignorare (sezione 8)
+forall        un ciclo coi giri indipendenti (sezione 8)
+```
+
+**Le istruzioni della macchina** (`docs/manual.md`, le tabelle):
+
+```
+lw, lwu       load word: legge 32 bit, estesi col segno o con zeri (u)
+sw, sd, ld    store word; store e load di 64 bit (il frame)
+blt, bltu     branch if less than: salta se minore, con segno o senza (u);
+              cosi' ble, bgt, bge, beq, bne
+slt, sltu     set if less than: 1 se minore, con segno o senza
+slli, srli,   shift left/right logical/arithmetic immediate: sposta i bit;
+srai          l'aritmetico a destra replica il segno
+li, addi      carica una costante; somma una costante
+```
+
+**Le altre sigle:**
+
+```
+IR            Intermediate Representation: il linguaggio intermedio
+SSA           Static Single Assignment: ogni valore assegnato una volta
+MISRA         le regole del C per il software di sicurezza (Motor
+              Industry Software Reliability Association)
+UBSan         Undefined Behavior Sanitizer di gcc: ferma il programma su
+              un comportamento indefinito del C
+mod/ref       il riassunto di cio' che una funzione modifica e legge
+VL, VLMAX     quanti elementi fa un'istruzione vettoriale; il massimo
+MAC, FMA      multiply-accumulate; fused multiply-add (un solo
+              arrotondamento)
+```
+
+---
+
 ## 1. Lo scopo
 
 `vcpu_sim` è un **progetto di studio** (§3.109). L'ordine dei lavori:
@@ -971,6 +1028,31 @@ mul              il risultato esatto: su due tipi a n bit sta in 2n bit
 wrap.u32 a       a modulo 2^32, in [0, 2^32): la riduzione del C
 wrap.s32 a       a modulo 2^32, in [-2^31, 2^31): come gcc -fwrapv
 ```
+
+**Perché s33** (spiegato all'utente il 29/12, §3.138). Un u32 va da 0 a
+2^32-1; la differenza esatta di due u32 va da 0 - (2^32-1) a (2^32-1) -
+0. Può essere negativa, quindi ha il segno; arriva a ±(2^32-1), quindi
+32 bit di valore più uno di segno: 33. Un s33 va da -2^32 a 2^32-1.
+`3u - 5u` in C:
+
+```
+t1 = sub x, y        ; s33    t1 vale -2: il conto esatto
+t2 = wrap.u32 t1     ; u32    t2 vale 4294967294: -2 modulo 2^32
+```
+
+```
+u32 + u32          da 0 a 2^33-2                  u33
+u32 - u32          da -(2^32-1) a 2^32-1          s33
+s32 + s32, s32 - s32   da -2^32 a 2^32-2          s33
+u32 * u32          da 0 a (2^32-1)^2 < 2^64       u64
+s32 * s32          fino a 2^62                    s64
+```
+
+Il 33 non è un registro: è la misura del numero. `vcpu_sim` lo tiene in
+64 bit; una CPU a 32 bit farebbe la `sub` modulo 2^32, perché il `wrap`
+viene subito dopo e il trentatreesimo bit non serve. Che una `sub` non
+vada sotto zero (in `mcd` si fa solo quando x > y) sarebbe
+un'annotazione, e un backend la userebbe per togliere il `wrap`.
 
 Il nome viene da `-fwrapv`, che l'oracolo usa già. Un conto del C su
 `uint32` è un'istruzione esatta seguita da un `wrap.u32`; un conto il cui
