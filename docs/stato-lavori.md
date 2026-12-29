@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, sera: `docs/proposta-vc.md` tutta approvata)
+>
+> **§3.137, sola discussione:** approvata la 4.9: 8a (le locali in
+> memoria), 8b (la locale `static`) e un **8c** nuovo (il tipo nel blocco,
+> `{ 0 }`, MISRA 2.7 in `vc` con `(void)p;`); approvate le quattro regole
+> del 4.8. Nel documento non resta niente da approvare. Prossimo: **il
+> codice del 7b**, primo commit, l'IR esatto col `.vasm` identico byte per
+> byte su tutti i test.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, sera: sezioni 8 e 9 approvate)
 >
 > **§3.136, sola discussione:** approvate la sezione 8 (l'IR esatto di
@@ -4480,6 +4489,42 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.137 APPROVATA LA 4.9: le locali in memoria, la `static`, il tipo nel blocco (29/12/2026, sera)
+
+**Sola discussione, nessun codice.** Dopo §3.136, nella stessa sessione,
+la 4.9 e le sue aperte; **`docs/proposta-vc.md` non ha più parti da
+approvare**.
+
+- **Le quattro regole del 4.8** (`*p++`, `++x`, `p < NULL`, la chiamata
+  nel passo del `for`): approvate tutte.
+- **MISRA 2.7:** l'utente, «anche `vc` dovrebbe rifiutarle». Claude ha
+  aggiunto la via d'uscita per una firma imposta, `(void)p;` come in C:
+  accettata.
+- **Il tipo nel blocco: l'argomento dell'utente.** «Ho un record
+  registrato come array di byte; lo leggo in una procedura; questa lo
+  elabora e produce qualcosa che userà il chiamante: qui incapsulo la
+  struttura che la procedura usa.» È l'incapsulamento, il principio
+  della `static` locale (MISRA 8.9) applicato a un tipo; Claude aveva
+  chiesto «chi lo usa?», e questo è il caso: cambiato parere per
+  l'argomento. Claude ha mostrato cosa chiede in più l'esempio intero:
+  una locale di un tipo del blocco nasce solo da `{ 0 }` (che entra per
+  ogni locale struttura), e dai byte alla struttura servono i tipi
+  stretti, un layout che combaci e un modo lecito (in C `memcpy`: il
+  puntatore a struttura sui byte viola l'aliasing stretto, 6.5p7).
+  Quest'ultimo resta un debito, coi tipi stretti dopo `semaphore`.
+- **Un 8c**, dopo l'8b: il tipo nel blocco (MISRA 5.3: un nome del
+  blocco non nasconde uno del file, `vc` lo rifiuta), `{ 0 }`, MISRA 2.7
+  in `vc`. MISRA 2.7 nell'8c è una scelta di Claude, segnalata
+  all'utente: un commit piccolo senza un posto più naturale.
+- **8a e 8b**, riassunte con un esempio ciascuna su richiesta
+  dell'utente: approvate.
+
+**Prossimo:** il codice, dal 7b (sezione 9): primo commit, l'IR esatto
+(tipi, `wrap`, confronti senza segno nel nome), col `.vasm` identico byte
+per byte su tutti i test.
 
 ---
 

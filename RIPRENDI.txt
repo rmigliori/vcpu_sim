@@ -1,39 +1,37 @@
 LA FRASE PER RIPRENDERE (sessione chiusa il 29/12/2026, sera):
 
-  Sul ramo scalare (git switch scalare). Le sezioni 8 e 9 di
-  docs/proposta-vc.md sono approvate (§3.136). Rileggo la 4.9 (8a e 8b)
-  e ti dico cosa approvo; poi chiudiamo le aperte: il tipo nel blocco,
-  le quattro regole del 4.8, MISRA 2.7.
+  Sul ramo scalare (git switch scalare). docs/proposta-vc.md e' tutta
+  approvata (§3.136, §3.137). Cominciamo il codice del 7b, primo
+  commit: l'IR esatto.
 
-  Per Claude: leggi §0, §3.136 e §3.135 di docs/stato-lavori.md, poi la
-  4.9 di docs/proposta-vc.md. Non riproporre cio' che e' approvato. A una
-  frase senza argomento chiedi l'argomento invece di adeguarti (§3.135).
-  Prima di citare il kernel come esempio, rileggilo (grep): il 29/12 sera
-  non l'ho fatto, e ho sbagliato (§3.136).
+  Per Claude: leggi §0, §3.137, §3.136 e §3.135 di docs/stato-lavori.md,
+  poi in docs/proposta-vc.md la sezione 8 ("Deciso il 29/12: un IR
+  esatto") e la sezione 9. Prima del codice proponi la forma del primo
+  commit (cosa cambia in src/vc/, come verifichi il .vasm identico) e
+  aspetta l'approvazione, come per ogni passo. A una frase senza
+  argomento chiedi l'argomento invece di adeguarti (§3.135). Prima di
+  citare il kernel come esempio, rileggilo (grep): il 29/12 sera non
+  l'ho fatto, e ho sbagliato (§3.136).
 
 IL PROSSIMO PASSO, esattamente:
 
-  1. L'utente approva (o corregge) in docs/proposta-vc.md la 4.9: 8a (le
-     locali in memoria: le strutture e gli interi con &; la copia
-     intera; &m dove va un puntatore; addrlocal e copy nell'IR; la zona
-     del frame) e 8b (static T x; nel corpo). E le aperte della 4.9: il
-     tipo nel blocco (l'utente: serve; Claude: non lo chiede ne' la
-     copia ne' la static: chiedere l'argomento), le quattro regole del
-     4.8 (*p++, ++x, p < NULL, la chiamata nel passo del for: si' o no
-     a ognuna), MISRA 2.7 (parametri inutilizzati).
-  2. Con l'approvazione: l'elenco "Deciso" in testa al documento (la
-     riga 4 della 4.9 esce da "Proposto"), commit del documento.
-  3. Poi il codice, nell'ordine della sezione 9: 7b in TRE commit
-     (1. l'IR esatto: tipi, wrap, confronti; il .vasm IDENTICO byte per
-     byte su tutti i test, verificarlo; 2. verificatore, interprete,
-     terza colonna in tools/oracolo.py, coi mutanti: uno
-     nell'abbassamento da' gcc != IR, uno nel backend gcc = IR !=
-     vcpu_sim; 3. il lettore dell'IR e il forall, coi test scritti in IR:
-     sched_init vero nei due ordini, pool_fill come forall falso ferma
-     l'interprete); poi 8a, 8b, 9 (preprocessore e .vinc), 10
-     (adattatori e semaphore), 11 (l'ottimizzatore: piu' passi,
-     riassunto mod/ref per modulo, analisi delle dipendenze; dopo
-     semaphore).
+  1. Il 7b in TRE commit (sezione 9):
+     1. l'IR esatto: i tipi sui valori (u32 s32 ptr bool), wrap.u32 e
+        wrap.s32 al posto di zext32/sext32, load.T/store.T, i confronti
+        senza segno nel nome, i tipi in testa alla funzione, "memoria:
+        ..." in testa all'IR. Il .vasm IDENTICO byte per byte su tutti
+        i test: verificarlo (equiv.py o un diff dei .vasm contro HEAD,
+        le uscite in out/, mai nello scratchpad);
+     2. verificatore, interprete (vc --esegui-ir), terza colonna in
+        tools/oracolo.py, coi mutanti: uno nell'abbassamento da' gcc !=
+        IR, uno nel backend gcc = IR != vcpu_sim;
+     3. il lettore dell'IR e il forall, coi test scritti in IR:
+        sched_init vero nei due ordini, pool_fill come forall falso
+        ferma l'interprete.
+  2. Poi 8a, 8b, 8c (il tipo nel blocco, { 0 }, MISRA 2.7 con
+     (void)p;), 9 (preprocessore e .vinc), 10 (adattatori e
+     semaphore), 11 (l'ottimizzatore: piu' passi, riassunto mod/ref per
+     modulo, analisi delle dipendenze; dopo semaphore).
 
 Lo stato (29/12/2026):
 
@@ -63,14 +61,18 @@ Lo stato (29/12/2026):
   libera); il compilatore a piu' passi; il riassunto mod/ref per modulo,
   l'assembly scrive tutto; lo scopo dell'ottimizzatore, l'analisi delle
   dipendenze (dell'utente); il 7b in tre commit.
-- DISCUSSO IL 29/12 (§3.135), la 4.9 ancora da approvare. Gia'
+- APPROVATA IL 29/12 SERA (§3.137) la 4.9: 8a, 8b e un 8c nuovo (il
+  tipo nel blocco, l'argomento dell'utente: l'incapsulamento; { 0 };
+  MISRA 2.7 in vc con (void)p;). Approvate le quattro regole del 4.8.
+  Debito: dai byte alla struttura, coi tipi stretti.
+- DISCUSSO IL 29/12 (§3.135). Gia'
   deciso parlando: il passo 8 intero, diviso in 8a e 8b; &m dove va un
   puntatore (ritirata la proposta "solo come argomento"); la locale
   static entra; l'MDX era solo un esempio (non citarlo come motivo);
   l'aritmetica esatta e la configurazione solo di cio' che il programma
   vede (l'utente); un IR solo, non uno per tipo di CPU.
 - docs/proposta-vc.md APPROVATA (7a907dd, §3.125) nelle parti "Deciso";
-  resta "Proposto il 29/12" solo la 4.9.
+  dal 29/12 sera non resta niente da approvare.
 - L'ISA: i punti 1-12 di §3.112 tutti chiusi; i punti 13-18 e l'indice
   di vloadx decisi il 27/12 (§3.118). Restano solo regole di VC: 13 (char
   e boolean), 14 (niente double), 16 (le promozioni), 18 (debiti per

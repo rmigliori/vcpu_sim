@@ -56,12 +56,9 @@
     delle dipendenze (l'utente, 29/12, §3.136)
 9   il passo 7b prima dell'8a, in tre commit; il forall col terzo,
     insieme al lettore dell'IR; il passo 11 allargato (29/12, §3.136)
-```
-
-**Proposto il 29/12, da approvare leggendo** (§3.135):
-
-```
-4   le locali in memoria (8a) e la locale static (8b), 4.9
+4   le locali in memoria (8a), la locale static (8b), il tipo nel
+    blocco con { 0 } e MISRA 2.7 in vc con (void)p; (8c); le quattro
+    regole aggiunte al 4.8 (4.9, 29/12, §3.137)
 ```
 
 ---
@@ -552,7 +549,7 @@ il for        for (init; cond; passo) { }: i tre campi ci sono; init e'
               14.2 e' di chi scrive
 ```
 
-**Aggiunte scrivendo il codice (§3.133), da guardare:**
+**Aggiunte scrivendo il codice (§3.133), approvate il 29/12 (§3.137):**
 
 ```
 *p++          rifiutato: in C e' *(p++), il ++ postfisso lega piu' del *,
@@ -576,9 +573,9 @@ col passo in fondo al corpo. Nessuna ottimizzazione: ogni `pcb[i]` ricalcola
 20 istruzioni per livello contro le 7 dell'assembly. Lo dirà la misura di
 `semaphore`.
 
-### 4.9 Proposto il 29/12, da approvare: le locali in memoria e la locale `static`
+### 4.9 Deciso il 29/12: le locali in memoria, la locale `static`, il tipo nel blocco
 
-Il passo 8 della sezione 9, diviso in due commit come il sesto (§3.131). Il
+Il passo 8 della sezione 9, diviso in tre commit (8a, 8b, 8c). Il
 kernel le usa poco: `semaphore` niente (ogni routine che chiama
 restituisce una cosa sola, riletto in `semaphore.vasm`); `&locale` serve
 al chiamante di `buf_alloc` (`tmgr_drain`, `timeout_manager.vasm:135`),
@@ -596,8 +593,8 @@ di locali      byte); IN MEMORIA: le locali struttura, e le intere di
                la funzione; si leggono e si scrivono con load e store
 la locale      nasce con una copia di una struttura dello stesso tipo:
 struttura      MSG m = *slot; (anche p->f, una globale, a[i], un'altra
-               locale). { 0 } e { .a = x } aspettano un programma
-               che li chieda                                 MISRA 9.1
+               locale). { 0 } entra con l'8c, qui sotto; { .a = x }
+               aspetta un programma che lo chieda            MISRA 9.1
 la copia       dst = src fra due strutture dello stesso tipo, da e
 intera         verso qualunque cosa si assegni (*slot = m, g = m). Per
                valore (parametro, ritorno, espressione): MAI (4.2)
@@ -612,7 +609,7 @@ ritirato: restringeva chi scrive per semplificare il futuro ottimizzatore
 (§3.134: l'ottimizzatore non è il programmatore).
 
 **L'IR**: `d = addrlocal m` (un `ptr`: la casa in memoria; il backend fa
-`addi d, r14, off`), e `copy [a], [b], n`: n byte in blocco, un'operazione
+`addi d, r14, off`), e `copy [a], [b], n`: n byte in blocco, un'istruzione
 sola, che il backend di oggi srotola in `lwu`/`sw` parola per parola. Le
 due nascono con la loro semantica nell'interprete (sezione 8).
 
@@ -638,20 +635,38 @@ per chi scrive e' condivisa fra i task che chiamano la funzione, come una
 L'uso viene dall'utente («a volte definisco nelle procedure `static tipo
 nomeVariabile`»); il predecessore è l'`own` dell'Algol 60.
 
-**Aperte:**
+**8c, il tipo nel blocco e `{ 0 }`** (chiuso il 29/12, sera, §3.137):
 
 ```
-il tipo in     l'utente: serve. Claude: la copia non lo usa (in C due
-un blocco      strutture con tag diversi non si assegnano, verificato con
-               gcc), e la static non lo chiede (il tipo puo' stare nel
-               file); aggiunge solo un nome nascosto al resto del file.
-               Una locale automatica di quel tipo non puo' nascere senza
-               { ... }
-4.8, le        *p++, ++x, p < NULL, la chiamata nel passo del for: si'
-quattro        o no a ognuna
-MISRA 2.7      i parametri inutilizzati: oggi li rifiuta solo l'oracolo
-               (gcc -Wextra -Werror, §3.130)
+il tipo in     typedef struct { ... } REC; in un corpo: il nome vale nel
+un blocco      blocco. Un nome del blocco non nasconde un nome del file:
+               vc lo rifiuta                                 MISRA 5.3
+{ 0 }          REC r = { 0 }; per ogni locale struttura, non solo per
+               quelle col tipo del blocco: e' l'unico modo di far nascere
+               una locale di un tipo che fuori dal blocco non esiste
+MISRA 2.7      un parametro inutilizzato: vc lo rifiuta (oggi lo
+               rifiutava solo l'oracolo, gcc -Wextra -Werror). Chi lo
+               vuole inutilizzato apposta, per una firma imposta, scrive
+               (void)p; come in C
 ```
+
+**L'argomento dell'utente: l'incapsulamento.** Un record registrato come
+array di byte; una procedura lo legge e lo elabora, e produce qualcosa che
+userà il chiamante. La struttura con cui la procedura vede il record è un
+suo dettaglio: il chiamante vede solo ciò che lei produce, e nessun altro
+deve poterla nominare. È il principio della `static` locale (MISRA 8.9)
+applicato a un tipo. Claude aveva obiettato «chi lo usa?»: questo caso.
+
+**Il debito: dai byte alla struttura.** L'esempio intero chiede ciò che VC
+non ha ancora: gli array di byte (i tipi stretti, dopo `semaphore`), un
+layout che combaci col record (con soli `uint32` non può), e un modo
+lecito di passare dai byte alla struttura. In C è `memcpy(&r, buf, sizeof
+r)`: leggere i byte con un puntatore a struttura viola l'aliasing stretto
+(6.5p7), e `gcc` ottimizzando ci conta. Si decide coi tipi stretti; fino
+ad allora la locale nasce da `{ 0 }` e si riempie campo per campo.
+
+Le quattro regole del 4.8 (`*p++`, `++x`, `p < NULL`, la chiamata nel
+passo del `for`): **approvate** il 29/12.
 
 ## 5. La macchina
 
@@ -1296,6 +1311,8 @@ strutture e i puntatori), nell'ordine:
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9)
 8b la locale static (4.9)
+8c il tipo nel blocco, { 0 } per le locali struttura, MISRA 2.7 in vc
+   con (void)p; (4.9, 29/12)
 9  il preprocessore (#include, #define delle costanti) e l'header che
    genera i .vinc (sezione 6)
 10 gli adattatori e semaphore
