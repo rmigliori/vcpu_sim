@@ -66,7 +66,9 @@
 //  .extern. Partono a zero, come tutto il .data.
 //
 //  Le etichette sono _L1, _L2...: un nome _X e' dell'implementazione (C11
-//  7.1.3), e vc lo rifiuta nei sorgenti.
+//  7.1.3), e vc lo rifiuta nei sorgenti. Una static di una funzione, f.x
+//  nell'IR (§3.147), e' _S1, _S2... nell'ordine: l'assemblatore leggerebbe
+//  f.x come il campo di una struttura. Il nome dell'IR sta in commento.
 //
 //  Il .vasm si legge: ogni riga di VC sta in commento sopra le sue
 //  istruzioni.
@@ -80,6 +82,18 @@
 #define LAST_LEAF_LOCAL  7      // una foglia tiene le locali in r5..r7
 #define FIRST_SAVED_REG  10
 #define LAST_SAVED_REG   13
+
+// Il simbolo di una globale nel .vasm: il suo nome, o _Sk per una static di
+// una funzione (col punto nel nome), la k-esima nel file.
+static const char* sym_of(const IrUnit* ir, int g)
+{
+  static char buf[16];
+  if (!strchr(ir->gname[g], '.')) return ir->gname[g];
+  int k = 0;
+  for (int i = 0; i <= g; ++i) k += strchr(ir->gname[i], '.') != NULL;
+  snprintf(buf, sizeof buf, "_S%d", k);
+  return buf;
+}
 
 static int g_last_use[VC_MAX_IR + 1];   // per temporaneo: l'ultima operazione che lo legge
 static int g_reg_of[VC_MAX_IR + 1];     // per temporaneo: il suo registro, 0 se non ne ha
@@ -525,7 +539,7 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
         fprintf(out, "  %s r%d, r%d, _L%d\n", branch_mn(o->cmp, o->cty), ra, rb, o->label);
         break;
       case IR_ADDR:
-        fprintf(out, "  li r%d, %s\n", rd, ir->gname[o->sym]);
+        fprintf(out, "  li r%d, %s\n", rd, sym_of(ir, o->sym));
         break;
       case IR_ADDRLOCAL:
         fprintf(out, "  addi r%d, r14, %d\n", rd, g.loc_off[o->sym]);
@@ -578,8 +592,10 @@ int vc_backend(const IrUnit* ir, const char* origin, FILE* out)
     if (!ir->gdefined[i]) continue;
     if (!any) fprintf(out, "\n  .data\n");
     any = 1;
+    if (strchr(ir->gname[i], '.'))          // una static: il nome dell'IR
+      fprintf(out, "; %s, %d byte\n", ir->gname[i], ir->gsize[i]);
     if (!ir->gstatic[i]) fprintf(out, "  .global %s\n", ir->gname[i]);
-    fprintf(out, "%s: .space %d\n", ir->gname[i], ir->gsize[i] / 4);
+    fprintf(out, "%s: .space %d\n", sym_of(ir, i), ir->gsize[i] / 4);
   }
   return 0;
 }

@@ -1,0 +1,7 @@
+; una globale col punto nel nome e' la static di una funzione: e' static
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global f.n: 4 byte
+
+func f(): u32
+  ret 0
+endfunc

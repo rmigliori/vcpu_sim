@@ -1,0 +1,25 @@
+# tests/vc/statiche.casi — i casi dell'oracolo per statiche.c (§3.147).
+# Il formato e' scritto in tests/vc/aritmetica.casi. Le static, come le
+# globali, passano da una riga alla successiva.
+
+prossimo()
+prossimo()
+altro()
+prossimo()
+altro()
+aggiungi(5u)
+aggiungi(7u)
+giri(3u)
+giri(2u)
+giri(0u)
+ricorda(5u)
+ricorda(8u)
+storia_di(1u)
+storia_di(2u)
+storia_di(3u)
+storia_di(4u)
+storia_di(5u)
+fratelli(1u)
+fratelli(0u)
+fratelli(1u)
+fratelli(0u)

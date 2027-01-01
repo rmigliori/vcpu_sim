@@ -39,7 +39,8 @@
 //  in testa alla funzione insieme alle var; un nome e' una cosa sola, var o
 //  local. "d: ptr = addrlocal m" ne da' l'indirizzo, "copy [a], [b], n"
 //  copia n byte da b ad a, senza offset. Un parametro in memoria (§3.146) e'
-//  "local n: u32" nella firma: una locale col nome del parametro.
+//  "local n: u32" nella firma: una locale col nome del parametro. Una globale
+//  col punto nel nome, f.x, e' la static x di f (§3.147), e si scrive static.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -260,6 +261,9 @@ static int read_global(const Row* r, int i, int defined)
     i += 2;
   }
   if (!is_end(r, i)) return -1;
+  if (strchr(g_ir->gname[g], '.') && !g_ir->gstatic[g])   // §3.147
+    return vc_fail(r->line, "lettore: '%s' e' la static di una funzione (il punto nel "
+                   "nome): si scrive , static", g_ir->gname[g]);
   ++g_ir->nglob;
   return 0;
 }

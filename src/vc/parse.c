@@ -96,6 +96,12 @@ typedef struct
   Func*          f;                     // la funzione di cui si legge il corpo
   int            active[VC_MAX_VARS];   // la variabile e' visibile qui
   Func           firma;                 // la firma appena letta
+  // le static del corpo (§3.147): il nome del C, la globale che e', la riga
+  char           sname[VC_MAX_STATIC][VC_NAME];
+  int            sglob[VC_MAX_STATIC];
+  int            sline[VC_MAX_STATIC];
+  int            sactive[VC_MAX_STATIC];
+  int            nstatic;
 } Parser;
 
 // I tipi del C che VC rifiuta per nome (docs/proposta-vc.md, sezione 3).
@@ -306,6 +312,14 @@ static int find_var(Parser* p, const char* name)
   return -1;
 }
 
+// Una static del corpo col nome del C, visibile qui: il suo indice, o -1.
+static int find_static(Parser* p, const char* name)
+{
+  for (int i = p->nstatic - 1; i >= 0; --i)
+    if (p->sactive[i] && strcmp(p->sname[i], name) == 0) return i;
+  return -1;
+}
+
 static int find_func(Parser* p, const char* name)
 {
   for (int i = 0; i < p->u->nfunc; ++i)
@@ -320,8 +334,9 @@ static int find_global(Parser* p, const char* name)
   return -1;
 }
 
-// Una variabile nuova, visibile da qui alla fine del suo blocco.
-static int add_var(Parser* p, const char* name, Type type, int line, int is_param)
+// Un nome nuovo del corpo non nasconde un nome che si vede (MISRA 5.3): un
+// parametro, una locale, una static, una globale, un tipo.
+static int check_new_name(Parser* p, const char* name, int line, int is_param)
 {
   Func* f = p->f;
   int old = find_var(p, name);
@@ -332,11 +347,22 @@ static int add_var(Parser* p, const char* name, Type type, int line, int is_para
     return vc_fail(line, "'%s' nasconde %s della riga %d", name,
                    old < f->nparams ? "il parametro" : "la locale", f->vars[old].line);
   }
+  int s = find_static(p, name);
+  if (s >= 0)
+    return vc_fail(line, "'%s' nasconde la static della riga %d", name, p->sline[s]);
   int g = find_global(p, name);
   if (g >= 0)
     return vc_fail(line, "'%s' nasconde la globale della riga %d", name, p->u->glob[g].line);
   if (is_struct_name(p, name))
     return vc_fail(line, "'%s' e' il nome di un tipo", name);
+  return 0;
+}
+
+// Una variabile nuova, visibile da qui alla fine del suo blocco.
+static int add_var(Parser* p, const char* name, Type type, int line, int is_param)
+{
+  Func* f = p->f;
+  if (check_new_name(p, name, line, is_param)) return -1;
   if (f->nvars >= VC_MAX_VARS)
     return vc_fail(line, "'%s': troppe variabili (il tetto e' %d)", f->name, VC_MAX_VARS);
   Var* v = &f->vars[f->nvars];
@@ -441,7 +467,8 @@ static Expr* parse_primary(Parser* p)
       if (e) e->var = v;
       return e;
     }
-    int g = find_global(p, t->text);
+    int st = find_static(p, t->text);       // una static: la sua globale
+    int g = st >= 0 ? p->sglob[st] : find_global(p, t->text);
     if (g < 0)
     {
       vc_fail(t->line, "'%s' non e' dichiarato", t->text);
@@ -610,6 +637,53 @@ static Expr* parse_expr(Parser* p)
 // --- le istruzioni ----------------------------------------------------------
 
 static Stmt* parse_stmt(Parser* p);
+static int parse_dim(Parser* p, Type* type, const char* name, int line);
+
+// static T x; in un corpo (§3.147; docs/proposta-vc.md, 4.9): una globale
+// col nome della funzione, f.x (f.x.2 in un blocco fratello), che il corpo
+// chiama x fino alla fine del blocco. Parte a zero una volta, come le
+// globali: niente inizializzatore. Un array si', un boolean no (e' un byte in
+// memoria). Nell'IR e' "global f.x: 4 byte, static", nel .vasm _S1.
+static int parse_static_local(Parser* p)
+{
+  next(p);                                  // static
+  Type type;
+  char name[VC_NAME];
+  int line;
+  if (parse_type(p, &type, 0) || parse_name(p, "di una variabile", name, &line)) return -1;
+  if (is_punct(peek(p), "[") && parse_dim(p, &type, name, line)) return -1;
+  if (type == TY_BOOL)
+    return vc_fail(line, "'%s': un boolean in memoria non ancora in vc", name);
+  if (vc_is_struct(type) && !vc_struct_of(type)->complete)
+    return vc_fail(line, "'%s': la struttura '%s' non e' definita", name, vc_type_name(type));
+  if (is_punct(peek(p), "="))
+    return vc_fail(line, "'%s': l'inizializzatore di una static non ancora in vc (parte a "
+                   "zero)", name);
+  if (expect(p, ";") || check_new_name(p, name, line, 0)) return -1;
+  if (p->nstatic >= VC_MAX_STATIC)
+    return vc_fail(line, "'%s': troppe static (il tetto e' %d)", p->f->name, VC_MAX_STATIC);
+  if (p->u->nglob >= VC_MAX_GLOBAL)
+    return vc_fail(line, "troppe globali (il tetto e' %d)", VC_MAX_GLOBAL);
+  char full[2 * VC_NAME + 16];
+  snprintf(full, sizeof full, "%s.%s", p->f->name, name);
+  for (int k = 2; find_global(p, full) >= 0; ++k)
+    snprintf(full, sizeof full, "%s.%s.%d", p->f->name, name, k);
+  if (strlen(full) >= VC_NAME)
+    return vc_fail(line, "'%s': un nome troppo lungo per l'IR", full);
+  Global* g = &p->u->glob[p->u->nglob];
+  memset(g, 0, sizeof *g);
+  memcpy(g->name, full, VC_NAME);
+  g->type      = type;
+  g->line      = line;
+  g->is_static = 1;
+  g->defined   = 1;
+  int s = p->nstatic++;
+  memcpy(p->sname[s], name, VC_NAME);
+  p->sglob[s]   = p->u->nglob++;
+  p->sline[s]   = line;
+  p->sactive[s] = 1;
+  return 0;
+}
 
 // Un blocco dopo `what` (if (...), else, while (...)): la '{' e' obbligatoria.
 // Le locali del blocco smettono di essere visibili alla sua '}'.
@@ -618,7 +692,7 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
   const Tok* t = next(p);
   if (!is_punct(t, "{"))
     return vc_fail(t->line, "dopo '%s' ci vuole '{': le graffe sono obbligatorie", what);
-  int mark = p->f->nvars;
+  int mark = p->f->nvars, smark = p->nstatic;
   Stmt** tail = out;
   *out = NULL;
   for (;;)
@@ -627,6 +701,11 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
     if (is_punct(t, "}")) break;
     if (t->kind == TK_EOF)
       return vc_fail(t->line, "blocco senza '}'");
+    if (is_ident(t, "static"))              // non e' un'istruzione: una globale
+    {
+      if (parse_static_local(p)) return -1;
+      continue;
+    }
     Stmt* s = parse_stmt(p);
     if (!s) return -1;
     *tail = s;
@@ -635,6 +714,7 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
   if (end_line) *end_line = t->line;
   next(p);
   for (int i = mark; i < p->f->nvars; ++i) p->active[i] = 0;
+  for (int i = smark; i < p->nstatic; ++i) p->sactive[i] = 0;
   return 0;
 }
 
@@ -682,6 +762,11 @@ static Stmt* parse_simple(Parser* p, const char* term, int allow_decl)
 {
   const Tok* t = peek(p);
 
+  if (allow_decl && is_ident(t, "static"))  // dal blocco la prende parse_block
+  {
+    vc_fail(t->line, "una static si dichiara da sola in un blocco, non nel for");
+    return NULL;
+  }
   if (allow_decl && is_type_name(p, t))
   {
     Type type;
@@ -890,6 +975,7 @@ static int parse_func(Parser* p)
   Func* g = &p->firma;
   memset(g, 0, sizeof *g);
   memset(p->active, 0, sizeof p->active);
+  p->nstatic = 0;
   p->f = g;
   g->line = t->line;
   if (parse_type(p, &g->ret, 1)) return -1;

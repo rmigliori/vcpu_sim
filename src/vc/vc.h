@@ -50,6 +50,7 @@
 #define VC_MAX_FUNC   128
 #define VC_MAX_PARAM  4      // la convenzione di chiamata: r1..r4
 #define VC_MAX_VARS   64     // per funzione, parametri compresi
+#define VC_MAX_STATIC 32     // le static di una funzione (§3.147)
 #define VC_MAX_IR     16384
 #define VC_MAX_TYPES  256    // i tipi: i quattro di base, i puntatori, le strutture
 #define VC_MAX_STRUCT 64
