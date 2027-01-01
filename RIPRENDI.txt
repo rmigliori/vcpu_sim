@@ -121,10 +121,11 @@ Lo stato (01/01/2027):
   ssh banco dal VPS. Resta gdb-multiarch sul VPS. Dettagli in fondo a
   §3.113. Serve quando arriva la Pico, dopo VC.
 
-- PUSH (29/12 notte, verificato con ls-remote): master a 1dc0d8c e
-  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' ventuno commit, da
-  2646a10 (§3.136) a quello che scrive questa riga (git log --oneline
-  ed8163d..scalare). Sulla Pi git push pi
+- PUSH (01/01/2027, verificato con ls-remote): master a 1dc0d8c e
+  scalare a 70c22eb (§3.145) su Pi e GitHub. Sul VPS in piu' solo il
+  commit che scrive questa riga (git log --oneline 70c22eb..scalare).
+  Prima di dire quanti commit mancano, ls-remote: il 01/01 questa riga
+  diceva ancora ed8163d, ma i remote erano gia' a b0b0d59. Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin
   scalare (Roberto, dal VPS). Dal 29/12 ssh verso la Pi avvisa che lo
   scambio di chiavi non e' post-quantum: solo un avviso (sshd della Pi
