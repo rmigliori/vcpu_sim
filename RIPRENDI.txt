@@ -1,14 +1,15 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo l'8b):
+LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo l'8c):
 
   Sul ramo scalare (git switch scalare). Il 7b e' finito: il 3a
   (76a8675, §3.140, il lettore dell'IR), la traccia (d779542, §3.141),
   il forall (063b428, §3.142), le variabili del giro (ef9c379,
   §3.143), il giro col nome e i sedici livelli (963eb71, §3.144).
   L'8a: le locali in memoria nell'IR (6b08eba, §3.145) e nel C
-  (39e0c8b, §3.146). L'8b, la locale static (4231f82, §3.147).
-  Prossimo: l'8c.
+  (39e0c8b, §3.146). L'8b, la locale static (4231f82, §3.147). L'8c,
+  il tipo nel blocco, { 0 }, MISRA 2.7 (19b109b, §3.148): il passo 8 e'
+  finito. Prossimo: il passo 9, il preprocessore.
 
-  Per Claude: leggi §0, §3.147 e §3.146 di docs/stato-lavori.md, poi in
+  Per Claude: leggi §0, §3.148 e §3.147 di docs/stato-lavori.md, poi in
   docs/proposta-vc.md la sezione 8 ("Il forall", "Le regole della
   regione", "Le variabili del giro") e la sezione 9 (voce 8a, e la 4.9). Per l'8a proponi la
   forma prima del codice e aspetta il via. Una cosa
@@ -40,16 +41,21 @@ IL PROSSIMO PASSO, esattamente:
      decide lower.c (plan_locals).
   5. FATTO (4231f82, §3.147): l'8b, la locale static. f.x nell'IR, _S1
      nel .vasm. Il boolean in memoria resta dopo semaphore (l'utente).
-  6. L'8c (4.9): il tipo nel blocco, { 0 }, MISRA 2.7 in vc. Prima la
-     forma. Poi 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
+  6. FATTO (19b109b, §3.148): l'8c. Nomi dei tipi unici nel file (MISRA
+     5.6, 5.7); { 0 } e' "zero [a], n" nell'IR; (void)p solo sui
+     parametri. Debito coi tipi stretti: la copy di una struttura coi
+     buchi riempita campo per campo.
+  7. Il passo 9: il preprocessore (#include, #define delle costanti) e
+     l'header che genera i .vinc (sezione 6). Prima la forma. Poi 10, 11.
 
   Fuori da git, in out/7b/: vc_head (prima del 7b), vc_3a_head (prima
   del 3a), vc_3b_head (prima del forall), vc_msg_head (prima del §3.144),
   confronta.sh, confronta3a.sh, confronta3b.sh e confronta3c.sh (il
   .vasm su tutti i sorgenti), le previsioni dei mutanti
   (previsioni*.txt). In out/8a/: vc_head (prima dell'8a), confronta.sh,
-  previsioni_ir.txt, previsioni_c.txt. In out/8b/: vc_head, confronta.sh,
-  previsioni.txt.
+  previsioni_ir.txt, previsioni_c.txt. In out/8b/ e out/8c/: vc_head (il
+  vc di prima del passo, ricostruito da HEAD in un worktree),
+  confronta.sh, previsioni.txt.
 
 Lo stato (01/01/2027):
 
@@ -68,8 +74,8 @@ Lo stato (01/01/2027):
   array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140),
   d779542 (la traccia, §3.141), 063b428 (il forall, §3.142), ef9c379
   (le variabili del giro, §3.143), 963eb71 (il giro col nome, §3.144);
-  l'8a: 6b08eba (§3.145) e 39e0c8b (§3.146); l'8b 4231f82 (§3.147).
-  ctest 322/322, pulito con UBSan.
+  l'8a: 6b08eba (§3.145) e 39e0c8b (§3.146); l'8b 4231f82 (§3.147);
+  l'8c 19b109b (§3.148). ctest 337/337, pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -127,8 +133,9 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (01/01/2027, verificato con ls-remote): master a 1dc0d8c e
-  scalare a b60eb5b (§3.147) su Pi e GitHub. Sul VPS in piu' solo il
-  commit che scrive questa riga (git log --oneline b60eb5b..scalare).
+  scalare a b60eb5b (§3.147) su Pi e GitHub. Sul VPS in piu' tre
+  commit, da b1bb352 a quello che scrive questa riga (git log --oneline
+  b60eb5b..scalare).
   GitHub dal terminale di Roberto sul VPS: col "!" di Claude Code la
   passphrase non si puo' scrivere, e ssh risponde Permission denied.
   Prima di dire quanti commit mancano, ls-remote: il 01/01 questa riga

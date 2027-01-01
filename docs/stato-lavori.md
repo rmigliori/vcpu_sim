@@ -164,6 +164,13 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8c, il passo 8 finito)
+>
+> **§3.148** (`19b109b`): il tipo nel blocco (nomi unici nel file, MISRA
+> 5.6, 5.7), `{ 0 }` come `zero [a], n` nell'IR, MISRA 2.7 con `(void)p`.
+> `ctest` **337/337**, pulito con UBSan. Prossimo: **il passo 9**, il
+> preprocessore.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8b)
 >
 > **§3.147** (`4231f82`): la locale `static`. Nell'IR `global f.x: 4 byte,
@@ -4586,6 +4593,63 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.148 IL PASSO 8c: il tipo nel blocco, `{ 0 }`, MISRA 2.7 (01/01/2027)
+
+**Da dove viene.** Dopo il push (GitHub: il `!` di Claude Code non ha un
+terminale per la passphrase, e ssh dà «Permission denied»; l'utente l'ha
+fatto dal suo terminale), l'utente: «vai con la forma dell'8c». Claude ha
+proposto: i nomi dei tipi unici nel file (MISRA 5.6, 5.7, più della 5.3
+della 4.9), `{ 0 }` come `store` per campo, solo `{ 0 }` alla lettera,
+`(void)` solo sui parametri. Verificato prima con `gcc -Wunused-parameter`:
+nessun sorgente positivo ha un parametro inutilizzato, tre negativi sì, e si
+fermano prima. Poi tre domande dell'utente:
+
+- «cosa intendi con { 0 } come store per campo?»: due strade sulla stessa
+  `MSG`, A `zero [t1], 16`, B quattro `store` col tipo del campo; uguali
+  sulla macchina. Claude ha detto che col riempimento (tipi stretti) B
+  lascerebbe i buchi non scritti «come il C, che non dice niente».
+- «A e B girano solo una volta giusto?»: no, a ogni passaggio, come ogni
+  nascita di una locale: `prova(3)` dà 3, non 6. Una volta sola è la
+  `static`, e lì lo zero non è un'istruzione.
+- «si può usare A se scrivo MSG m = { 0 } e B quando si inizializza campo
+  per campo?». Rileggendo, Claude ha corretto sé stesso: il C11 (6.7.9)
+  vuole a zero anche il riempimento con `{ 0 }`. Quindi A dice ciò che dice
+  il C, e il problema della `copy` su `{ 0 }` non c'è; i campi assegnati
+  sono già `store`. L'utente: «vai».
+
+**Il codice** (`19b109b`):
+
+- IR: `zero [a], n` nel lettore, nella stampa, nel verificatore,
+  nell'interprete (una scrittura per il controllo degli accessi, i byte
+  segnati scritti) e nel backend (`sw r0` per parola).
+- `parse.c`: `parse_typedef(p, in_block)` da `parse_block`; `Struct.block`
+  e `hidden` (alla `}` del blocco); `find_struct` non vede i nascosti,
+  `find_struct_any` sì, per il nome unico e per il messaggio «qui non si
+  vede». `= { 0 }` (`Stmt.zero`); `(void)p` (`ST_USE`).
+- `types.c`: `{ 0 }` solo su una struttura; `check_params_used`.
+- `lower.c`: `{ 0 }` è `addrlocal` più `zero`.
+
+**I test.** `tests/vc/blocchi.c` con l'oracolo, i numeri coincidono coi
+conti a mano. Nove negativi in C (`zero_static` verde anche prima: la
+`static` dell'8b la copriva già), due in IR, due casi dell'interprete in
+fondo a `locali_errori.ir`. Nell'attesa di `parametro_inutilizzato` Claude
+ha scritto `[;]`: di nuovo il `;` di CMake, corretto in `\;` prima del
+codice.
+
+**I mutanti** (`out/8c/previsioni.txt`): nove, tutti presi. **D4** (`{ 0u }`
+accettato) era verde la prima volta: `{ 0u }` lo ferma già il primo
+controllo, e il mutante toccava il secondo; riscritto, è rosso. D8 (il
+backend scrive una parola in meno), dato incerto, è rosso. Il `.vasm`
+identico sui 70 sorgenti di prima e sugli IR (`locali_errori.ir` a parte:
+il `vc` di prima non legge `zero`). `ctest` **337/337**, e 337/337 con
+UBSan.
+
+**Il passo 8 è finito.** Prossimo: il 9, il preprocessore (`#include`,
+`#define` delle costanti) e l'header che genera i `.vinc` (sezione 6): la
+forma prima del codice.
 
 ---
 

@@ -779,6 +779,27 @@ MISRA 2.7      un parametro inutilizzato: vc lo rifiuta (oggi lo
                (void)p; come in C
 ```
 
+**Deciso il 1° gennaio 2027** (§3.148, l'utente: «vai»):
+
+```
+i nomi dei     un nome di tipo e' unico nel file, anche fra blocchi
+tipi           diversi: MISRA 5.6 e 5.7 (a memoria), piu' della 5.3
+               scritta sopra. Chi legge REC sa di quale si parla
+{ 0 } nell'IR  zero [a], n: tutto l'oggetto a zero (l'utente: «si puo'
+               usare A se scrivo MSG m = { 0 } e B quando si inizializza
+               campo per campo?»). Il C11 (6.7.9, a memoria) vuole a zero
+               anche il riempimento; Claude aveva detto il contrario, e si
+               e' corretto. I campi assegnati restano store
+{ 0 } e basta  { 0u } "si scrive { 0 }"; su un intero no; su una static
+               no (parte gia' da zero, nessuna istruzione)
+(void)         solo su un parametro; una locale inutilizzata si toglie
+```
+
+**Debito, coi tipi stretti:** una struttura coi buchi di riempimento,
+riempita campo per campo e poi copiata, fa leggere alla `copy` byte mai
+scritti, e l'interprete si ferma. Si decide allora: la `copy` ignora il
+riempimento, o lo segna in un altro modo.
+
 **L'argomento dell'utente: l'incapsulamento.** Un record registrato come
 array di byte; una procedura lo legge e lo elabora, e produce qualcosa che
 userà il chiamante. La struttura con cui la procedura vede il record è un
@@ -1158,6 +1179,7 @@ d = load.T [a + k]    i byte di T da a+k, letti come T        load32u, load32s
 store.T [a + k], b    b, di tipo T, scritto nei byte di T     store32
 d = addrlocal m       l'indirizzo della locale m: ptr (8a)
 copy [a], [b], n      n byte da b ad a, n multiplo di 4 (8a)
+zero [a], n           n byte a zero da a: { 0 } (8c)
 ```
 
 `cmp` è `== != < <= > >=` **senza segno nel nome**: si confrontano due
@@ -1658,7 +1680,7 @@ strutture e i puntatori), nell'ordine:
    poi il C (fatto, §3.146)
 8b la locale static (4.9; fatto, §3.147)
 8c il tipo nel blocco, { 0 } per le locali struttura, MISRA 2.7 in vc
-   con (void)p; (4.9, 29/12)
+   con (void)p; (4.9, 29/12; fatto, §3.148)
 9  il preprocessore (#include, #define delle costanti) e l'header che
    genera i .vinc (sezione 6)
 10 gli adattatori e semaphore
