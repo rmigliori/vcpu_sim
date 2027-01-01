@@ -164,6 +164,17 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, le variabili del giro)
+>
+> **§3.143: le variabili del giro** (`ef9c379`). L'indice lo dichiara il
+> `forall` (`forall i: u32 in [a, b)`), le `var` in testa al corpo sono del
+> giro, nel corpo si scrivono solo quelle, e dopo l'`endforall` non
+> esistono. L'indice della funzione (`uint32 i = 0u; for (i = 0u; ...)`)
+> riceve il suo valore dopo il ciclo da codice scritto. Gli estremi restano
+> variabili o costanti; il temporaneo si decide col passo 11. `ctest`
+> **284/284**, pulito con UBSan. Da rivedere: il giro nei messaggi, i
+> quattro livelli attraverso le chiamate. Prossimo: **l'8a**.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, il `forall`)
 >
 > **§3.142: il `forall` è fatto** (`063b428`), e con lui il 7b. Il
@@ -4541,6 +4552,89 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.143 IL 3b, TERZO COMMIT: le variabili del giro (01/01/2027)
+
+**Da dove viene.** Rivedendo le decisioni del §3.142, l'utente ha chiesto
+prima perché un temporaneo non attraversa un salto all'indietro. La
+risposta: il backend libera il registro all'ultima lettura nell'ordine del
+testo, e al giro dopo ci trova un altro valore. Poi ha chiesto cosa
+porterebbe l'altra strada per gli estremi. Deciso: **gli estremi restano
+variabili o costanti**, e se ammettere un temporaneo si decide col passo 11
+(`66ce467`). Poi: «non si può usare una variabile definita nel blocco dove
+esiste il forall come indice?», e, con un esempio, anche l'indice
+dichiarato fuori dal `for`:
+
+```c
+uint8 i;                             for (uint8 i = 0; i < 8; i++)
+for (i = 0; i < 8; i++)
+```
+
+Claude ha fatto notare che, scritte così, non sono VC: `uint8 i;` senza
+valore viola la regola del 27/12 (MISRA 9.1), `uint8` non c'è ancora, e
+mancano le `u`. Con `uint32` la prima forma compila già. Le due forme
+diventano lo stesso `forall` con l'indice suo; nella prima, dopo
+l'`endforall`, chi scrive il `forall` scrive `i = 8`, il valore che il C dà
+a `i` dopo il ciclo (`lastprivate` in OpenMP). L'utente: «vai».
+
+**Cosa cambia** (`ef9c379`):
+
+- `forall i: u32 in [a, b)`: l'indice lo dichiara il `forall`, e le `var`
+  subito dopo il `forall` sono del giro (`IrFunc.vscope`). La stampa scrive
+  due nomi uguali in `forall` fratelli come `j` e `j.2`, e il giro
+  `.ir -> .ir` resta stabile.
+- Il lettore cerca un nome fra le variabili che si vedono, e rifiuta una
+  variabile nuova che ne nasconde una. Un nome che esiste ma non si vede
+  (l'indice dopo l'`endforall`) lo legge comunque, e lo ferma il
+  verificatore: il lettore controlla la forma.
+- Il verificatore ha tre controlli generali al posto delle due regole del
+  §3.142 ("l'indice interno è suo", "l'estremo non è l'indice"):
+  - la visibilità: `'i' e' del forall della riga 5, e qui non si vede`;
+  - nel corpo si scrivono solo le variabili del suo giro;
+  - una variabile del giro si legge solo dopo essere stata scritta nel
+    giro, su ogni cammino, nello stesso insieme dei temporanei. Un salto
+    all'indietro nel corpo svuota i temporanei ma non le variabili del
+    giro, che hanno una casa fissa: quindi un ciclo interno si può
+    scrivere.
+- L'interprete non tiene più l'indice dopo l'`endforall`. Il passo
+  `forall -> ciclo` fa di tutte variabili della funzione.
+- Tolta una riga che non cambiava niente: all'`endforall` le variabili del
+  giro uscivano dall'insieme, ma dopo non si vedono comunque.
+
+**I test.** `matrice.ir`:
+- `indice` è la forma con `i` della funzione, col valore dopo scritto a
+  mano;
+- `fratelli` ha due `forall j`;
+- `limita` ha `var x`, scritta in due punti;
+- `potenze` ha un ciclo nel corpo, col contatore del giro; l'ho aggiunta
+  scrivendo le previsioni, perché il mutante G5 sarebbe sopravvissuto.
+
+Su vcpu_sim: `0 8 0 0 114 5 1 10 31 15`. **Il limite dei registri, di
+nuovo**: con l'indice suo ogni `forall` costa una variabile, e in
+`fratelli` r, j e j.2 in una foglia occupavano r5..r7, lasciando due
+registri ai temporanei. Il secondo `forall` interno scrive ora con
+`metti()`: chi chiama tiene le variabili in r10..r13, e una store dentro una
+chiamata conta come il giro che la fa. È il limite già scritto in
+`backend.c` (la casa per ordine di nascita); col passo 11 una variabile del
+giro finito potrà ridare il suo registro.
+
+I negativi riscritti; tolti `forall_indice_fuori` e `forall_estremo_indice`
+(ora impossibili o casi di visibilità); nuovi `forall_dopo`,
+`forall_var_letta`, `forall_var_esterna`, `forall_var_fuori_posto`.
+
+**I mutanti** (`out/7b/previsioni3b_giro.txt`): G1-G5 nuovi e sette di
+prima, tutti rossi. **G5** (il salto all'indietro svuota anche le variabili
+del giro) ha fatto rosso due test invece dei tre previsti. Con il mutante
+`matrice.ir` non compila, il `make` fallisce, e `vc_forall` ha eseguito il
+programma *vecchio* rimasto sul disco. Un `vasm_check` dopo un `make`
+fallito non prova niente: va guardato il `make`. Il `.vasm` è identico sui
+61 sorgenti; `ctest` **284/284**, e 284/284 con UBSan.
+
+**Prossimo:** le decisioni ancora da rivedere del §3.142 (il giro nei
+messaggi è il valore dell'indice; quattro livelli anche attraverso le
+chiamate), poi l'8a.
 
 ---
 

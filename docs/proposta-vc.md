@@ -95,6 +95,10 @@ forall        un ciclo coi giri indipendenti: il PERMESSO di eseguirli in
               cambia. Lo scrive solo il compilatore, quando l'ha
               dimostrato; in VC non c'e'. Il backend scalare lo ignora,
               quello vettoriale lo usa (sezione 8, "Il forall")
+variabile     l'indice di un forall e le var in testa al suo corpo: ogni
+del giro      giro ha le sue (su una CPU vettoriale, una corsia), e dopo
+              l'endforall non esistono. Le altre variabili sono della
+              funzione: una copia sola, di tutti i giri
 ```
 
 **Le istruzioni della macchina** (`docs/manual.md`, le tabelle):
@@ -1237,7 +1241,7 @@ elemento solo e i tipi scalari. Quanti elementi alla volta, lo decide il
 backend. Nel testo:
 
 ```
-forall i in [0, n)
+forall i: u32 in [0, n)
   t1: f32 = load.f32 [x + 4*i]    ; annotazione: indirizzo affine, passo 4
   t2: f32 = load.f32 [y + 4*i]
   t3: f32 = fmul a, t1
@@ -1265,37 +1269,73 @@ l'interprete            controlla gli ACCESSI (qui sotto). E' l'unico
 il verificatore         le regole della regione, qui sotto
 ```
 
-**Le regole della regione** (il verificatore): l'indice è una variabile
-`u32` o `s32`, e i due estremi hanno il suo tipo; si calcolano una volta,
-all'ingresso, e con il primo ≥ del secondo non si fa nessun giro. Nessun
-salto entra nel corpo o ne esce, e nel corpo non c'è `ret`. Un `forall`
-può stare in un altro, fino a quattro livelli. Nessun temporaneo entra
-nella regione o ne esce. **Nel corpo non si scrive nessuna variabile**,
-nemmeno l'indice: solo temporanei e memoria. Senza questa regola un
-`s = s + x[i]` su una variabile passerebbe per `forall`, e nei due ordini
-darebbe gli stessi numeri (gli interi esatti commutano), ma un backend
-vettoriale lo sbaglierebbe.
+**Le regole della regione** (il verificatore): l'indice è `u32` o `s32`, e
+i due estremi hanno il suo tipo; si calcolano una volta, all'ingresso, e con
+il primo ≥ del secondo non si fa nessun giro. Nessun salto entra nel corpo o
+ne esce, e nel corpo non c'è `ret`. Un `forall` può stare in un altro, fino
+a quattro livelli. Nessun temporaneo entra nella regione o ne esce.
 
-Tre conseguenze, venute scrivendo il codice (§3.142). **Gli estremi sono
-variabili o costanti, e non l'indice**: il ciclo del passo `forall -> ciclo`
-rilegge `b` a ogni giro, e una variabile che il corpo non scrive vale sempre
-quanto all'ingresso; un temporaneo vivrebbe attraverso il salto
-all'indietro, e il backend gli toglierebbe il registro all'ultima riga che
-lo legge nell'ordine del testo. *Rimandato al passo 11* (l'utente, 1°
-gennaio 2027): l'altra strada ammette un temporaneo, e il passo copia `b` in
-una variabile sua (`forall.6 = t3` prima di `i = a`). Il vincolo è solo del
-ciclo: l'interprete e il backend vettoriale leggono gli estremi una volta.
-Cadrebbero due regole (anche `[0, i)` avrebbe senso, `b` letto prima che il
-`forall` scriva `i`), e chi scrive il `forall` porterebbe fuori l'estremo
-ricalcolato dal `for` del C (`i < n - 1u`) in un temporaneo, com'è naturale.
-Il costo è lo stesso registro, solo creato dal passo invece che da chi
-scrive. Si decide col passo 11, quando c'è chi produce il `forall`:
-allargare dopo non rompe nessun IR valido oggi, stringere sì. **L'indice di un `forall` interno è suo**: è l'unica variabile
-scritta nel corpo di quello esterno, purché non sia l'indice di un `forall`
-esterno, e si legge solo dentro il `forall` interno (fuori, il giro 1 di
-quello esterno vedrebbe il valore lasciato dal giro 0). **Dopo il `forall`
-l'indice vale `b`**, o `a` se i giri sono zero, come dopo il ciclo:
-l'interprete e il passo fanno la stessa cosa, e vcpu_sim lo controlla.
+**Le variabili del giro** (§3.143, chiesto dall'utente: «una variabile
+definita nel blocco dove esiste il forall»). L'indice lo dichiara il
+`forall`, e le `var` scritte subito dopo il `forall` sono anch'esse del
+giro: ogni giro ha le sue, come una variabile dichiarata dentro il blocco di
+un `for` del C, e dopo l'`endforall` non esistono. Il contrasto, con `x =
+a[i]` nel corpo di `forall i: u32 in [0, 2)`:
+
+```
+x della funzione   una copia sola. Sulla CPU scalare il giro 0 scrive 5 e
+                   lo legge, poi il giro 1 scrive 9. Su quella vettoriale
+                   i due giri sono due corsie sulla stessa x: vince
+                   l'ultima, e il giro 0 legge 9. Nel corpo non si scrive
+x del giro         una copia per giro: sulla CPU vettoriale una corsia,
+                   come un temporaneo. Nel corpo si scrive, anche in due
+                   punti, anche in un ciclo interno
+```
+
+Quindi: **nel corpo si scrivono solo le variabili del suo giro**; quelle
+della funzione e quelle del giro di un `forall` esterno sono condivise fra i
+giri, e si leggono soltanto. Senza questa regola un `s = s + x[i]` su una
+variabile della funzione passerebbe per `forall`, e nei due ordini darebbe
+gli stessi numeri (gli interi esatti commutano), ma un backend vettoriale lo
+sbaglierebbe. Una variabile del giro **si legge solo dopo essere stata
+scritta nello stesso giro**, su ogni cammino: altrimenti leggerebbe ciò che
+ha lasciato il giro prima, ed è il controllo dei temporanei. Una variabile
+nuova non ne nasconde una che si vede (come la regola di VC sui nomi).
+
+**Le due forme del C** (l'utente). Diventano lo stesso `forall`; cambia ciò
+che viene dopo:
+
+```
+uint32 i = 0u;                       forall k: u32 in [0, 8)
+for (i = 0u; i < 8u; i++) { ... }      ...   (ogni i del C e' k)
+                                     endforall
+                                     i = 8   (il valore del C dopo il ciclo)
+
+for (uint32 i = 0u; i < 8u; i++)     forall i: u32 in [0, 8)
+{ ... }                                ...
+                                     endforall   (dopo, i non esiste)
+```
+
+Il valore dopo il ciclo lo scrive chi produce il `forall` (con estremi
+variabili: `a`, e `b` se `a < b`), e solo se il programma lo legge; in
+OpenMP è `lastprivate` (a memoria). Col passo 11, un indice `uint8` chiederà
+di dimostrare che non trabocca: `for (i = 0u; i < 300u; i++)` con `uint8 i`
+non finisce mai, e come `forall` farebbe 300 giri.
+
+**Gli estremi sono variabili o costanti** (§3.142): il ciclo del passo
+`forall -> ciclo` rilegge `b` a ogni giro, e una variabile che il corpo non
+scrive vale sempre quanto all'ingresso; un temporaneo vivrebbe attraverso
+il salto all'indietro, e il backend gli toglierebbe il registro all'ultima
+riga che lo legge nell'ordine del testo. L'indice negli estremi non si vede:
+nasce dopo. *Rimandato al passo 11* (l'utente, 1° gennaio 2027): l'altra
+strada ammette un temporaneo, e il passo copia `b` in una variabile sua
+(`forall.6 = t3` prima di `i = a`). Il vincolo è solo del ciclo:
+l'interprete e il backend vettoriale leggono gli estremi una volta. Chi
+scrive il `forall` porterebbe fuori l'estremo ricalcolato dal `for` del C
+(`i < n - 1u`) in un temporaneo, com'è naturale. Il costo è lo stesso
+registro, solo creato dal passo invece che da chi scrive. Si decide col
+passo 11, quando c'è chi produce il `forall`: allargare dopo non rompe
+nessun IR valido oggi, stringere sì.
 
 **Il controllo degli accessi** (deciso il 1° gennaio 2027, §3.140; il 29/12
 si era detto «in avanti e all'indietro»). Durante un `forall` l'interprete
@@ -1304,7 +1344,7 @@ letta; se un giro scrive ciò che un altro ha letto o scritto, o legge ciò
 che un altro ha scritto, si ferma e dice dove:
 
 ```
-tests/vc/ir/pool_fill.ir:31: esegui-ir: forall della riga 67: il giro 1
+tests/vc/ir/pool_fill.ir:31: esegui-ir: forall della riga 66: il giro 1
 legge testa+8, scritto dal giro 0 (il caso tests/vc/ir/pool_fill_forall.casi:1:
 riempi_forall())
 ```
@@ -1537,7 +1577,9 @@ strutture e i puntatori), nell'ordine:
           ciclo prima del backend. I test scritti in IR: sched_init
           con queue_init (un forall vero: 8 PCB ben formati, con
           l'interprete e su vcpu_sim) e pool_fill scritto come forall
-          (falso: ferma l'interprete); i mutanti come sempre
+          (falso: ferma l'interprete); i mutanti come sempre. Fatto
+          in tre commit (§3.141-§3.143): la traccia leggibile, il
+          forall, le variabili del giro
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9)
 8b la locale static (4.9)
