@@ -244,6 +244,12 @@ boolean   typedef uint8 boolean (AUTOSAR), non _Bool. Ci vanno solo
           rifiutato, si scrive if (n != 0u)
 ```
 
+Il `boolean` **in memoria** (una globale, un campo, `&b`, una `static`) non
+c'è ancora: è un byte, e aspetta coi tipi stretti dopo `semaphore` (fine
+della sezione 3, deciso il 28/12). In un registro c'è: locali, parametri,
+valori restituiti. Rimando scritto il 1° gennaio 2027 (§3.147), quando l'8b
+l'ha fatto ritrovare.
+
 **Niente `double` (§3.118, punto 14).** La macchina ha solo float a 32
 bit, e la Pico pure. Ma il C calcola in `double` anche senza dirlo, e
 l'oracolo vedrebbe una differenza. `vc --check` rifiuta:
@@ -743,6 +749,20 @@ per chi scrive e' condivisa fra i task che chiamano la funzione, come una
 
 L'uso viene dall'utente («a volte definisco nelle procedure `static tipo
 nomeVariabile`»); il predecessore è l'`own` dell'Algol 60.
+
+**Deciso il 1° gennaio 2027** (§3.147, l'utente: «vai»), proposto da Claude:
+
+```
+nell'IR       una globale col nome della funzione: "global cella.c: 4
+              byte, static" (f.x.2 in un blocco fratello). Il punto non
+              puo' stare in un nome del C; i messaggi dell'interprete
+              dicono cella.c+4. Il lettore la vuole static
+nel .vasm     _S1, _S2... come deciso sopra: l'assemblatore legge cella.c
+              come il campo di una struttura. Il nome dell'IR in commento
+i tipi        quelli di una globale, anche gli array (l'array locale
+              "non ancora" era lo stack); il boolean no, come le globali
+dove          come istruzione in un blocco, non nel for
+```
 
 **8c, il tipo nel blocco e `{ 0 }`** (chiuso il 29/12, sera, §3.137):
 
@@ -1636,7 +1656,7 @@ strutture e i puntatori), nell'ordine:
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9). In due commit: l'IR (local, addrlocal, copy; fatto, §3.145),
    poi il C (fatto, §3.146)
-8b la locale static (4.9)
+8b la locale static (4.9; fatto, §3.147)
 8c il tipo nel blocco, { 0 } per le locali struttura, MISRA 2.7 in vc
    con (void)p; (4.9, 29/12)
 9  il preprocessore (#include, #define delle costanti) e l'header che

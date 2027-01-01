@@ -164,6 +164,13 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8b)
+>
+> **§3.147** (`4231f82`): la locale `static`. Nell'IR `global f.x: 4 byte,
+> static`, nel `.vasm` `_S1`. Il `boolean` in memoria resta dopo
+> `semaphore` (l'utente). Corretto `vc_locali_frame` (il `;` in una regex di
+> CMake). `ctest` **322/322**, pulito con UBSan. Prossimo: **l'8c**.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8a, secondo commit)
 >
 > **§3.146** (`39e0c8b`): l'8a è finito. Nel C la locale struttura, la
@@ -4579,6 +4586,57 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.147 IL PASSO 8b: la locale `static` (01/01/2027)
+
+**Da dove viene.** L'utente: «vai». Claude ha proposto la forma per
+contrasto con la locale dell'8a (`cella()` restituisce `&c`: con una
+`static` vale, con una locale `gcc -Werror` la ferma e l'interprete dice
+fuori da ogni oggetto). Una cosa nuova rispetto alla 4.9: nell'IR il nome
+è `cella.c`, nel `.vasm` resta `_S1`. L'utente ha chiesto «cosa abbiamo
+contro i boolean?»: niente, in un registro c'è; in memoria è un byte, e
+aspetta coi tipi stretti dopo `semaphore` (§3.118 punto 13, §3.131).
+L'utente: «lasciamo il boolean come è ora, e che non lo ricordavo». Claude
+ha aggiunto il rimando nella sezione 3 della proposta. Poi «vai».
+
+**Il codice** (`4231f82`):
+
+- `parse.c`: `parse_static_local`, chiamata da `parse_block` prima di
+  `parse_stmt` (nel `for` dà «una static si dichiara da sola in un
+  blocco»). Una tabella sua nel `Parser` (il nome del C, la globale, la
+  riga, attiva fino alla fine del blocco): la `static` non entra in
+  `f->vars`, dove il backend le darebbe una casa. `check_new_name` per le
+  locali e le `static`. Il nome di un identificatore si cerca fra le
+  variabili, poi fra le `static`, poi fra le globali.
+- `leggi.c`: una globale col punto nel nome è `static`.
+- `backend.c`: `sym_of`, `_Sk` per le globali col punto, e il commento.
+
+**I test.** `tests/vc/statiche.c` con l'oracolo, i numeri coincidono coi
+conti a mano (`giri(3)` = 9, poi `giri(2)` = 11: `volte` parte da zero una
+volta, `qui` a ogni giro). `vc_statiche_simboli` legge il `.data`. Cinque
+negativi in C, uno in IR.
+
+**Due difetti nei test, trovati scrivendo questi:**
+
+- `vc_statiche_simboli` era verde col `vc` di prima. Il `;` in
+  `PASS_REGULAR_EXPRESSION` è il separatore delle liste di CMake:
+  `"^; prossimo…"` erano due espressioni, `^` e ` prossimo…`, e `^`
+  combacia con tutto. Lo stesso in **`vc_locali_frame` del §3.145**: le
+  due righe del frame erano due alternative, e bastava una. Ora `\;`, e
+  il test col valore sbagliato per una riga sola è rosso.
+- **G5 di nuovo**: coi mutanti C3 e C4 il `make` fallisce e
+  `oracolo_statiche` resta verde, perché esegue il programma vecchio.
+  Cancellato il programma, è rosso. Il mutante lo prende il `make`.
+
+**I mutanti** (`out/8b/previsioni.txt`): sette, tutti presi; C3 e C4 dal
+`make`, non dall'oracolo come previsto. Il `.vasm` identico sui 63
+sorgenti di prima e sugli IR (il `vc` di prima ricostruito da HEAD in un
+worktree, `out/8b/vc_head`). `ctest` **322/322**, e 322/322 con UBSan.
+
+**Prossimo:** l'8c (il tipo nel blocco, `{ 0 }`, MISRA 2.7 in `vc`): la
+forma prima del codice.
 
 ---
 
