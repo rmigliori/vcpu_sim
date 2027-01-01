@@ -681,6 +681,40 @@ ritirato: restringeva chi scrive per semplificare il futuro ottimizzatore
 sola, che il backend di oggi srotola in `lwu`/`sw` parola per parola. Le
 due nascono con la loro semantica nell'interprete (sezione 8).
 
+**Deciso il 1° gennaio 2027** (§3.145, l'utente: «vai»), proposto da Claude
+per contrasto:
+
+```
+local m: 8 byte    nell'IR, in testa alla funzione: memoria con un
+                   indirizzo, senza tipo, come "global". Una var resta un
+                   valore senza indirizzo; un nome e' una cosa sola
+copy [a], [b], n   a e' la destinazione, come in store; n un multiplo di
+                   4; senza offset (l'indirizzo si calcola prima)
+& su un parametro  si': nel C un parametro e' una locale (l'utente: «ok»).
+                   All'ingresso passa dal registro alla sua memoria. Il
+                   costo vero e' un altro: ogni lettura dopo e' una load,
+                   perche' chi ha ricevuto &n puo' averlo cambiato
+& su un boolean    no: "un boolean in memoria non ancora in vc", come in
+                   una struttura (la regola 13, il byte, e' aperta)
+mai scritto        l'interprete sa per ogni byte di una locale se e' stato
+                   scritto, e una load o una copy che legge un byte mai
+                   scritto si ferma. Il verificatore non puo': l'indirizzo
+                   si calcola, anche in un'altra funzione. Piu' severo del
+                   C sulla copy di una struttura scritta a meta' (6.2.6.1p6
+                   la permette): da VC non nasce; allargare dopo si puo'
+la locale del giro una locale nata dentro un giro di un forall (la
+                   chiamata dal corpo) e' di quel giro, come le variabili
+                   del giro: il controllo degli accessi non la guarda per
+                   i forall aperti quando e' nata
+due commit         prima l'IR (scritto a mano, con l'interprete e su
+                   vcpu_sim), poi il C
+```
+
+I predecessori: `alloca` e `memcpy` di LLVM (e `mem2reg`, che riporta in
+registro le locali di cui nessuno prende l'indirizzo: la stessa divisione,
+qui fatta dall'abbassamento); le variabili *addressable* di gcc; per il
+«mai scritto», Memcheck di Valgrind e MemorySanitizer.
+
 **Il frame**: dopo r15, r10..r13 e le celle, la zona delle locali in
 memoria, ognuna della sua misura, allineata a 4; la zona si arrotonda a 8.
 Il commento le nomina: `; frame di 48 byte: r15 r10, 1 cella, msg 16
@@ -1076,7 +1110,7 @@ oggi non succede, perché ogni istruzione del C finisce in un `wrap`, tranne
 gli indirizzi.
 
 **Le 16 istruzioni**, con il nome di oggi a destra (poi il `forall`, qui
-sotto, col 7b; `addrlocal` e `copy` con l'8a):
+sotto, col 7b; `addrlocal` e `copy` con l'8a, in fondo):
 
 ```
 d = add a, b          a + b esatto; con a ptr, d e' ptr       add
@@ -1095,6 +1129,8 @@ ret a, ret            ret a: a ha il tipo restituito          ret
 d = addr g            l'indirizzo della globale g: ptr        addr
 d = load.T [a + k]    i byte di T da a+k, letti come T        load32u, load32s
 store.T [a + k], b    b, di tipo T, scritto nei byte di T     store32
+d = addrlocal m       l'indirizzo della locale m: ptr (8a)
+copy [a], [b], n      n byte da b ad a, n multiplo di 4 (8a)
 ```
 
 `cmp` è `== != < <= > >=` **senza segno nel nome**: si confrontano due
@@ -1203,7 +1239,12 @@ temporanei attraverso una chiamata (il verificatore), il costo.
 **La `copy` dell'8a (4.9)**: due blocchi che si sovrappongono in parte non
 sono ammessi, come in C (6.5.16.1: comportamento indefinito); lo stesso
 blocco su se stesso sì. L'interprete si ferma su una sovrapposizione
-parziale, come su un accesso fuori da un oggetto.
+parziale, come su un accesso fuori da un oggetto. **Le locali in memoria
+nell'interprete** (§3.145): ogni chiamata crea un oggetto per ogni `local`,
+col suo nome nei messaggi (`legge m+4, mai scritto`), e il `ret` lo fa
+morire. Gli indirizzi dentro un caso non tornano indietro: un puntatore a
+una locale morta non trova quella di una chiamata dopo, ed è fuori da ogni
+oggetto.
 
 **Il `forall`: i vettori senza un tipo vettore** (29/12, sera, chiesto
 dall'utente: «lo metterei ora»; riscritto il 1° gennaio 2027, §3.140,
@@ -1586,7 +1627,8 @@ strutture e i puntatori), nell'ordine:
           in tre commit (§3.141-§3.143): la traccia leggibile, il
           forall, le variabili del giro
 8a le locali sullo stack: la locale struttura, la copia intera, &m
-   (4.9)
+   (4.9). In due commit: l'IR (local, addrlocal, copy; fatto, §3.145),
+   poi il C
 8b la locale static (4.9)
 8c il tipo nel blocco, { 0 } per le locali struttura, MISRA 2.7 in vc
    con (void)p; (4.9, 29/12)

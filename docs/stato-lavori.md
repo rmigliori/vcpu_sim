@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8a, primo commit)
+>
+> **§3.145** (`6b08eba`): le locali in memoria nell'IR. `local m: 8 byte`,
+> `addrlocal`, `copy [a], [b], n`; l'interprete ferma un byte mai scritto,
+> una copy sovrapposta, una locale morta; la locale nata in un giro è del
+> giro. Scritto a mano, con l'interprete e su vcpu_sim. `ctest`
+> **308/308**, pulito con UBSan. Prossimo: **il secondo commit dell'8a**,
+> il C; aperto il parametro in memoria in chi chiama.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il giro col nome, sedici livelli)
 >
 > **§3.144** (`963eb71`): riviste le ultime decisioni del `forall`. Il
@@ -4562,6 +4571,78 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.145 IL PASSO 8a, PRIMO COMMIT: le locali in memoria nell'IR (01/01/2027)
+
+**Da dove viene.** L'utente: «proponimi la forma dell'8a». Il C era già
+approvato nella 4.9; Claude ha proposto il resto per contrasto: `local m: 8
+byte` accanto a `var x: u32` (memoria con un indirizzo contro un valore), la
+direzione di `copy` (`scambia` coi numeri: la copia dà `{5, 3}` e 3, un
+puntatore `{5, 5}` e 5), chi va in memoria, l'interprete, il backend, due
+commit. Poi due domande:
+
+- «mostrami l'esempio C» per `&` su un parametro: `limita(&n, 100u)` in
+  `misura`, misura(250u) = 101. Verificato che `vc` accetta già `n = n +
+  1u` su un parametro (MISRA 17.8, advisory, non applicata): vietare solo
+  `&n` sarebbe una regola senza motivo. Claude ha corretto la sua frase
+  «costa un'istruzione»: in chi chiama la store prende il posto del `mov
+  r10, r1`, in una foglia è una in più; il costo vero sono le load dopo.
+  L'utente: «ok, & sul parametro sì».
+- «mostrami il controllo "mai scritto"»: `metti(p, k)` scrive la parola k
+  di m; `prova(1)` legge m+4 = 5, `prova(0)` legge m+4 mai scritto. Lo
+  stesso testo, cambia un numero: nessun controllo prima di eseguire li
+  distingue. Su vcpu_sim leggerebbe ciò che ha lasciato la chiamata prima,
+  un numero plausibile. L'utente: «vai».
+
+**Il codice** (`6b08eba`):
+
+- `vc.h`: `IR_ADDRLOCAL` (`sym` in `IrFunc.lname`), `IR_COPY` (`off` i
+  byte), `IrFunc.lname/lsize/nlocals`, `VC_MAX_LOCALS` 16.
+- `leggi.c` e la stampa: `local` in testa alla funzione (non in testa a un
+  `forall`), un nome è una cosa sola, var o local; `copy` senza offset.
+- `verifica.c`: `addrlocal` dà un `ptr`; `copy` fra due `ptr`, un multiplo di 4.
+- `esegui.c`: gli oggetti sono le globali e le locali vive (`Locale`,
+  `obj_base`/`obj_size`/`obj_name`, `where_text` per `m+4`). Gli
+  indirizzi delle locali crescono per tutto il caso; `g_scritto` un byte
+  per byte; `readable`/`writable`. Una locale nata dentro un giro non è
+  guardata dai `forall` aperti quando è nata, e non occupa la tabella.
+- `backend.c`: la zona delle locali dopo le celle, arrotondata a 8 e
+  nominata nel commento (`; frame di 24 byte: r15 r10, nv 4 byte`);
+  `addrlocal` è `addi d, r14, off`; `copy` è `lwu`/`sw` parola per parola.
+
+**I test.** `tests/vc/ir/locali.ir`, con l'interprete e su vcpu_sim
+(`tests/test_vc_locali.vasm`): `3 5 3 12 101 8 5 8200`. `vc_locali_frame`
+legge il commento del frame. `locali_errori.ir`: la sovrapposizione, la
+copy da una locale scritta a metà, la locale morta, la locale condivisa da
+due giri; `prova(0)` mai scritto. Dieci negativi del lettore e del
+verificatore. Rossi tutti e 19 col `vc` di prima.
+
+**Una scoperta**: `privata` (8200 giri, ognuno con una chiamata che ha la
+sua locale) era rosso al primo colpo anche col codice nuovo: `touch` creava
+la voce nella tabella prima di guardare il livello, e 8200 parole superavano
+le 8192. La decisione ora viene prima della voce.
+
+**I mutanti** (`out/8a/previsioni_ir.txt`): A1-A8 rossi come previsti. A5
+(le locali a `0(r14)`) scritto male la prima volta: azzerava la zona di
+tutte le funzioni e faceva rosso `vc_forall`; riscritto, solo `vc_locali`.
+A9 (la zona non arrotondata a 8) verde come previsto: vcpu_sim non chiede
+allineamento e nessun test leggeva il frame; con `vc_locali_frame` è rosso.
+Il `.vasm` identico sui 61 sorgenti e sui sei IR di prima
+(`out/8a/confronta.sh`). `ctest` **308/308**, e 308/308 con UBSan (con
+`-fstrict-flex-arrays=3`). `equiv.py` non girato: cambia solo `vc`, e il
+`.vasm` dei sorgenti di prima è identico.
+
+**Aperto per il secondo commit: il parametro in memoria in chi chiama.**
+`misura` scritta a mano tiene `n` come `var` e la scrive nella locale in
+testa: il backend la mette in r10 (`mov r10, r1`, salvato e rimesso) e poi
+`sw r10`. Lo schizzo del §3.145 (`sw r1, 8(r14)` al posto del `mov`)
+chiede che l'abbassamento o il backend sappiano che il parametro vive solo
+in memoria. Da decidere col secondo commit, col nome della copia in memoria
+(`n.mem` era un segnaposto).
+
+**Prossimo:** il secondo commit dell'8a, il C: la forma prima del codice.
 
 ---
 
