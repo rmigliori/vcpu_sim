@@ -4577,6 +4577,14 @@ e sono da rivedere con l'utente.
 - **Gli estremi sono variabili o costanti, e non l'indice.** Il ciclo
   rilegge `b` a ogni giro; un temporaneo vivrebbe attraverso il salto
   all'indietro, e l'indice come estremo si confronterebbe con se stesso.
+  *Rivista con l'utente*: chiesto perché un temporaneo non attraversa un
+  salto all'indietro (il backend libera il registro all'ultima lettura
+  nell'ordine del testo, e al giro dopo ci trova un altro valore), poi
+  cosa porterebbe l'altra strada (il passo copia `b` in una variabile sua).
+  Deciso: **la regola resta, l'altra strada si decide col passo 11**,
+  quando c'è chi produce il `forall`. Allargare dopo non rompe nessun IR
+  valido oggi; stringere sì. Scritto in `docs/proposta-vc.md`, sezione 8
+  e voce 11 della sezione 9.
 - **L'indice di un `forall` interno è suo.** Con la regola "nessuna
   variabile scritta nel corpo" i `forall` annidati sarebbero impossibili:
   quello interno scrive il suo indice. Quindi è ammesso, purché non sia

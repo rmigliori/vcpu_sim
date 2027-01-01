@@ -19,9 +19,11 @@ IL PROSSIMO PASSO, esattamente:
   0. FATTO (d779542, §3.141): la traccia leggibile. Si vede con
      out/vc x.c --esegui-ir x.casi --traccia -
      Col forall va aggiunta la riga "giro i=3 (0x3)" per ogni giro.
-  1. FATTO (063b428, §3.142): il forall. Da rivedere con l'utente le
-     decisioni prese scrivendo: gli estremi variabili o costanti e non
-     l'indice; l'indice di un forall interno e' suo e si legge solo
+  1. FATTO (063b428, §3.142): il forall. Rivista la prima decisione:
+     gli estremi restano variabili o costanti, e non l'indice; se
+     ammettere un temporaneo (copiato dal passo in una variabile sua) si
+     decide col passo 11. Da rivedere con l'utente le altre decisioni
+     prese scrivendo: l'indice di un forall interno e' suo e si legge solo
      dentro di lui; dopo il forall l'indice vale b (a se zero giri); il
      giro nei messaggi e' il valore dell'indice; quattro livelli anche
      attraverso le chiamate; i negativi in IR con --check.
@@ -105,7 +107,7 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (29/12 notte, verificato con ls-remote): master a 1dc0d8c e
-  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' quattordici commit, da
+  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' quindici commit, da
   2646a10 (§3.136) a quello che scrive questa riga (git log --oneline
   ed8163d..scalare). Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin

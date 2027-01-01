@@ -1280,7 +1280,17 @@ Tre conseguenze, venute scrivendo il codice (§3.142). **Gli estremi sono
 variabili o costanti, e non l'indice**: il ciclo del passo `forall -> ciclo`
 rilegge `b` a ogni giro, e una variabile che il corpo non scrive vale sempre
 quanto all'ingresso; un temporaneo vivrebbe attraverso il salto
-all'indietro. **L'indice di un `forall` interno è suo**: è l'unica variabile
+all'indietro, e il backend gli toglierebbe il registro all'ultima riga che
+lo legge nell'ordine del testo. *Rimandato al passo 11* (l'utente, 1°
+gennaio 2027): l'altra strada ammette un temporaneo, e il passo copia `b` in
+una variabile sua (`forall.6 = t3` prima di `i = a`). Il vincolo è solo del
+ciclo: l'interprete e il backend vettoriale leggono gli estremi una volta.
+Cadrebbero due regole (anche `[0, i)` avrebbe senso, `b` letto prima che il
+`forall` scriva `i`), e chi scrive il `forall` porterebbe fuori l'estremo
+ricalcolato dal `for` del C (`i < n - 1u`) in un temporaneo, com'è naturale.
+Il costo è lo stesso registro, solo creato dal passo invece che da chi
+scrive. Si decide col passo 11, quando c'è chi produce il `forall`:
+allargare dopo non rompe nessun IR valido oggi, stringere sì. **L'indice di un `forall` interno è suo**: è l'unica variabile
 scritta nel corpo di quello esterno, purché non sia l'indice di un `forall`
 esterno, e si legge solo dentro il `forall` interno (fuori, il giro 1 di
 quello esterno vedrebbe il valore lasciato dal giro 0). **Dopo il `forall`
@@ -1544,7 +1554,10 @@ strutture e i puntatori), nell'ordine:
    Allargato il 29/12 (deciso, sezione 8): il compilatore a piu'
    passi, il riassunto mod/ref per modulo (l'assembly scrive tutto),
    l'analisi delle dipendenze (forall, distanza, modo di accedere),
-   che sulla CPU scalare serve a non rileggere
+   che sulla CPU scalare serve a non rileggere. Da decidere qui (§3.142):
+   se un estremo del forall puo' essere un temporaneo, copiato dal
+   passo forall -> ciclo in una variabile sua (sezione 8, "Le regole
+   della regione")
 ```
 
 **Perché il passo 11 non aspetta la misura di `semaphore`.** La regola era
