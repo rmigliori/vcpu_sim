@@ -34,13 +34,16 @@
 //  toccata dentro un forall, quale giro l'ha scritta e quali giri l'hanno
 //  letta. Se un giro legge cio' che un altro ha scritto, o scrive cio' che un
 //  altro ha letto o scritto, il permesso di cambiare l'ordine e' falso, e si
-//  ferma: "forall della riga 67: il giro 1 legge testa+8, scritto dal giro 0".
-//  Il giro e' il valore dell'indice. Le variabili del giro (§3.143) non sono
+//  ferma: "forall della riga 67: il giro k=1 legge testa+8, scritto dal giro
+//  k=0". Il giro e' il valore dell'indice, col suo nome, come nella traccia
+//  (§3.144): con j da -2, "il giro j=-1". Le variabili del giro (§3.143) non sono
 //  memoria: ognuna e' di un giro solo, e il verificatore ha gia' controllato
 //  che nessun giro legga quella del giro prima. Le chiamate contano come il
 //  giro che le fa. Con i forall uno dentro l'altro il controllo e' per livello: i giri di
 //  quello interno fra loro, dentro un giro di quello esterno, e i giri di
-//  quello esterno fra loro. E' il test LRPD (Rauchwerger e Padua, 1995, a
+//  quello esterno fra loro. I livelli si contano anche attraverso le
+//  chiamate, fino a LIVELLI_ESEGUI: il tetto del verificatore,
+//  VC_FORALL_LIVELLI, e' per funzione (§3.144). E' il test LRPD (Rauchwerger e Padua, 1995, a
 //  memoria) con una tabella fissa: al piu' OMBRA_TETTO parole per forall.
 //
 //  LA TRACCIA, solo con --traccia, e' per un essere umano (§3.141): per ogni
@@ -246,14 +249,21 @@ static void trace(const IrFunc* f, const IrOp* o, const Num* vars, const Num* te
 
 // --- il forall e il controllo degli accessi (§3.142) ------------------------
 
+// I forall in corso, uno dentro l'altro anche attraverso le chiamate: un IR
+// che passa il verificatore ne ha al piu' VC_FORALL_LIVELLI per funzione, e
+// qui arriva a LIVELLI_ESEGUI con una catena di chiamate normale. La tabella
+// ha un segno per livello, ma il bss costa solo le pagine toccate (§3.144).
+#define LIVELLI_ESEGUI 16
+
 // Un forall in corso, dal piu' esterno, anche attraverso le chiamate.
 typedef struct
 {
-  int      var;             // l'indice
-  Num      cur, end;        // il giro, e il primo valore fuori
-  int      body;            // la riga dopo il forall, dove ricomincia un giro
-  uint32_t inst;            // quale esecuzione del forall: i segni vecchi non contano
-  int      line;
+  int         var;          // l'indice
+  const char* name;         // il suo nome, per il messaggio
+  Num         cur, end;     // il giro, e il primo valore fuori
+  int         body;         // la riga dopo il forall, dove ricomincia un giro
+  uint32_t    inst;         // quale esecuzione del forall: i segni vecchi non contano
+  int         line;
 } Giro;
 
 // Cio' che un livello sa di una parola: chi l'ha scritta, fino a due giri
@@ -270,13 +280,13 @@ typedef struct
 {
   uint32_t word;            // l'indirizzo diviso per 4
   int      used;
-  Segno    liv[VC_FORALL_LIVELLI];
+  Segno    liv[LIVELLI_ESEGUI];
 } Ombra;
 
 #define OMBRA_PAROLE 16384  // la tabella, una potenza di due
 #define OMBRA_TETTO  8192   // le parole ricordate: piena a meta'
 
-static Giro     g_giro[VC_FORALL_LIVELLI];
+static Giro     g_giro[LIVELLI_ESEGUI];
 static int      g_ngiri;
 static uint32_t g_inst;
 static Ombra    g_ombra[OMBRA_PAROLE];
@@ -320,9 +330,9 @@ static int touch(const IrOp* o, int obj, uint32_t word, int write)
       char a[48], b[48], where[VC_NAME + 16];
       uint32_t off = word * 4 - g_base[obj];
       snprintf(where, sizeof where, off ? "%s+%u" : "%s", g_ir->gname[obj], off);
-      return stop(o, "forall della riga %d: il giro %s %s %s, %s dal giro %s", g->line,
-                  num_text(k, a, sizeof a), write ? "scrive" : "legge", where, how,
-                  num_text(other, b, sizeof b));
+      return stop(o, "forall della riga %d: il giro %s=%s %s %s, %s dal giro %s=%s",
+                  g->line, g->name, num_text(k, a, sizeof a), write ? "scrive" : "legge",
+                  where, how, g->name, num_text(other, b, sizeof b));
     }
     if (write)
     {
@@ -475,12 +485,13 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
           pc = g_forall_end[f->first + pc - 1] + 1;
           continue;
         }
-        if (g_ngiri == VC_FORALL_LIVELLI)
+        if (g_ngiri == LIVELLI_ESEGUI)
           return stop(o, "piu' di %d forall uno dentro l'altro, anche attraverso le chiamate",
-                      VC_FORALL_LIVELLI);
+                      LIVELLI_ESEGUI);
         Giro* g = &g_giro[g_ngiri++];
         vars[o->d.n] = a;
         g->var  = o->d.n;
+        g->name = f->vars[o->d.n].name;
         g->cur  = a;
         g->end  = b;
         g->body = pc;

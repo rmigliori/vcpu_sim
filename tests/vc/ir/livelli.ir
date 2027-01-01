@@ -1,0 +1,146 @@
+; I livelli del forall attraverso le chiamate (§3.144). Il verificatore
+; conta i forall uno dentro l'altro in una funzione, fino a quattro: e' una
+; regola dell'IR. L'interprete li conta mentre esegue, anche attraverso le
+; chiamate, perche' ogni livello ha il suo segno nel controllo degli accessi:
+; li' il tetto e' suo, sedici, e non una regola.
+;
+;   profondo   tre livelli in f, e nel corpo piu' interno una chiamata a g,
+;              che ne ha tre: sei. Il verificatore accetta f e g, e
+;              l'interprete esegue: ogni giro di g scrive la sua parola di
+;              c, c[4*base + 2*d + e] = 1, e conta() ne trova 32. Sei e non
+;              cinque: se la tabella avesse un segno per quattro livelli, il
+;              quinto sarebbe liv[4], un puntatore lecito uno oltre la fine,
+;              e UBSan lo vedrebbe solo dal sesto (il mutante L4, §3.144)
+;   troppi     troppi e h2 .. h5, quattro livelli ciascuna, e ognuna chiama la
+;              successiva dal corpo piu' interno: venti. L'interprete si
+;              ferma al diciassettesimo, il primo forall di h5
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global c: 128 byte
+
+func g(base: u32)
+  forall d: u32 in [0, 2)
+    forall e: u32 in [0, 2)
+      forall z: u32 in [0, 1)
+        t1: u64 = mul base, 16
+        t2: ptr = addr c
+        t3: ptr = add t2, t1
+        t4: u64 = mul d, 8
+        t5: ptr = add t3, t4
+        t6: u64 = mul e, 4
+        t7: ptr = add t5, t6
+        store.u32 [t7], 1
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func f()
+  forall a: u32 in [0, 2)
+    forall b: u32 in [0, 2)
+      forall k: u32 in [0, 2)
+        t1: u64 = mul a, 4
+        t2: u32 = wrap.u32 t1
+        t3: u64 = mul b, 2
+        t4: u32 = wrap.u32 t3
+        t5: u33 = add t2, t4
+        t6: u32 = wrap.u32 t5
+        t7: u33 = add t6, k
+        t8: u32 = wrap.u32 t7
+        call g(t8)
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func conta(): u32
+  var i: u32, n: u32
+  i = 0
+  n = 0
+L1:
+  if i >= 32 goto L2
+  t1: u64 = mul i, 4
+  t2: ptr = addr c
+  t3: ptr = add t2, t1
+  t4: u32 = load.u32 [t3]
+  t5: u33 = add n, t4
+  t6: u32 = wrap.u32 t5
+  n = t6
+  t7: u33 = add i, 1
+  t8: u32 = wrap.u32 t7
+  i = t8
+  goto L1
+L2:
+  ret n
+endfunc
+
+func profondo(): u32
+  call f()
+  t1: u32 = call conta()
+  ret t1
+endfunc
+
+func h5()
+  forall a: u32 in [0, 1)
+    forall b: u32 in [0, 1)
+      forall k: u32 in [0, 1)
+        forall d: u32 in [0, 1)
+        endforall
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func h4()
+  forall a: u32 in [0, 1)
+    forall b: u32 in [0, 1)
+      forall k: u32 in [0, 1)
+        forall d: u32 in [0, 1)
+          call h5()
+        endforall
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func h3()
+  forall a: u32 in [0, 1)
+    forall b: u32 in [0, 1)
+      forall k: u32 in [0, 1)
+        forall d: u32 in [0, 1)
+          call h4()
+        endforall
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func h2()
+  forall a: u32 in [0, 1)
+    forall b: u32 in [0, 1)
+      forall k: u32 in [0, 1)
+        forall d: u32 in [0, 1)
+          call h3()
+        endforall
+      endforall
+    endforall
+  endforall
+  ret
+endfunc
+
+func troppi(): u32
+  forall a: u32 in [0, 1)
+    forall b: u32 in [0, 1)
+      forall k: u32 in [0, 1)
+        forall d: u32 in [0, 1)
+          call h2()
+        endforall
+      endforall
+    endforall
+  endforall
+  ret 0
+endfunc

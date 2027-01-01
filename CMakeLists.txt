@@ -912,7 +912,10 @@ endforeach()
 # stessi numeri. pool_fill e' un ciclo, e scritto come forall (pool_fill_falso)
 # l'interprete lo ferma al giro 1, sulla testa; accessi.ir ha gli altri tre
 # modi di sbagliare (legge lo scritto, scrive il letto, scrive lo scritto) e
-# un forall falso dentro uno vero. giri.ir e' la traccia.
+# un forall falso dentro uno vero; negativo nomina i giri col valore
+# dell'indice, -1 e -2 (§3.144). livelli.ir: sei forall attraverso una
+# chiamata si eseguono, venti fermano l'interprete al diciassettesimo (il
+# tetto del verificatore, quattro, e' per funzione). giri.ir e' la traccia.
 vc_object(t_vc_sched_init SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/ir/sched_init.ir)
 vc_object(t_vc_matrice SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/ir/matrice.ir)
 vasm_object(t_vc_forall_main SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_forall.vasm)
@@ -921,7 +924,8 @@ vasm_check(vc_forall MODE DUMPS EXPECT "0 8 0 0 114 5 1 10 31 15" PROGRAM test_v
 set(_vc_forall_sched_init "^0\n8\nrc=0\n$")
 set(_vc_forall_matrice "^114\n5\n1\n10\n31\n15\nrc=0\n$")
 set(_vc_forall_pool_fill "^4\n1\nrc=0\n$")
-foreach(caso sched_init matrice pool_fill)
+set(_vc_forall_livelli "^32\nrc=0\n$")
+foreach(caso sched_init matrice pool_fill livelli)
   add_test(NAME vc_forall_${caso}
            COMMAND sh -c "\"$0\" tests/vc/ir/${caso}.ir --esegui-ir tests/vc/ir/${caso}.casi 2>&1; echo rc=$?"
                    $<TARGET_FILE:vc>
@@ -930,15 +934,20 @@ foreach(caso sched_init matrice pool_fill)
                        PASS_REGULAR_EXPRESSION "${_vc_forall_${caso}}")
 endforeach()
 set(_vc_fa "esegui-ir: forall della riga")
-set(_vc_forall_pool_fill_forall "tests/vc/ir/pool_fill[.]ir:31: ${_vc_fa} 66: il giro 1 legge testa[+]8, scritto dal giro 0 [(]il caso tests/vc/ir/pool_fill_forall[.]casi:1: riempi_forall[(][)][)]\nrc=1\n$")
-set(_vc_forall_rovescia "tests/vc/ir/accessi[.]ir:23: ${_vc_fa} 17: il giro 4 legge a[+]12, scritto dal giro 3 [(]il caso [^)]*[)][)]\nrc=1\n$")
-set(_vc_forall_spinge "tests/vc/ir/accessi[.]ir:41: ${_vc_fa} 32: il giro 1 scrive a[+]4, letto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
-set(_vc_forall_sovrascrive "tests/vc/ir/accessi[.]ir:49: ${_vc_fa} 47: il giro 1 scrive a, scritto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
-set(_vc_forall_annidato "tests/vc/ir/accessi[.]ir:60: ${_vc_fa} 55: il giro 1 scrive a, scritto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
-foreach(caso pool_fill_forall rovescia spinge sovrascrive annidato)
+set(_vc_forall_pool_fill_forall "tests/vc/ir/pool_fill[.]ir:31: ${_vc_fa} 66: il giro k=1 legge testa[+]8, scritto dal giro k=0 [(]il caso tests/vc/ir/pool_fill_forall[.]casi:1: riempi_forall[(][)][)]\nrc=1\n$")
+set(_vc_forall_rovescia "tests/vc/ir/accessi[.]ir:23: ${_vc_fa} 17: il giro i=4 legge a[+]12, scritto dal giro i=3 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_spinge "tests/vc/ir/accessi[.]ir:41: ${_vc_fa} 32: il giro i=1 scrive a[+]4, letto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_sovrascrive "tests/vc/ir/accessi[.]ir:49: ${_vc_fa} 47: il giro i=1 scrive a, scritto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_annidato "tests/vc/ir/accessi[.]ir:60: ${_vc_fa} 55: il giro i=1 scrive a, scritto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_negativo "tests/vc/ir/accessi[.]ir:82: ${_vc_fa} 71: il giro j=-1 scrive a[+]4, letto dal giro j=-2 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_troppi "tests/vc/ir/livelli[.]ir:85: esegui-ir: piu' di 16 forall uno dentro l'altro, anche attraverso le chiamate [(]il caso [^)]*[)][)]\nrc=1\n$")
+foreach(caso pool_fill_forall rovescia spinge sovrascrive annidato negativo troppi)
   if(caso STREQUAL "pool_fill_forall")
     set(_ir pool_fill)
     set(_casi pool_fill_forall)
+  elseif(caso STREQUAL "troppi")
+    set(_ir livelli)
+    set(_casi livelli_troppi)
   else()
     set(_ir accessi)
     set(_casi accessi_${caso})
@@ -954,7 +963,7 @@ add_test(NAME vc_forall_traccia
          COMMAND sh -c "\"$0\" tests/vc/ir/giri.ir --esegui-ir tests/vc/ir/giri.casi --traccia - > \"$1\" && diff -u tests/vc/ir/giri.txt \"$1\""
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/giri.txt
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-foreach(src sched_init matrice pool_fill accessi giri)
+foreach(src sched_init matrice pool_fill accessi giri livelli)
   add_test(NAME vc_giro_ir_${src}
            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
                    -- $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/${src}.ir

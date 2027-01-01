@@ -1,7 +1,7 @@
-; Quattro forall falsi (§3.142): il controllo degli accessi dell'interprete
-; li ferma al primo giro che tocca una parola di un altro giro. a e' un
-; array di 8 u32; ogni funzione ha il suo .casi, perche' l'interprete si
-; ferma al primo.
+; Cinque forall falsi (§3.142, §3.144): il controllo degli accessi
+; dell'interprete li ferma al primo giro che tocca una parola di un altro
+; giro. a e' un array di 8 u32; ogni funzione ha il suo .casi, perche'
+; l'interprete si ferma al primo.
 ;
 ;   rovescia     a[i] = a[7 - i]: il giro 4 legge a[3], scritto dal giro 3
 ;                (l'esempio di docs/proposta-vc.md, sezione 8)
@@ -59,6 +59,27 @@ func annidato(): u32
       t3: ptr = add t2, t1
       store.u32 [t3], i
     endforall
+  endforall
+  ret 0
+endfunc
+
+; negativo: a[j + 2] = a[j + 3] con j s32 in [lo, 2), lo = -2 dal caso (un
+; IR non scrive costanti negative). Il giro j=-2 legge a[1] e scrive a[0],
+; il giro j=-1 scrive a[1], letto dal giro j=-2. Il messaggio nomina il giro
+; col valore dell'indice, negativo, non col numero d'ordine (§3.144).
+func negativo(lo: s32): u32
+  forall j: s32 in [lo, 2)
+    t1: s33 = add j, 3
+    t2: u32 = wrap.u32 t1
+    t3: u64 = mul t2, 4
+    t4: ptr = addr a
+    t5: ptr = add t4, t3
+    t6: u32 = load.u32 [t5]
+    t7: s33 = add j, 2
+    t8: u32 = wrap.u32 t7
+    t9: u64 = mul t8, 4
+    t10: ptr = add t4, t9
+    store.u32 [t10], t6
   endforall
   ret 0
 endfunc
