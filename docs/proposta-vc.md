@@ -83,11 +83,18 @@ wrap.s32      lo stesso, nell'intervallo con segno
 load.T        legge dalla memoria un valore di tipo T; store.T lo scrive
 addr g        l'indirizzo della globale g
 set, if       un confronto come valore (0 o 1), o come salto
-t1, t2        i temporanei: i valori intermedi senza nome
+t1, t2        i temporanei: i valori intermedi senza nome. Nel testo il
+              tipo e' scritto dove nascono: t1: s33 = sub x, y
 L1:           un'etichetta, dove salta un goto
 istruzione,   cio' che si calcola; cio' che e' vero del calcolo, e si
 annotazione   puo' ignorare (sezione 8)
-forall        un ciclo coi giri indipendenti (sezione 8)
+ciclo         nell'IR non c'e' un for: un for o un while del C diventano
+              etichette e goto, e i giri vanno nell'ordine del C
+forall        un ciclo coi giri indipendenti: il PERMESSO di eseguirli in
+              qualunque ordine, anche insieme, perche' il risultato non
+              cambia. Lo scrive solo il compilatore, quando l'ha
+              dimostrato; in VC non c'e'. Il backend scalare lo ignora,
+              quello vettoriale lo usa (sezione 8, "Il forall")
 ```
 
 **Le istruzioni della macchina** (`docs/manual.md`, le tabelle):
@@ -1036,8 +1043,8 @@ wrap.s32 a       a modulo 2^32, in [-2^31, 2^31): come gcc -fwrapv
 `3u - 5u` in C:
 
 ```
-t1 = sub x, y        ; s33    t1 vale -2: il conto esatto
-t2 = wrap.u32 t1     ; u32    t2 vale 4294967294: -2 modulo 2^32
+t1: s33 = sub x, y       ; t1 vale -2: il conto esatto
+t2: u32 = wrap.u32 t1    ; t2 vale 4294967294: -2 modulo 2^32
 ```
 
 ```
@@ -1109,6 +1116,38 @@ L1:                               L1:
   ...                               ...
 ```
 
+**Il testo dell'IR, e il lettore** (deciso il 1° gennaio 2027, §3.140).
+`vc x.ir` legge un IR scritto a mano e ne fa quello che fa con l'IR di un
+`.c`: lo verifica, lo stampa, lo esegue con l'interprete, lo passa al
+backend. Perché il testo dica tutto, tre aggiunte a ciò che `--emit-ir`
+scriveva il 29/12:
+
+```
+global celle: 48 byte, static       le globali, con la misura in byte:
+global pcb: 128 byte                  esportata, static, o extern (in un
+extern global coda: 12 byte           altro file, anche in assembly)
+extern func queue_init(ptr)         le funzioni senza corpo, coi tipi
+extern func prio(u32): u32
+t1: s33 = sub x, y                  il tipo di un temporaneo, dove nasce
+```
+
+**Il tipo del temporaneo fa parte del testo**, nella forma `nome: tipo`
+dei parametri e delle variabili; il 29/12 era un commento (`; s33`). Il
+motivo: quando gli operandi sono tutti costanti, il tipo non si ricava
+da niente. `3u + 5u` e `3 + 5` danno lo stesso `add 3, 5`, u33 il primo
+e s33 il secondo; `-1` è `sub 0, 1`. Scritto, il lettore non indovina, e
+un tipo sbagliato (`t1: u33 = sub x, y`) arriva al verificatore.
+
+**Un confronto fra due costanti lo calcola l'abbassamento**, e il
+verificatore lo rifiuta. Il tipo di un confronto (se il backend scrive
+`slt` o `sltu`) viene dagli operandi, e fra due costanti non c'è; ma due
+costanti dell'IR sono due numeri ≥ 0 (un negativo passa da una `sub`), e
+il confronto ha una risposta sola. `return 3u < 5u` è `ret 1`, `!TRUE`
+è 0: come `while (TRUE)`, che diventava già un `goto`.
+
+Un nome `t` seguito da cifre è sempre un temporaneo: una variabile di VC
+che si chiamasse `t1` darebbe un IR che il lettore rifiuta.
+
 **Il verificatore**, in `vc`, sempre acceso dopo l'abbassamento; un IR
 malformato è un errore interno:
 
@@ -1163,37 +1202,104 @@ blocco su se stesso sì. L'interprete si ferma su una sovrapposizione
 parziale, come su un accesso fuori da un oggetto.
 
 **Il `forall`: i vettori senza un tipo vettore** (29/12, sera, chiesto
-dall'utente: «lo metterei ora»). Nell'IR il vettore non è un valore: è un
-ciclo di cui l'IR conosce la forma, col corpo scritto per un elemento solo
-e i tipi scalari. Quanti elementi alla volta, lo decide il backend.
+dall'utente: «lo metterei ora»; riscritto il 1° gennaio 2027, §3.140,
+perché il testo del 29/12 non diceva da cosa si distingue).
+
+**Un ciclo e un `forall`.** Nell'IR non c'è un `for`: un `for` o un
+`while` del C diventano etichette e `goto` (`fino_a` in
+`tests/vc/forma_ir.ir`), e i giri vanno **nell'ordine del C**: il giro 1
+dopo il giro 0, e può usare ciò che il giro 0 ha lasciato. Il `forall` è
+lo stesso ciclo **più un permesso**: esegui i giri in qualunque ordine,
+anche tutti insieme, perché il risultato non cambia. Il corpo è uguale;
+cambia ciò che la macchina può fare.
 
 ```
-forall i in [0, n) {          ; i giri sono indipendenti
-  t1 = load.f32 [x + 4*i]     ; annotazione: indirizzo affine, passo 4
-  t2 = load.f32 [y + 4*i]
-  t3 = fmul a, t1
-  t4 = fadd t3, t2
+ciclo (goto)   i giri nell'ordine del C. Il caso normale: anche quando
+               la dipendenza non c'e' ma non si sa dimostrarlo
+forall         il permesso di ignorare l'ordine. Lo scrive il compilatore
+               solo quando ha DIMOSTRATO che nessun giro tocca cio' che un
+               altro scrive; in VC non c'e', si scrive sempre for
+```
+
+**Perché l'ordine conta**, su `a[i] = a[7-i]` con `a = [0 1 2 3 4 5 6 7]`.
+La CPU scalare fa un giro alla volta: il giro 4 legge `a[3]`, che il giro
+3 ha appena scritto, e il risultato è `[7 6 5 4 4 5 6 7]`. La CPU
+vettoriale, con VL ≥ 8, fa tutte le letture e poi tutte le scritture: il
+giro 4 legge il vecchio `a[3]`, e il risultato è `[7 6 5 4 3 2 1 0]`.
+Stesso programma, due risultati: non è un `forall`, e il compilatore lo
+lascia un ciclo. Il C dice il primo risultato, e `vc` deve dare quello,
+baco del programmatore compreso: il compilatore non corregge. Un contatore
+in memoria incrementato da ogni giro è lo stesso caso: otto corsie leggono
+lo stesso valore, e si perdono sette incrementi.
+
+Nell'IR il vettore non è un valore: è il `forall`, col corpo scritto per un
+elemento solo e i tipi scalari. Quanti elementi alla volta, lo decide il
+backend. Nel testo:
+
+```
+forall i in [0, n)
+  t1: f32 = load.f32 [x + 4*i]    ; annotazione: indirizzo affine, passo 4
+  t2: f32 = load.f32 [y + 4*i]
+  t3: f32 = fmul a, t1
+  t4: f32 = fadd t3, t2
   store.f32 [y + 4*i], t4
-}
+endforall
 ```
 
-(È `y[:] = a*x[:] + y[:]`; `f32`, `fmul` e `fadd` non ci sono ancora, il
-`forall` sì.) È le due specie insieme: un ciclo con le sue istruzioni, e
-l'annotazione «i giri sono indipendenti».
+(È `y[:] = a*x[:] + y[:]`; `f32`, `fmul` e `fadd` non ci sono ancora, né
+l'indirizzo `[y + 4*i]`, che oggi è una `mul` e una `add`.) È le due specie
+insieme: un ciclo con le sue istruzioni, e l'annotazione «i giri sono
+indipendenti». Si chiude con `endforall`, come `func` con `endfunc`.
 
 ```
-il backend scalare      ignora l'annotazione: un ciclo, un elemento per
-                        giro. Il ripiego della sezione 7 viene gratis
+il backend scalare      ignora il permesso: un passo forall -> ciclo (il
+                        primo del compilatore a piu' passi, qui sotto) lo
+                        fa diventare un ciclo in avanti, e il backend non
+                        lo vede. Il ripiego della sezione 7 viene gratis
 il backend vettoriale   strip-mining: setvl, e ogni istruzione del corpo
                         su VL corsie. Il load col passo 4 e' vload, con un
                         altro passo vload con lo stride, x[idx[i]] vloadx;
                         un if nel corpo e' vms* e vmerge, o le mascherate
-l'interprete            esegue i giri in avanti E all'indietro: se i numeri
-                        cambiano, l'annotazione era falsa. E' l'unico
+l'interprete            controlla gli ACCESSI (qui sotto). E' l'unico
                         controllo che non dipende da un backend
-il verificatore         i nella regione e' solo letta; nessun salto entra
-                        o esce dal corpo
+il verificatore         le regole della regione, qui sotto
 ```
+
+**Le regole della regione** (il verificatore): l'indice è una variabile
+`u32` o `s32`, e i due estremi hanno il suo tipo; si calcolano una volta,
+all'ingresso, e con il primo ≥ del secondo non si fa nessun giro. Nessun
+salto entra nel corpo o ne esce, e nel corpo non c'è `ret`. Un `forall`
+può stare in un altro, fino a quattro livelli. Nessun temporaneo entra
+nella regione o ne esce. **Nel corpo non si scrive nessuna variabile**,
+nemmeno l'indice: solo temporanei e memoria. Senza questa regola un
+`s = s + x[i]` su una variabile passerebbe per `forall`, e nei due ordini
+darebbe gli stessi numeri (gli interi esatti commutano), ma un backend
+vettoriale lo sbaglierebbe.
+
+**Il controllo degli accessi** (deciso il 1° gennaio 2027, §3.140; il 29/12
+si era detto «in avanti e all'indietro»). Durante un `forall` l'interprete
+ricorda, per ogni parola di memoria, quale giro l'ha scritta e quale l'ha
+letta; se un giro scrive ciò che un altro ha letto o scritto, o legge ciò
+che un altro ha scritto, si ferma e dice dove:
+
+```
+pool_fill.ir:31: esegui-ir: forall della riga 24: il giro 1 legge
+testa+8, scritto dal giro 0 (il caso pool_fill.casi:3: riempi())
+```
+
+I due ordini non bastavano: il contatore qui sopra dà lo stesso numero in
+avanti e all'indietro. Il controllo degli accessi li comprende: nel corpo
+non si scrivono variabili, quindi un numero che cambia con l'ordine passa
+da una parola scritta da un giro e toccata da un altro. Le chiamate contano
+come il giro che le fa. Il predecessore è il test LRPD (Rauchwerger e
+Padua, 1995, a memoria), gli array ombra a runtime.
+
+**Perché sulla CPU scalare.** Qui un `forall` falso non fa danni: diventa un
+ciclo in avanti, e i numeri sono quelli del C. Ma il primo a scrivere
+`forall` sarà il passo 11, su questo ramo, prima di ogni backend
+vettoriale: senza il controllo dell'interprete un suo errore si vedrebbe
+mesi dopo, lontano dal passo che l'ha introdotto, quando lo stesso IR (uno
+solo per tutte le CPU) arriva al backend vettoriale.
 
 **Niente tipo vettore** (`<64 x f32>` di LLVM): metterebbe `VLMAX` nell'IR,
 e il programma non lo vede (`setvl` satura apposta, `docs/manual.md` su
@@ -1221,10 +1327,11 @@ dell'abbassamento: una copia prima, o il linguaggio lo vieta.
 **Chi scrive il `forall`: il compilatore**, mai il programmatore (la regola
 del 28/12, qui sopra). Il kernel ne ha uno: `sched_init` (`scheduler.vasm`)
 chiama `queue_init` su ognuno degli otto PCB e azzera `preempted`, e ogni
-giro tocca solo il suo PCB. `pool_fill` invece è un `for`: ogni giro
+giro tocca solo il suo PCB. `pool_fill` invece è un ciclo: ogni giro
 accoda alla stessa testa e legge la coda e il contatore lasciati dal giro
 prima; all'indietro la lista uscirebbe rovesciata, e `buf_alloc`
-consegnerebbe i blocchi in un altro ordine.
+consegnerebbe i blocchi in un altro ordine. Scritto per sbaglio come
+`forall`, il controllo degli accessi lo ferma al giro 1, sulla testa.
 
 **Il compilatore a più passi** (l'utente: «sono d'accordissimo»). Fra
 l'abbassamento e il backend, passi che prendono un IR e ne danno un altro,
@@ -1387,16 +1494,24 @@ strutture e i puntatori), nell'ordine:
    1. l'IR esatto (wrap, i tipi, i confronti senza segno nel nome:
       il .vasm resta identico byte per byte su tutti i test);
    2. il verificatore, l'interprete e la terza colonna dell'oracolo;
-   3. il lettore dell'IR e il forall (29/12, sera). vc legge un file
-      di IR scritto a mano, e lo esegue con l'interprete o lo passa
-      al backend: nessun programma VC produce il forall prima del
-      passo 11, e senza il lettore nessun test lo vedrebbe. I test
-      scritti in IR: un forall vero (sched_init, con queue_init in
-      IR) da' gli stessi numeri nei due ordini, uno falso (pool_fill
-      scritto come forall) ferma l'interprete; i mutanti come
-      sempre. La regione: niente salti verso fuori e niente return
-      nel corpo, annidata si'; solo interi, le reduce col passo 11.
-      Non tocca il .vasm di nessun programma VC
+   3. il lettore dell'IR e il forall (29/12, sera), diviso in due il
+      1° gennaio 2027 (§3.140). Nessun programma VC produce il forall
+      prima del passo 11, e senza il lettore nessun test lo vedrebbe.
+      Nessuno dei due tocca il .vasm di un programma VC:
+      3a. il lettore: vc x.ir, le righe global ed extern, il tipo del
+          temporaneo nel testo (t1: s33 = ...), il confronto fra due
+          costanti calcolato dall'abbassamento. I test: il giro
+          (.c -> .ir -> .ir, lo stesso testo e lo stesso .vasm) sui
+          sorgenti di tests/vc, e i casi negativi del verificatore
+          scritti in IR (il mutante N5 di §3.139 diventa rosso);
+      3b. il forall: la regione (niente salti verso fuori, niente
+          return, nessuna variabile scritta nel corpo, annidata fino
+          a quattro livelli; solo interi, le reduce col passo 11), il
+          controllo degli accessi nell'interprete, il passo forall ->
+          ciclo prima del backend. I test scritti in IR: sched_init
+          con queue_init (un forall vero: 8 PCB ben formati, con
+          l'interprete e su vcpu_sim) e pool_fill scritto come forall
+          (falso: ferma l'interprete); i mutanti come sempre
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9)
 8b la locale static (4.9)

@@ -164,6 +164,17 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 7b, terzo commit, 3a)
+>
+> **§3.140: il 3a è fatto** (`76a8675`): il lettore dell'IR (`vc x.ir`),
+> le righe `global`/`extern`, il tipo del temporaneo nel testo (`t1: s33 =
+> ...`), il confronto fra due costanti calcolato dall'abbassamento. Il giro
+> sui 12 sorgenti; 18 casi negativi in IR, e il mutante N5 ora è rosso. Sei
+> mutanti come previsti; `ctest` **250/250**, pulito con UBSan. Chiarito
+> il `forall` (era stato letto come "il `for` dell'IR") e deciso il
+> controllo degli accessi al posto dei due ordini. Prossimo: **il 3b, il
+> `forall`**, nella forma già approvata.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 29/12/2026, notte: il 7b, secondo commit)
 >
 > **§3.139: il secondo commit del 7b è fatto** (`e5169f1`): il
@@ -4510,6 +4521,127 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.140 IL PASSO 7b, TERZO COMMIT (3a): il lettore dell'IR; il `forall` chiarito (01/01/2027)
+
+**Prima, fuori dal progetto.** Una conversazione sulle GPU, gli array
+sistolici (Kung e Leiserson, 1978) e una cella *weight-stationary* in VHDL.
+L'utente ha installato **GHDL 5.0.1** sul VPS. È stato scelto al posto di
+nvc perché è anche il lettore VHDL della sintesi aperta (`ghdl-yosys-plugin`,
+Yosys e nextpnr per Lattice ECP5/iCE40 e Gowin). La FPGA non è ancora
+scelta. La griglia 3×4 col testbench è passata (20 valori, e 20 errori su
+20 con una cella rotta apposta). I file restano fuori dal repo.
+
+**La forma proposta da Claude**, approvata con due modifiche a cose già
+decise:
+
+- **Il controllo degli accessi al posto dei due ordini** per il `forall`.
+  Con i due ordini (§3.136) non si vede un contatore in memoria incrementato
+  da ogni giro, perché avanti e indietro danno lo stesso numero. Su un
+  backend vettoriale però si perdono incrementi, e `pool_fill` ha proprio
+  questo (`count++` in `enqueue_tail`). Ora l'interprete ricorda, per ogni
+  parola, quale giro l'ha scritta e quale l'ha letta, e si ferma dicendo
+  dove. Il predecessore è il test LRPD (Rauchwerger e Padua, 1995). Va nel
+  3b.
+- **Il terzo commit diviso in due**: 3a il lettore, 3b il `forall`.
+
+**Il `forall` era stato capito male, ed è colpa del testo.** Il glossario
+diceva "un ciclo coi giri indipendenti", e l'utente, con `sched_init` che
+passa per *tutti* i PCB, aveva letto "forall" come "il `for` dell'IR". Il
+malinteso è venuto fuori solo dopo sei domande: «ma perché dobbiamo dare
+l'avviso per la CPU vettoriale», «non è un semplice ciclo?», «e quando me
+lo dici che abbiamo sia "for" che "forall"? Mica ho la palla di cristallo».
+Chiarito con `a[i] = a[7-i]` eseguito a mano. In sequenza dà
+`[7 6 5 4 4 5 6 7]`; in vettoriale con VL ≥ 8 dà `[7 6 5 4 3 2 1 0]`. Non è
+un `forall`, e il compilatore non deve "correggere" il programma: deve dare
+il risultato del C. L'utente, dopo: «per me va bene avere sia "for" che
+"forall", quindi li metterei». Due precisazioni di Claude alla sua sintesi:
+il ciclo in sequenza si usa anche quando la dipendenza *non si sa*
+escludere; la promessa deve essere vera su ogni backend, e solo quello
+vettoriale la sfrutta. Riscritti il glossario e il paragrafo del `forall`
+in `docs/proposta-vc.md` (sezione 8), per contrasto e con l'esempio.
+Regola per Claude: una cosa nuova si spiega dicendo da cosa si distingue,
+con i numeri, prima di chiederne l'approvazione.
+
+**La sintassi, discussa e approvata:**
+
+- `global g: 48 byte, static`, `extern global g: 12 byte`,
+  `extern func f(u32, ptr): u32`, `forall i in [a, b)` … `endforall`.
+- **`set.bool` proposto e ritirato.** Il tipo di un confronto si perde
+  quando gli operandi sono due costanti (`3u < 5u` e `3 < 5` danno lo
+  stesso `set 3 < 5`). L'utente: «non ho capito il "set.bool"», e poi
+  «-3 < -5 ?». Nell'IR non ci sono costanti negative: −3 è `sub 0, 3`,
+  quindi il confronto è fra due temporanei tipati. Due costanti dell'IR
+  sono due numeri ≥ 0, con una risposta sola: **l'abbassamento calcola il
+  confronto, e il verificatore lo rifiuta.** Nessun test ne aveva uno
+  (controllato sui 12 sorgenti).
+- **Il tipo del temporaneo entra nel testo**, `t1: s33 = sub x, y`. Claude
+  l'ha trovato scrivendo il lettore: `3u + 5u` e `3 + 5` danno lo stesso
+  `add 3, 5`, u33 e s33, e `-1` è `sub 0, 1` (in `strutture.c`). Qui il
+  risultato non si può calcolare prima, perché −1 non è una costante
+  dell'IR. L'utente: «direi che va bene».
+
+**Il codice** (`76a8675`): `src/vc/leggi.c` (740 righe), in due passate: la
+testa e le firme, poi i corpi. Controlla solo la forma; il resto lo dice il
+verificatore. `vc x.ir` va con `-o`, `--emit-ir`, `--esegui-ir` e
+`--check`, non con `--firme`. `lower.c` stampa la forma nuova e calcola i
+confronti fra costanti. `verifica.c` rifiuta quei confronti.
+
+**I test, visti rossi tutti e 31 col `vc` di prima:**
+
+- `vc_forma_ir`: `forma_ir.c` ha in più un'esterna, una globale extern,
+  `sempre()` (`ret 1`) e `mai()` (un `goto`). `forma_ir.ir` è riscritto a
+  mano nella forma nuova.
+- `vc_giro_*` (`cmake/vc_giro.cmake`) sui 12 sorgenti che compilano:
+  `.c → .ir → .ir` deve dare lo stesso testo e lo stesso `.vasm`, tolti i
+  commenti.
+- `vc_ir_errore_*`, in `tests/vc/ir/errori/`: 13 casi del verificatore
+  (un temporaneo attraverso una call, cioè N5; su un cammino solo;
+  attraverso un salto all'indietro; il tipo scritto sbagliato, cioè N4; il
+  `wrap` mancante; un confronto misto; una costante fuori tipo; un ptr
+  costante; un'etichetta mancante o doppia; la funzione che cade oltre la
+  fine; il confronto fra costanti; due tipi per un temporaneo) e 5 del
+  lettore.
+
+Un errore di Claude nei test, non nel codice: l'espressione regolare dei
+tre messaggi sui temporanei era troppo corta.
+
+**Il `.vasm` col `vc` di HEAD** (`out/7b/confronta3a.sh`, contro
+`out/7b/vc_3a_head`): 60 uguali e 1 diverso, `forma_ir.c`, dove doveva
+(`li r1, 1` e `j _L5`). Esattamente come previsto.
+
+**I mutanti, coi numeri scritti prima** (`out/7b/previsioni3a.txt`):
+
+```
+N5  verificatore senza la regola della call   rosso vc_ir_errore_temp_call,
+                                              solo quello. Esatto: il
+                                              verde del §3.139 e' chiuso
+V1  verificatore senza la regola del          rosso vc_ir_errore_confronto_
+    confronto fra costanti                    costanti, solo quello. Esatto
+L1  abbassamento: il confronto fra costanti   rosso vc_forma_ir, solo quello.
+    calcolato al contrario                    Esatto
+R1  lettore: ignora ", static"               rossi vc_giro di array,
+                                              forma_ir, strutture,
+                                              esegui_fuori. Esatto
+R2  lettore: ignora l'offset di [a + k]       rossi array, disposizione,
+                                              forma_ir, strutture; chiamate
+                                              (col "?") verde: non ha
+                                              offset. Dentro la previsione
+P1  stampa: il tipo del temporaneo di nuovo   19 rossi: forma_ir, i 12 giri,
+    in commento                               i 6 casi che citano un
+                                              temporaneo. Esatto
+```
+
+`ctest` **250/250**; UBSan nello scratchpad 250/250, nessun errore (i
+"runtime error" del log sono i fermi di `vcpu_sim` che alcuni test
+provocano), poi cancellato.
+
+**Prossimo: il 3b, il `forall`**, nella forma già approvata (sezione 9,
+voce 3b): la regione e le sue regole nel lettore e nel verificatore, il
+controllo degli accessi nell'interprete, il passo `forall → ciclo` prima
+del backend, `sched_init` e `pool_fill` scritti in IR.
 
 ---
 
