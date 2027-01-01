@@ -26,7 +26,20 @@
 //      comportamento indefinito, e qui si vede;
 //      su una chiamata a una funzione senza corpo, o su una globale extern:
 //      sono in assembly, e l'interprete non le ha;
-//      dopo TETTO_PASSI istruzioni in un caso: un ciclo che non finisce.
+//      dopo TETTO_PASSI istruzioni in un caso: un ciclo che non finisce;
+//      su un forall falso (qui sotto).
+//
+//  IL FORALL (§3.142) si esegue come il ciclo, i giri in avanti, ma col
+//  CONTROLLO DEGLI ACCESSI (docs/proposta-vc.md, sezione 8): per ogni parola
+//  toccata dentro un forall, quale giro l'ha scritta e quali giri l'hanno
+//  letta. Se un giro legge cio' che un altro ha scritto, o scrive cio' che un
+//  altro ha letto o scritto, il permesso di cambiare l'ordine e' falso, e si
+//  ferma: "forall della riga 67: il giro 1 legge testa+8, scritto dal giro 0".
+//  Il giro e' il valore dell'indice. Le chiamate contano come il giro che le
+//  fa. Con i forall uno dentro l'altro il controllo e' per livello: i giri di
+//  quello interno fra loro, dentro un giro di quello esterno, e i giri di
+//  quello esterno fra loro. E' il test LRPD (Rauchwerger e Padua, 1995, a
+//  memoria) con una tabella fissa: al piu' OMBRA_TETTO parole per forall.
 //
 //  LA TRACCIA, solo con --traccia, e' per un essere umano (§3.141): per ogni
 //  caso la chiamata, ogni istruzione eseguita com'e' scritta in --emit-ir coi
@@ -68,6 +81,7 @@ static FILE*         g_trace;
 static long          g_trace_lines;
 static char          g_casi[CASI_BYTES + 1];
 static const char*   g_case;                  // "x.casi:5: paga(1)", per i messaggi
+static int           g_forall_end[VC_MAX_IR]; // di un forall: la riga del suo endforall
 
 // Un numero esatto in decimale.
 static const char* num_text(Num v, char* buf, int n)
@@ -228,6 +242,116 @@ static void trace(const IrFunc* f, const IrOp* o, const Num* vars, const Num* te
   trace_line(line);
 }
 
+// --- il forall e il controllo degli accessi (§3.142) ------------------------
+
+// Un forall in corso, dal piu' esterno, anche attraverso le chiamate.
+typedef struct
+{
+  int      var;             // l'indice
+  Num      cur, end;        // il giro, e il primo valore fuori
+  int      body;            // la riga dopo il forall, dove ricomincia un giro
+  uint32_t inst;            // quale esecuzione del forall: i segni vecchi non contano
+  int      line;
+} Giro;
+
+// Cio' che un livello sa di una parola: chi l'ha scritta, fino a due giri
+// diversi che l'hanno letta (se due l'hanno letta, uno dei due non e' quello
+// che scrive).
+typedef struct
+{
+  uint32_t inst;
+  int      has_w, nr;
+  int64_t  w, r[2];
+} Segno;
+
+typedef struct
+{
+  uint32_t word;            // l'indirizzo diviso per 4
+  int      used;
+  Segno    liv[VC_FORALL_LIVELLI];
+} Ombra;
+
+#define OMBRA_PAROLE 16384  // la tabella, una potenza di due
+#define OMBRA_TETTO  8192   // le parole ricordate: piena a meta'
+
+static Giro     g_giro[VC_FORALL_LIVELLI];
+static int      g_ngiri;
+static uint32_t g_inst;
+static Ombra    g_ombra[OMBRA_PAROLE];
+static int      g_usate[OMBRA_TETTO];
+static int      g_nusate;
+
+static void ombra_clear(void)
+{
+  for (int i = 0; i < g_nusate; ++i) g_ombra[g_usate[i]].used = 0;
+  g_nusate = 0;
+}
+
+// Il giro corrente di ogni livello tocca la parola word: va bene, o si ferma.
+static int touch(const IrOp* o, int obj, uint32_t word, int write)
+{
+  uint32_t h = (word * 2654435761u) & (OMBRA_PAROLE - 1);
+  while (g_ombra[h].used && g_ombra[h].word != word) h = (h + 1) & (OMBRA_PAROLE - 1);
+  Ombra* e = &g_ombra[h];
+  if (!e->used)
+  {
+    if (g_nusate == OMBRA_TETTO)
+      return stop(o, "forall della riga %d: il controllo degli accessi ricorda %d parole, e "
+                  "i giri ne toccano di piu'", g_giro[0].line, OMBRA_TETTO);
+    memset(e, 0, sizeof *e);
+    e->used = 1;
+    e->word = word;
+    g_usate[g_nusate++] = (int)h;
+  }
+  for (int l = 0; l < g_ngiri; ++l)
+  {
+    const Giro* g = &g_giro[l];
+    Segno* sg = &e->liv[l];
+    if (sg->inst != g->inst) { memset(sg, 0, sizeof *sg); sg->inst = g->inst; }
+    int64_t k = (int64_t)g->cur, other = 0;
+    const char* how = NULL;
+    if (sg->has_w && sg->w != k) { how = "scritto"; other = sg->w; }
+    for (int i = 0; write && !how && i < sg->nr; ++i)
+      if (sg->r[i] != k) { how = "letto"; other = sg->r[i]; }
+    if (how)
+    {
+      char a[48], b[48], where[VC_NAME + 16];
+      uint32_t off = word * 4 - g_base[obj];
+      snprintf(where, sizeof where, off ? "%s+%u" : "%s", g_ir->gname[obj], off);
+      return stop(o, "forall della riga %d: il giro %s %s %s, %s dal giro %s", g->line,
+                  num_text(k, a, sizeof a), write ? "scrive" : "legge", where, how,
+                  num_text(other, b, sizeof b));
+    }
+    if (write)
+    {
+      sg->has_w = 1;
+      sg->w = k;
+    }
+    else if (sg->nr < 2 && !(sg->nr == 1 && sg->r[0] == k))
+      sg->r[sg->nr++] = k;
+  }
+  return 0;
+}
+
+// Una load o una store dentro un forall: le parole dei suoi 4 byte.
+static int check_access(const IrOp* o, int obj, Num addr, int write)
+{
+  uint32_t first = (uint32_t)addr / 4, last = ((uint32_t)addr + 3) / 4;
+  for (uint32_t w = first; w <= last; ++w)
+    if (touch(o, obj, w, write)) return -1;
+  return 0;
+}
+
+// "giro i=3 (0x3)", in testa a ogni giro.
+static void trace_giro(const IrFunc* f, const Giro* g)
+{
+  if (!g_trace) return;
+  char l[VC_NAME + 120], b[96];
+  snprintf(l, sizeof l, "%*sgiro %s=%s", 2 + 4 * g_depth, "", f->vars[g->var].name,
+           both_text(g->cur, f->vty[g->var], b, sizeof b));
+  trace_line(l);
+}
+
 static int run(const IrFunc* f, const Num* args, Num* ret)
 {
   const IrOp* ops = &g_ir->op[f->first];
@@ -328,6 +452,7 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
         if (!g_ir->gdefined[obj])
           return stop(o, "'%s' e' in assembly: l'interprete non ne ha il contenuto",
                       g_ir->gname[obj]);
+        if (g_ngiri && check_access(o, obj, addr, o->op == IR_STORE)) return -1;
         uint8_t* p = &g_mem[(uint32_t)addr - MEM_BASE];
         if (o->op == IR_STORE)
         {
@@ -339,6 +464,43 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
         for (int i = 0; i < 4; ++i) w |= (uint32_t)p[i] << (8 * i);
         r = o->ty.kind == IK_S ? (Num)(int32_t)w : (Num)w;
         break;
+      }
+      case IR_FORALL:
+      {
+        trace(f, o, vars, temps, 0, 0, a < b ? NULL : "nessun giro");
+        vars[o->d.n] = a;
+        if (a >= b)                         // nessun giro: l'indice resta a
+        {
+          pc = g_forall_end[f->first + pc - 1] + 1;
+          continue;
+        }
+        if (g_ngiri == VC_FORALL_LIVELLI)
+          return stop(o, "piu' di %d forall uno dentro l'altro, anche attraverso le chiamate",
+                      VC_FORALL_LIVELLI);
+        Giro* g = &g_giro[g_ngiri++];
+        g->var  = o->d.n;
+        g->cur  = a;
+        g->end  = b;
+        g->body = pc;
+        g->inst = ++g_inst;
+        g->line = o->line;
+        trace_giro(f, g);
+        continue;
+      }
+      case IR_ENDFORALL:
+      {
+        Giro* g = &g_giro[g_ngiri - 1];
+        if (++g->cur < g->end)              // il giro dopo
+        {
+          vars[g->var] = g->cur;
+          pc = g->body;
+          trace_giro(f, g);
+          continue;
+        }
+        vars[g->var] = g->end;              // come dopo il ciclo
+        if (--g_ngiri == 0) ombra_clear();
+        trace(f, o, vars, temps, 0, 0, NULL);
+        continue;
       }
       case IR_LABEL:
         break;
@@ -487,6 +649,8 @@ static int one_case(char* text, const char* path, int line)
   g_steps = 0;
   g_sp = 0;
   g_depth = 0;
+  g_ngiri = 0;
+  ombra_clear();
   if (run(&g_ir->func[g_ir->ffunc[c]], args, &r)) return -1;
   if (g_trace)                              // il risultato in fondo
   {
@@ -513,6 +677,14 @@ int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia)
       return -1;
     }
     next += (uint32_t)ir->gsize[i] + MEM_GAP;
+  }
+  for (int i = 0; i < ir->nfunc; ++i)       // ogni forall e il suo endforall
+  {
+    int open[VC_FORALL_LIVELLI], n = 0;
+    const IrFunc* f = &ir->func[i];
+    for (int k = f->first; k < f->first + f->nops; ++k)
+      if (ir->op[k].op == IR_FORALL && n < VC_FORALL_LIVELLI) open[n++] = k;
+      else if (ir->op[k].op == IR_ENDFORALL && n) g_forall_end[open[--n]] = k - f->first;
   }
   for (int k = 0; k < ir->nops; ++k)
     if (ir->op[k].op == IR_LABEL)

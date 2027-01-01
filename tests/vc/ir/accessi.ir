@@ -1,0 +1,68 @@
+; Quattro forall falsi (§3.142): il controllo degli accessi dell'interprete
+; li ferma al primo giro che tocca una parola di un altro giro. a e' un
+; array di 8 u32; ogni funzione ha il suo .casi, perche' l'interprete si
+; ferma al primo.
+;
+;   rovescia     a[i] = a[7 - i]: il giro 4 legge a[3], scritto dal giro 3
+;                (l'esempio di docs/proposta-vc.md, sezione 8)
+;   spinge       a[i] = a[i + 1]: il giro 1 scrive a[1], letto dal giro 0
+;   sovrascrive  a[0] = i: il giro 1 scrive a[0], scritto dal giro 0
+;   annidato     a[j] = i, j nel forall interno: dentro un giro di i i giri
+;                di j sono indipendenti, ma il giro 1 di i scrive a[0],
+;                scritto dal giro 0 di i. Lo dice il forall esterno
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global a: 32 byte
+
+func rovescia(): u32
+  var i: u32
+  forall i in [0, 8)
+    t1: s33 = sub 7, i
+    t2: u32 = wrap.u32 t1
+    t3: u64 = mul t2, 4
+    t4: ptr = addr a
+    t5: ptr = add t4, t3
+    t6: u32 = load.u32 [t5]
+    t7: u64 = mul i, 4
+    t8: ptr = add t4, t7
+    store.u32 [t8], t6
+  endforall
+  ret 0
+endfunc
+
+func spinge(): u32
+  var i: u32
+  forall i in [0, 7)
+    t1: u33 = add i, 1
+    t2: u32 = wrap.u32 t1
+    t3: u64 = mul t2, 4
+    t4: ptr = addr a
+    t5: ptr = add t4, t3
+    t6: u32 = load.u32 [t5]
+    t7: u64 = mul i, 4
+    t8: ptr = add t4, t7
+    store.u32 [t8], t6
+  endforall
+  ret 0
+endfunc
+
+func sovrascrive(): u32
+  var i: u32
+  forall i in [0, 8)
+    t1: ptr = addr a
+    store.u32 [t1], i
+  endforall
+  ret 0
+endfunc
+
+func annidato(): u32
+  var i: u32, j: u32
+  forall i in [0, 2)
+    forall j in [0, 2)
+      t1: u64 = mul j, 4
+      t2: ptr = addr a
+      t3: ptr = add t2, t1
+      store.u32 [t3], i
+    endforall
+  endforall
+  ret 0
+endfunc

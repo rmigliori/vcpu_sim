@@ -1,0 +1,17 @@
+; cinque forall uno dentro l'altro: il tetto e' quattro
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(n: u32): u32
+  var a: u32, b: u32, c: u32, d: u32, e: u32
+  forall a in [0, n)
+    forall b in [0, n)
+      forall c in [0, n)
+        forall d in [0, n)
+          forall e in [0, n)
+          endforall
+        endforall
+      endforall
+    endforall
+  endforall
+  ret 0
+endfunc

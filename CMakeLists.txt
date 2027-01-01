@@ -50,6 +50,7 @@ add_executable(vc
   src/vc/types.c
   src/vc/lower.c
   src/vc/leggi.c
+  src/vc/passi.c
   src/vc/verifica.c
   src/vc/esegui.c
   src/vc/backend.c
@@ -829,8 +830,12 @@ endforeach()
 # nessun .c poteva provare: un temporaneo vivo attraverso una call (il
 # mutante N5 di §3.139, verde fino a oggi), un tipo scritto sbagliato (N4),
 # un wrap mancante, un confronto fra due costanti. Poi gli errori del testo.
+# Dal §3.142 le regole della regione del forall. Con --check: il lettore e il
+# primo verificatore, sulla forma col forall che esegue l'interprete. Con -o
+# il verificatore dopo il passo forall -> ciclo fermerebbe da solo un
+# temporaneo che passa il bordo (il mutante F4 di §3.142).
 set(_vc_ir_v "verificatore: in f, ")
-set(_vc_ir_letto "letto senza essere scritto su ogni cammino [(]o vivo attraverso una call o un salto all'indietro[)]")
+set(_vc_ir_letto "letto senza essere scritto su ogni cammino [(]o vivo attraverso una call, un salto all'indietro o il bordo di un forall[)]")
 set(_vc_ir_err_temp_call "temp_call[.]ir:11: ${_vc_ir_v}'t3: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
 set(_vc_ir_err_temp_cammino "temp_cammino[.]ir:8: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
 set(_vc_ir_err_temp_indietro "temp_indietro[.]ir:9: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
@@ -848,16 +853,35 @@ set(_vc_ir_err_istruzione_ignota "istruzione_ignota[.]ir:5: lettore: 'neg' non e
 set(_vc_ir_err_non_dichiarata "non_dichiarata[.]ir:5: lettore: 'y' non e' una variabile di f")
 set(_vc_ir_err_temp_senza_tipo "temp_senza_tipo[.]ir:5: lettore: t1 nasce senza tipo: si scrive t1: T = [.][.][.]")
 set(_vc_ir_err_memoria_diversa "memoria_diversa[.]ir:2: lettore: vc conosce solo 'memoria: puntatore 4, u32 4, s32 4, allineamento 4'")
+set(_vc_ir_err_forall_esce "forall_esce[.]ir:7: ${_vc_ir_v}'goto L1': un salto entra in un forall o ne esce")
+set(_vc_ir_err_forall_entra "forall_entra[.]ir:6: ${_vc_ir_v}'goto L1': un salto entra in un forall o ne esce")
+set(_vc_ir_err_forall_ret "forall_ret[.]ir:7: ${_vc_ir_v}'ret 1': ret nel corpo di un forall")
+set(_vc_ir_err_forall_variabile "forall_variabile[.]ir:10: ${_vc_ir_v}'s = t2': nel corpo di un forall si scrive la variabile 's'")
+set(_vc_ir_err_forall_indice "forall_indice[.]ir:7: ${_vc_ir_v}'forall i in \\[0, 2[)]': nel corpo di un forall si scrive la variabile 'i'")
+set(_vc_ir_err_forall_indice_fuori "forall_indice_fuori[.]ir:7: ${_vc_ir_v}'t1: u33 = add j, 1': 'j', l'indice di un forall interno, letto fuori dal suo corpo")
+set(_vc_ir_err_forall_temp_entra "forall_temp_entra[.]ir:8: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
+set(_vc_ir_err_forall_temp_esce "forall_temp_esce[.]ir:9: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
+set(_vc_ir_err_forall_livelli "forall_livelli[.]ir:10: ${_vc_ir_v}'forall e in \\[0, n[)]': piu' di 4 forall uno dentro l'altro")
+set(_vc_ir_err_forall_indice_tipo "forall_indice_tipo[.]ir:6: ${_vc_ir_v}'forall p in \\[0, 4[)]': l'indice di un forall e' una variabile u32 o s32")
+set(_vc_ir_err_forall_estremo_temp "forall_estremo_temp[.]ir:8: ${_vc_ir_v}'forall i in \\[0, t2[)]': gli estremi di un forall sono variabili o costanti")
+set(_vc_ir_err_forall_estremo_tipo "forall_estremo_tipo[.]ir:6: ${_vc_ir_v}'forall i in \\[0, n[)]': il secondo estremo e' s32, ci vuole u32")
+set(_vc_ir_err_forall_estremo_indice "forall_estremo_indice[.]ir:7: ${_vc_ir_v}'forall i in \\[0, i[)]': un estremo del forall e' il suo indice")
+set(_vc_ir_err_forall_aperto "forall_aperto[.]ir:6: ${_vc_ir_v}'forall i in \\[0, n[)]': il forall non ha il suo endforall")
+set(_vc_ir_err_endforall_solo "endforall_solo[.]ir:5: ${_vc_ir_v}'endforall': un endforall senza il suo forall")
+set(_vc_ir_err_forall_parentesi "forall_parentesi[.]ir:6: lettore: ci vuole '[)]' al posto di \\]")
 set(_vc_ir_err_nome_temporaneo "nome_temporaneo[.]ir:5: lettore: 't3' e' il nome di un temporaneo, non di una variabile")
 foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              confronto_misto costante_fuori ptr_costante etichetta_mancante
              etichetta_doppia cade_oltre confronto_costanti due_tipi
              istruzione_ignota non_dichiarata temp_senza_tipo memoria_diversa
-             nome_temporaneo)
+             nome_temporaneo forall_esce forall_entra forall_ret
+             forall_variabile forall_indice forall_indice_fuori forall_temp_entra
+             forall_temp_esce forall_livelli forall_indice_tipo forall_estremo_temp
+             forall_estremo_tipo forall_estremo_indice forall_aperto
+             endforall_solo forall_parentesi)
   add_test(NAME vc_ir_errore_${caso}
-           COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
-                   $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir
-                   ${CMAKE_BINARY_DIR}/vc_ir_errore_${caso}.vasm)
+           COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
+                   $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir)
   set_tests_properties(vc_ir_errore_${caso} PROPERTIES
     PASS_REGULAR_EXPRESSION "${_vc_ir_err_${caso}}\nrc=1\n")
 endforeach()
@@ -876,6 +900,63 @@ foreach(caso fuori esterna tetto)
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(vc_esegui_${caso} PROPERTIES
                        PASS_REGULAR_EXPRESSION "${_vc_esegui_${caso}}.*rc=1")
+endforeach()
+
+# vc_forall_* — IL FORALL (01/01/2027, §3.142). Il 7b, 3b: il permesso di
+# eseguire i giri in qualunque ordine (docs/proposta-vc.md, sezione 8, "Il
+# forall"). Nessun .c lo produce: i test sono IR scritti a mano, in
+# tests/vc/ir. sched_init e matrice sono forall veri: l'interprete li esegue
+# controllando gli accessi, e vcpu_sim, dopo il passo forall -> ciclo, da' gli
+# stessi numeri. pool_fill e' un ciclo, e scritto come forall (pool_fill_falso)
+# l'interprete lo ferma al giro 1, sulla testa; accessi.ir ha gli altri tre
+# modi di sbagliare (legge lo scritto, scrive il letto, scrive lo scritto) e
+# un forall falso dentro uno vero. giri.ir e' la traccia.
+vc_object(t_vc_sched_init SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/ir/sched_init.ir)
+vc_object(t_vc_matrice SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/ir/matrice.ir)
+vasm_object(t_vc_forall_main SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_forall.vasm)
+vasm_program(test_vc_forall OBJECTS t_vc_forall_main t_vc_sched_init t_vc_matrice)
+vasm_check(vc_forall MODE DUMPS EXPECT "0 8 0 0 114 5 1 10" PROGRAM test_vc_forall)
+set(_vc_forall_sched_init "^0\n8\nrc=0\n$")
+set(_vc_forall_matrice "^114\n5\n1\n10\nrc=0\n$")
+set(_vc_forall_pool_fill "^4\n1\nrc=0\n$")
+foreach(caso sched_init matrice pool_fill)
+  add_test(NAME vc_forall_${caso}
+           COMMAND sh -c "\"$0\" tests/vc/ir/${caso}.ir --esegui-ir tests/vc/ir/${caso}.casi 2>&1; echo rc=$?"
+                   $<TARGET_FILE:vc>
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(vc_forall_${caso} PROPERTIES
+                       PASS_REGULAR_EXPRESSION "${_vc_forall_${caso}}")
+endforeach()
+set(_vc_fa "esegui-ir: forall della riga")
+set(_vc_forall_pool_fill_forall "tests/vc/ir/pool_fill[.]ir:31: ${_vc_fa} 67: il giro 1 legge testa[+]8, scritto dal giro 0 [(]il caso tests/vc/ir/pool_fill_forall[.]casi:1: riempi_forall[(][)][)]\nrc=1\n$")
+set(_vc_forall_rovescia "tests/vc/ir/accessi[.]ir:24: ${_vc_fa} 18: il giro 4 legge a[+]12, scritto dal giro 3 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_spinge "tests/vc/ir/accessi[.]ir:43: ${_vc_fa} 34: il giro 1 scrive a[+]4, letto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_sovrascrive "tests/vc/ir/accessi[.]ir:52: ${_vc_fa} 50: il giro 1 scrive a, scritto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_forall_annidato "tests/vc/ir/accessi[.]ir:64: ${_vc_fa} 59: il giro 1 scrive a, scritto dal giro 0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+foreach(caso pool_fill_forall rovescia spinge sovrascrive annidato)
+  if(caso STREQUAL "pool_fill_forall")
+    set(_ir pool_fill)
+    set(_casi pool_fill_forall)
+  else()
+    set(_ir accessi)
+    set(_casi accessi_${caso})
+  endif()
+  add_test(NAME vc_forall_${caso}
+           COMMAND sh -c "\"$0\" tests/vc/ir/${_ir}.ir --esegui-ir tests/vc/ir/${_casi}.casi 2>&1; echo rc=$?"
+                   $<TARGET_FILE:vc>
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(vc_forall_${caso} PROPERTIES
+                       PASS_REGULAR_EXPRESSION "${_vc_forall_${caso}}")
+endforeach()
+add_test(NAME vc_forall_traccia
+         COMMAND sh -c "\"$0\" tests/vc/ir/giri.ir --esegui-ir tests/vc/ir/giri.casi --traccia - > \"$1\" && diff -u tests/vc/ir/giri.txt \"$1\""
+                 $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/giri.txt
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+foreach(src sched_init matrice pool_fill accessi giri)
+  add_test(NAME vc_giro_ir_${src}
+           COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
+                   -- $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/${src}.ir
+                   ${CMAKE_BINARY_DIR}/vc_giro/ir_${src})
 endforeach()
 
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo

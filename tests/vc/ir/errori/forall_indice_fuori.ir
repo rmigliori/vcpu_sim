@@ -1,0 +1,12 @@
+; l'indice di un forall interno letto nel corpo esterno, fuori dal suo: il giro 1 vedrebbe il 2 lasciato dal giro 0
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(n: u32): u32
+  var i: u32, j: u32
+  forall i in [0, n)
+    t1: u33 = add j, 1
+    forall j in [0, 2)
+    endforall
+  endforall
+  ret 0
+endfunc

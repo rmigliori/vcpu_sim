@@ -12,6 +12,9 @@
 //  da li' tutto come per un .c. --check lo legge e lo verifica; --firme no,
 //  perche' un IR non ha i tipi di VC.
 //
+//  L'IR col forall (§3.142) e' quello che vedono l'interprete e --emit-ir;
+//  prima del backend il passo forall -> ciclo, e il verificatore di nuovo.
+//
 //  Come `vcpu_sim asm`: 0 se va bene, 1 se il sorgente ha un errore (il primo,
 //  con file e riga), 2 se la riga di comando e' sbagliata. Con un errore il
 //  .vasm non resta sul disco: un file a meta' sembrerebbe buono a make.
@@ -27,10 +30,11 @@ static char        g_src[VC_MAX_SRC + 1];
 static const char* g_line_start[VC_MAX_LINES + 2];
 static int         g_nlines;
 
-// Le tre strutture grandi stanno qui e non sullo stack.
+// Le strutture grandi stanno qui e non sullo stack.
 static TokList g_toks;
 static Unit    g_unit;
 static IrUnit  g_ir;
+static IrUnit  g_ciclo;                     // dopo il passo forall -> ciclo
 
 int vc_fail(int line, const char* fmt, ...)
 {
@@ -159,9 +163,10 @@ int main(int argc, char** argv)
     if (fclose(f)) { fprintf(stderr, "vc: errore scrivendo %s\n", ir_out); return 1; }
   }
 
+  if (vc_forall_ciclo(&g_ir, &g_ciclo) || vc_verify(&g_ciclo)) return 1;
   FILE* f = fopen(out, "w");
   if (!f) { fprintf(stderr, "vc: non riesco a scrivere %s\n", out); return 1; }
-  int rc = vc_backend(&g_ir, in, f);
+  int rc = vc_backend(&g_ciclo, in, f);
   if (fclose(f)) { fprintf(stderr, "vc: errore scrivendo %s\n", out); rc = -1; }
   if (rc) { remove(out); return 1; }
   return 0;

@@ -1,0 +1,105 @@
+; Due forall uno dentro l'altro (§3.142): m[i][j + 2] = 10*i + j, con i u32 in
+; [0, 3) e j s32 in [lo, 2). Ogni giro scrive la sua parola e non legge la
+; memoria. Un IR non scrive costanti negative: prova_m passa lo = -2 (sub 0,
+; 2) come parametro, e somma() restituisce la somma dei dodici numeri:
+; 4*10*(0+1+2) + 3*(-2-1+0+1) = 114. Con l'interprete e, dopo il passo
+; forall -> ciclo, su vcpu_sim (tests/test_vc_forall.vasm).
+;
+; riempi_m e' una foglia: i e j stanno in r5 e r6, e ai temporanei restano
+; r7..r9 (src/vc/backend.c). Per questo il corpo calcola prima l'indirizzo e
+; poi il valore: mai piu' di tre registri insieme.
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global m: 48 byte
+
+func riempi_m(lo: s32)
+  var i: u32, j: s32
+  forall i in [0, 3)
+    forall j in [lo, 2)
+      t1: u64 = mul i, 16
+      t2: ptr = addr m
+      t3: ptr = add t2, t1
+      t4: s33 = add j, 2
+      t5: u32 = wrap.u32 t4
+      t6: u64 = mul t5, 4
+      t7: ptr = add t3, t6
+      t8: u64 = mul i, 10
+      t9: s32 = wrap.s32 t8
+      t10: s33 = add t9, j
+      t11: s32 = wrap.s32 t10
+      store.s32 [t7], t11
+    endforall
+  endforall
+  ret
+endfunc
+
+func somma(): s32
+  var k: u32, s: s32
+  k = 0
+  s = 0
+L1:
+  if k >= 12 goto L2
+  t1: u64 = mul k, 4
+  t2: ptr = addr m
+  t3: ptr = add t2, t1
+  t4: s32 = load.s32 [t3]
+  t5: s33 = add s, t4
+  t6: s32 = wrap.s32 t5
+  s = t6
+  t7: u33 = add k, 1
+  t8: u32 = wrap.u32 t7
+  k = t8
+  goto L1
+L2:
+  ret s
+endfunc
+
+func prova_m(): s32
+  t1: s33 = sub 0, 2
+  t2: s32 = wrap.s32 t1
+  call riempi_m(t2)
+  t3: s32 = call somma()
+  ret t3
+endfunc
+
+; L'indice dopo il forall vale b, o a se i giri sono zero, come dopo il
+; ciclo: indice(5) = 5, indice(0) = 1.
+func indice(n: u32): u32
+  var i: u32
+  forall i in [1, n)
+  endforall
+  ret i
+endfunc
+
+; Due forall fratelli dentro un terzo: riga r di a, prima a[4r + j] = j, poi
+; a[4r + 1 - j] = 10 + j. Il secondo riscrive cio' che il primo ha scritto, ma
+; dopo di lui, nello stesso giro di r: e' giusto. fratelli() = a[5] = 10.
+global a: 32 byte
+
+func fratelli(): u32
+  var r: u32, j: u32
+  forall r in [0, 2)
+    forall j in [0, 2)
+      t1: u64 = mul r, 16
+      t2: ptr = addr a
+      t3: ptr = add t2, t1
+      t4: u64 = mul j, 4
+      t5: ptr = add t3, t4
+      store.u32 [t5], j
+    endforall
+    forall j in [0, 2)
+      t6: u64 = mul r, 16
+      t7: ptr = addr a
+      t8: ptr = add t7, t6
+      t9: s33 = sub 1, j
+      t10: u32 = wrap.u32 t9
+      t11: u64 = mul t10, 4
+      t12: ptr = add t8, t11
+      t13: u33 = add j, 10
+      t14: u32 = wrap.u32 t13
+      store.u32 [t12], t14
+    endforall
+  endforall
+  t15: ptr = addr a
+  t16: u32 = load.u32 [t15 + 20]
+  ret t16
+endfunc

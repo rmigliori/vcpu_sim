@@ -1,0 +1,93 @@
+; sched_init di rtos/scheduler/impl/src/scheduler.vasm scritta in IR, col
+; forall (§3.142): un forall vero. Ogni giro chiama queue_init sul suo PCB e
+; ne azzera preempted, e non tocca altro: nessun giro legge o scrive cio' che
+; un altro scrive. Il PCB (rtos/scheduler/interface/tcb/tcb.vinc) e' 16 byte:
+; la coda (HEAD: fwd +0, bwd +4, count +8) e preempted a +12.
+;
+; sporca() mette in ogni PCB dei numeri sbagliati, buoni() conta i PCB ben
+; formati: fwd = bwd = &se stesso, count = 0, preempted = 0. prova() fa le
+; tre cose e restituisce 8. Col main di tests/test_vc_sched_init.vasm gira
+; anche su vcpu_sim, dopo il passo forall -> ciclo.
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global pcb: 128 byte
+
+func queue_init(h: ptr)
+  store.ptr [h], h
+  store.ptr [h + 4], h
+  store.u32 [h + 8], 0
+  ret
+endfunc
+
+func sched_init()
+  var i: u32
+  forall i in [0, 8)
+    t1: u64 = mul i, 16
+    t2: ptr = addr pcb
+    t3: ptr = add t2, t1
+    call queue_init(t3)
+    t4: u64 = mul i, 16
+    t5: ptr = addr pcb
+    t6: ptr = add t5, t4
+    store.u32 [t6 + 12], 0
+  endforall
+  ret
+endfunc
+
+func sporca()
+  var i: u32
+  i = 0
+L1:
+  if i >= 8 goto L2
+  t1: u64 = mul i, 16
+  t2: ptr = addr pcb
+  t3: ptr = add t2, t1
+  store.ptr [t3], 0
+  store.u32 [t3 + 8], 5
+  t4: u33 = add i, 1
+  t5: u32 = wrap.u32 t4
+  store.u32 [t3 + 12], t5
+  i = t5
+  goto L1
+L2:
+  ret
+endfunc
+
+func buoni(): u32
+  var i: u32, n: u32, p: ptr
+  i = 0
+  n = 0
+L3:
+  if i >= 8 goto L4
+  t1: u64 = mul i, 16
+  t2: ptr = addr pcb
+  t3: ptr = add t2, t1
+  p = t3
+  t4: u33 = add i, 1
+  t5: u32 = wrap.u32 t4
+  i = t5
+  t6: ptr = load.ptr [p]
+  if t6 != p goto L3
+  t7: ptr = load.ptr [p + 4]
+  if t7 != p goto L3
+  t8: u32 = load.u32 [p + 8]
+  if t8 != 0 goto L3
+  t9: u32 = load.u32 [p + 12]
+  if t9 != 0 goto L3
+  t10: u33 = add n, 1
+  t11: u32 = wrap.u32 t10
+  n = t11
+  goto L3
+L4:
+  ret n
+endfunc
+
+func prova(): u32
+  call sporca()
+  t1: u32 = call buoni()
+  if t1 != 0 goto L5
+  call sched_init()
+  t2: u32 = call buoni()
+  ret t2
+L5:
+  ret 99
+endfunc

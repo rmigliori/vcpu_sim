@@ -25,6 +25,10 @@
 //  lo scrive lo dice a tutte le altre; il tipo di un confronto viene dagli
 //  operandi. t seguito da cifre e' sempre un temporaneo, L seguito da cifre
 //  un'etichetta.
+//
+//  Il forall (§3.142) si scrive "forall i in [a, b)" e si chiude con
+//  "endforall"; il corpo rientra di due colonne, ma il lettore non guarda i
+//  rientri. Che ogni forall abbia il suo endforall lo dice il verificatore.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -605,6 +609,23 @@ static int read_op(const Row* r, IrFunc* f, IrOp* o)
     if (o->d.kind != VA_VAR) return vc_fail(r->line, "lettore: si assegna a una variabile o a un temporaneo");
     ++x.i;
     return rhs_at(&x, o, f->vty[o->d.n], 0) || !is_end(r, x.i);
+  }
+  if (is(r, 0, "forall"))                   // forall i in [a, b)
+  {
+    o->op = IR_FORALL;
+    x.i = 1;
+    if (val_at(&x, &o->d)) return -1;
+    if (o->d.kind != VA_VAR)
+      return vc_fail(r->line, "lettore: l'indice di un forall e' una variabile");
+    o->ty = f->vty[o->d.n];
+    return expect(r, x.i++, "in") || expect(r, x.i++, "[") || val_at(&x, &o->a) ||
+           expect(r, x.i++, ",") || val_at(&x, &o->b) || expect(r, x.i++, ")") ||
+           !is_end(r, x.i);
+  }
+  if (is(r, 0, "endforall"))
+  {
+    o->op = IR_ENDFORALL;
+    return !is_end(r, 1);
   }
   if (is(r, 0, "goto"))
   {

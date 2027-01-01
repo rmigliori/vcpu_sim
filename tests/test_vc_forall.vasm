@@ -1,0 +1,55 @@
+; tests/test_vc_forall.vasm — IL FORALL SU VCPU_SIM (01/01/2027, §3.142).
+;
+; Il chiamante di tests/vc/ir/sched_init.ir e tests/vc/ir/matrice.ir, due IR
+; scritti a mano col forall. vc li compila dopo il passo forall -> ciclo: la
+; CPU scalare esegue i giri in avanti, uno dopo l'altro. I numeri sono quelli
+; dell'interprete, che esegue il forall e ne controlla gli accessi.
+;
+; --- I NUMERI ---
+;   0      buoni() dopo sporca(): nessun PCB ben formato
+;   8      buoni() dopo sched_init(): tutti e otto
+;   0 0    pcb7: fwd - &pcb7, bwd - &pcb7 (l'ultimo giro c'e' stato)
+;   114    prova_m(): i due forall uno dentro l'altro, j s32 da -2
+;   5 1    indice(5), indice(0): l'indice dopo il forall, b o a
+;   10     fratelli(): due forall fratelli dentro un terzo
+
+  .data
+stack:  .space 256
+stack_top:
+
+  .text
+  .global main
+  .extern sporca
+  .extern buoni
+  .extern sched_init
+  .extern pcb
+  .extern prova_m
+  .extern indice
+  .extern fratelli
+main:
+  li r14, stack_top
+  call sporca
+  call buoni
+  dumps r1                       ; 0
+  call sched_init
+  call buoni
+  dumps r1                       ; 8
+  li r8, pcb
+  addi r8, r8, 112               ; pcb7: 7 x 16 byte
+  lwu r7, 0(r8)
+  sub r7, r7, r8
+  dumps r7                       ; 0
+  lwu r7, 4(r8)
+  sub r7, r7, r8
+  dumps r7                       ; 0
+  call prova_m
+  dumps r1                       ; 114
+  li r1, 5
+  call indice
+  dumps r1                       ; 5
+  li r1, 0
+  call indice
+  dumps r1                       ; 1
+  call fratelli
+  dumps r1                       ; 10
+  halt

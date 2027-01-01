@@ -1,0 +1,7 @@
+; un endforall senza il suo forall
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(n: u32): u32
+  endforall
+  ret 0
+endfunc

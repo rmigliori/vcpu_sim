@@ -1,0 +1,10 @@
+; l'indice come estremo: il ciclo lo confronterebbe con se stesso
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(n: u32): u32
+  var i: u32
+  i = n
+  forall i in [0, i)
+  endforall
+  ret 0
+endfunc

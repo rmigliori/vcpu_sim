@@ -1,0 +1,127 @@
+; pool_fill di generic/pool/impl/src/pool.vasm scritta in IR, due volte
+; (§3.142). Ogni giro scrive la taglia nel suo blocco (BLOCK.pool, +8) e lo
+; accoda alla stessa testa con enqueue_tail (generic/queue/impl/src/
+; queue.vasm): legge la coda e il contatore lasciati dal giro prima. E' un
+; ciclo, non un forall.
+;
+; riempi() usa pool_fill, il ciclo: la testa conta 4 blocchi, in ordine di
+; indirizzo (ordine() restituisce 1). riempi_forall() usa pool_fill_falso,
+; lo stesso corpo scritto per sbaglio come forall: l'interprete si ferma al
+; giro 1, che legge il contatore della testa scritto dal giro 0.
+;
+; La testa (HEAD): fwd +0, bwd +4, count +8. Un blocco BLOCK16: i link +0 e
+; +4, la taglia +8, i dati da +12: 28 byte.
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global testa: 12 byte
+global blocchi: 112 byte
+
+func queue_init(h: ptr)
+  store.ptr [h], h
+  store.ptr [h + 4], h
+  store.u32 [h + 8], 0
+  ret
+endfunc
+
+; 0 accodato, 1 se il nodo era gia' in una lista
+func enqueue_tail(h: ptr, n: ptr): u32
+  t1: ptr = load.ptr [n]
+  if t1 != 0 goto L1
+  t2: ptr = load.ptr [n + 4]
+  if t2 != 0 goto L1
+  t3: u32 = load.u32 [h + 8]
+  t4: u33 = add t3, 1
+  t5: u32 = wrap.u32 t4
+  store.u32 [h + 8], t5
+  t6: ptr = load.ptr [h + 4]
+  store.ptr [n], h
+  store.ptr [n + 4], t6
+  store.ptr [t6], n
+  store.ptr [h + 4], n
+  ret 0
+L1:
+  ret 1
+endfunc
+
+func pool_fill(h: ptr, base: ptr, n: u32, taglia: u32)
+  var k: u32, b: ptr
+  k = 0
+L2:
+  if k >= n goto L3
+  t1: u33 = add taglia, 12
+  t2: u32 = wrap.u32 t1
+  t3: u64 = mul k, t2
+  t4: ptr = add base, t3
+  b = t4
+  store.u32 [b + 8], taglia
+  call enqueue_tail(h, b)
+  t5: u33 = add k, 1
+  t6: u32 = wrap.u32 t5
+  k = t6
+  goto L2
+L3:
+  ret
+endfunc
+
+func pool_fill_falso(h: ptr, base: ptr, n: u32, taglia: u32)
+  var k: u32
+  forall k in [0, n)
+    t1: u33 = add taglia, 12
+    t2: u32 = wrap.u32 t1
+    t3: u64 = mul k, t2
+    t4: ptr = add base, t3
+    store.u32 [t4 + 8], taglia
+    call enqueue_tail(h, t4)
+  endforall
+  ret
+endfunc
+
+func riempi(): u32
+  t1: ptr = addr testa
+  call queue_init(t1)
+  t2: ptr = addr testa
+  t3: ptr = addr blocchi
+  call pool_fill(t2, t3, 4, 16)
+  t4: ptr = addr testa
+  t5: u32 = load.u32 [t4 + 8]
+  ret t5
+endfunc
+
+func riempi_forall(): u32
+  t1: ptr = addr testa
+  call queue_init(t1)
+  t2: ptr = addr testa
+  t3: ptr = addr blocchi
+  call pool_fill_falso(t2, t3, 4, 16)
+  t4: ptr = addr testa
+  t5: u32 = load.u32 [t4 + 8]
+  ret t5
+endfunc
+
+; 1 se da testa.fwd si incontrano i quattro blocchi, a 28 byte l'uno
+; dall'altro, e poi di nuovo la testa
+func ordine(): u32
+  var p: ptr, atteso: ptr, i: u32
+  t1: ptr = addr blocchi
+  atteso = t1
+  t2: ptr = addr testa
+  t3: ptr = load.ptr [t2]
+  p = t3
+  i = 0
+L4:
+  if i >= 4 goto L5
+  if p != atteso goto L6
+  t4: ptr = add atteso, 28
+  atteso = t4
+  t5: ptr = load.ptr [p]
+  p = t5
+  t6: u33 = add i, 1
+  t7: u32 = wrap.u32 t6
+  i = t7
+  goto L4
+L5:
+  t8: ptr = addr testa
+  if p != t8 goto L6
+  ret 1
+L6:
+  ret 0
+endfunc

@@ -815,6 +815,17 @@ static void put_mem(Line* l, const IrFunc* f, const IrOp* o)
 // testa alla funzione.
 static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
 {
+  if (o->op == IR_FORALL)                       // forall i in [0, n)
+  {
+    put(l, "forall ");
+    put_val(l, f, o->d);
+    put(l, " in [");
+    put_val(l, f, o->a);
+    put(l, ", ");
+    put_val(l, f, o->b);
+    put(l, ")");
+    return;
+  }
   if (o->d.kind != VA_CONST)                    // ha una destinazione
   {
     put_val(l, f, o->d);
@@ -883,7 +894,11 @@ static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
       put(l, ", ");
       put_val(l, f, o->b);
       break;
+    case IR_ENDFORALL:
+      put(l, "endforall");
+      break;
     case IR_LABEL:
+    case IR_FORALL:
       break;
   }
 }
@@ -944,6 +959,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
       }
       fprintf(out, "%s\n", l.s);
     }
+    int depth = 0;                          // il corpo di un forall rientra di due
     for (int k = 0; k < f->nops; ++k)
     {
       const IrOp* o = &ir->op[f->first + k];
@@ -952,8 +968,10 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
         fprintf(out, "L%d:\n", o->label);
         continue;
       }
+      if (o->op == IR_ENDFORALL && depth) --depth;
       l.n = 0;
-      put(&l, "  ");
+      put(&l, "  %*s", 2 * depth, "");
+      if (o->op == IR_FORALL) ++depth;
       put_op(&l, ir, f, o);
       fprintf(out, "%s\n", l.s);
     }

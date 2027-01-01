@@ -17,6 +17,7 @@
 //      leggi.c    il testo .ir  -> l'IR: vc x.ir, al posto delle prime tre
 //      verifica.c l'IR          -> giusto o un errore interno, sempre
 //      esegui.c   l'IR e i casi -> i risultati: vc --esegui-ir, l'interprete
+//      passi.c    l'IR          -> un altro IR: il passo forall -> ciclo
 //      backend.c  l'IR          -> il .vasm. Il SOLO file che conosce i
 //                                  registri della macchina
 //
@@ -32,7 +33,8 @@
 //  array globali, a[i], il for, x++ e x--, < fra puntatori. Il 7b, primo
 //  commit (§3.138): l'IR esatto, coi tipi sui valori e wrap; secondo
 //  (§3.139): il verificatore e l'interprete; terzo, 3a (§3.140): il lettore
-//  dell'IR. Tutto il resto e' un errore con
+//  dell'IR; 3b (§3.141-§3.142): la traccia leggibile e il forall. Tutto il
+//  resto e' un errore con
 //  file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
@@ -359,8 +361,20 @@ typedef enum
   IR_RET_VOID,              // ret
   IR_ADDR,                  // d = addr g: l'indirizzo della globale sym
   IR_LOAD,                  // d = load.T [a + off]
-  IR_STORE                  // store.T [a + off], b
+  IR_STORE,                 // store.T [a + off], b
+  IR_FORALL,                // forall d in [a, b): d e' l'indice, una variabile
+  IR_ENDFORALL              // endforall
 } IrOpKind;
+
+// IL FORALL (§3.142; docs/proposta-vc.md, sezione 8). Le righe fra forall ed
+// endforall sono il corpo, eseguito per ogni valore dell'indice da a a b - 1:
+// e' un ciclo PIU' IL PERMESSO di eseguire i giri in qualunque ordine, anche
+// tutti insieme. Gli estremi sono variabili o costanti del tipo dell'indice,
+// letti una volta; dopo, l'indice vale b (a, se i giri sono zero), come dopo
+// il ciclo. Le regole della regione sono del verificatore, il controllo degli
+// accessi dell'interprete; il backend non lo vede: prima c'e' il passo
+// forall -> ciclo. Un forall sta in un altro fino a VC_FORALL_LIVELLI.
+#define VC_FORALL_LIVELLI 4
 
 // LA MEMORIA (§3.131). Un puntatore misura VC_PTR_SIZE byte (docs/proposta-
 // vc.md, sezione 3): e' un parametro dell'abbassamento, non della CPU. La
@@ -447,6 +461,12 @@ int vc_verify(const IrUnit* ir);
 // vcpu_sim, e scrive un numero per caso. traccia: NULL, o il file della
 // traccia.
 int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia);
+
+// --- 4d. i passi (§3.142) ---------------------------------------------------
+// Fra l'abbassamento (o il lettore) e il backend: prendono un IR e ne danno
+// un altro, e dopo ognuno il verificatore. Il primo, forall -> ciclo, fa di
+// ogni forall un ciclo in avanti: il backend scalare ignora il permesso.
+int vc_forall_ciclo(const IrUnit* in, IrUnit* out);
 
 // --- 5. il backend ----------------------------------------------------------
 int vc_backend(const IrUnit* ir, const char* origin, FILE* out);

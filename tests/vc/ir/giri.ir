@@ -1,0 +1,21 @@
+; La traccia di un forall (§3.142): una riga "giro" per ogni giro, e
+; "nessun giro" quando il primo estremo non e' sotto il secondo. a[i] = 2*i
+; per i in [1, n); doppi restituisce a[2]. tests/vc/ir/giri.txt, scritta a
+; mano, e' la traccia attesa.
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global a: 16 byte
+
+func doppi(n: u32): u32
+  var i: u32
+  forall i in [1, n)
+    t1: u64 = mul i, 4
+    t2: ptr = addr a
+    t3: ptr = add t2, t1
+    t4: u64 = mul i, 2
+    t5: u32 = wrap.u32 t4
+    store.u32 [t3], t5
+  endforall
+  t6: ptr = addr a
+  t7: u32 = load.u32 [t6 + 8]
+  ret t7
+endfunc
