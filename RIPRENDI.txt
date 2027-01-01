@@ -1,11 +1,12 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo le variabili del giro):
+LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo il giro col nome):
 
   Sul ramo scalare (git switch scalare). Il 7b e' finito: il 3a
   (76a8675, §3.140, il lettore dell'IR), la traccia (d779542, §3.141),
-  il forall (063b428, §3.142) e le variabili del giro (ef9c379,
-  §3.143). Rivediamo le ultime due decisioni del forall, poi l'8a.
+  il forall (063b428, §3.142), le variabili del giro (ef9c379,
+  §3.143), il giro col nome e i sedici livelli (963eb71, §3.144).
+  Prossimo: l'8a.
 
-  Per Claude: leggi §0, §3.143 e §3.142 di docs/stato-lavori.md, poi in
+  Per Claude: leggi §0, §3.144, §3.143 e §3.142 di docs/stato-lavori.md, poi in
   docs/proposta-vc.md la sezione 8 ("Il forall", "Le regole della
   regione", "Le variabili del giro") e la sezione 9 (voce 8a, e la 4.9). Per l'8a proponi la
   forma prima del codice e aspetta il via. Una cosa
@@ -23,15 +24,18 @@ IL PROSSIMO PASSO, esattamente:
      variabili del giro. Riviste con l'utente: gli estremi restano
      variabili o costanti (il temporaneo col passo 11); l'indice e le var
      in testa al corpo sono del giro, e il valore dell'indice dopo il
-     ciclo, se il C lo legge, e' codice scritto dopo l'endforall. Da
-     rivedere: il giro nei messaggi e' il valore dell'indice; quattro
-     livelli anche attraverso le chiamate; i negativi in IR con --check.
-  2. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
+     ciclo, se il C lo legge, e' codice scritto dopo l'endforall.
+  2. FATTO (963eb71, §3.144): riviste le ultime tre. Il giro nei
+     messaggi col nome ("il giro j=-1"); quattro livelli per funzione nel
+     verificatore, sedici attraverso le chiamate nell'interprete; i
+     negativi in IR restano con --check.
+  3. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
 
   Fuori da git, in out/7b/: vc_head (prima del 7b), vc_3a_head (prima
-  del 3a), vc_3b_head (prima del forall), confronta.sh, confronta3a.sh e
-  confronta3b.sh (il .vasm su tutti i sorgenti), le previsioni dei
-  mutanti (previsioni*.txt).
+  del 3a), vc_3b_head (prima del forall), vc_msg_head (prima del §3.144),
+  confronta.sh, confronta3a.sh, confronta3b.sh e confronta3c.sh (il
+  .vasm su tutti i sorgenti), le previsioni dei mutanti
+  (previsioni*.txt).
 
 Lo stato (01/01/2027):
 
@@ -49,7 +53,8 @@ Lo stato (01/01/2027):
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
   array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140),
   d779542 (la traccia, §3.141), 063b428 (il forall, §3.142), ef9c379
-  (le variabili del giro, §3.143). ctest 284/284, pulito con UBSan.
+  (le variabili del giro, §3.143), 963eb71 (il giro col nome, §3.144).
+  ctest 288/288, pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -107,7 +112,7 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (29/12 notte, verificato con ls-remote): master a 1dc0d8c e
-  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' diciassette commit, da
+  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' diciannove commit, da
   2646a10 (§3.136) a quello che scrive questa riga (git log --oneline
   ed8163d..scalare). Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin
@@ -117,7 +122,10 @@ Lo stato (01/01/2027):
 - RIAVVIO DEL VPS: FATTO il 29/12 (gira il 7.0.0-56, uname -r).
 - Come si e' lavorato ogni commit: il test prima, visto rosso; i mutanti
   uno alla volta coi numeri previsti; ctest; un build UBSan nello
-  scratchpad (halt_on_error=1); equiv.py contro HEAD. Poi due commit: il
+  scratchpad (-fsanitize=undefined -fno-sanitize-recover=undefined
+  -fstrict-flex-arrays=3, halt_on_error=1: senza l'ultimo gcc non
+  controlla l'array in fondo a una struttura, §3.144); equiv.py contro
+  HEAD. Poi due commit: il
   codice, e il diario (§3.x, §0, RIPRENDI.txt).
 - equiv.py: le uscite in out/equiv/ (disco), MAI nello scratchpad (/tmp e'
   RAM): due corse fanno ~900 MB. Cancellarle dopo, col worktree.

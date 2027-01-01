@@ -1273,7 +1273,10 @@ il verificatore         le regole della regione, qui sotto
 i due estremi hanno il suo tipo; si calcolano una volta, all'ingresso, e con
 il primo ≥ del secondo non si fa nessun giro. Nessun salto entra nel corpo o
 ne esce, e nel corpo non c'è `ret`. Un `forall` può stare in un altro, fino
-a quattro livelli. Nessun temporaneo entra nella regione o ne esce.
+a quattro livelli **in una funzione**: è una regola dell'IR. Attraverso le
+chiamate i livelli li conta l'interprete, mentre esegue, e il tetto è suo,
+sedici (§3.144): un limite dello strumento, non del linguaggio. Nessun
+temporaneo entra nella regione o ne esce.
 
 **Le variabili del giro** (§3.143, chiesto dall'utente: «una variabile
 definita nel blocco dove esiste il forall»). L'indice lo dichiara il
@@ -1344,8 +1347,8 @@ letta; se un giro scrive ciò che un altro ha letto o scritto, o legge ciò
 che un altro ha scritto, si ferma e dice dove:
 
 ```
-tests/vc/ir/pool_fill.ir:31: esegui-ir: forall della riga 66: il giro 1
-legge testa+8, scritto dal giro 0 (il caso tests/vc/ir/pool_fill_forall.casi:1:
+tests/vc/ir/pool_fill.ir:31: esegui-ir: forall della riga 66: il giro k=1
+legge testa+8, scritto dal giro k=0 (il caso tests/vc/ir/pool_fill_forall.casi:1:
 riempi_forall())
 ```
 
@@ -1353,11 +1356,13 @@ I due ordini non bastavano: il contatore qui sopra dà lo stesso numero in
 avanti e all'indietro. Il controllo degli accessi li comprende: nel corpo
 non si scrivono variabili, quindi un numero che cambia con l'ordine passa
 da una parola scritta da un giro e toccata da un altro. Le chiamate contano
-come il giro che le fa. Il giro è il valore dell'indice. Con un `forall`
+come il giro che le fa. Il giro è il valore dell'indice, col suo nome come
+nella traccia (§3.144): con `j` da −2 il messaggio dice `il giro j=-1`, non
+«il giro 1». Con un `forall`
 dentro un altro il controllo è per livello: i giri di quello interno fra
 loro, dentro un giro di quello esterno, e i giri di quello esterno fra loro.
 La tabella ricorda al più 8192 parole per `forall` (il messaggio sopra è
-quello vero, §3.142). Il predecessore è il test LRPD (Rauchwerger e
+quello vero, §3.144). Il predecessore è il test LRPD (Rauchwerger e
 Padua, 1995, a memoria), gli array ombra a runtime.
 
 **Perché sulla CPU scalare.** Qui un `forall` falso non fa danni: diventa un

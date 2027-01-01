@@ -164,6 +164,16 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il giro col nome, sedici livelli)
+>
+> **§3.144** (`963eb71`): riviste le ultime decisioni del `forall`. Il
+> messaggio del controllo nomina il giro come la traccia (`il giro j=-1`);
+> il verificatore tiene quattro livelli per funzione, l'interprete ne
+> conta sedici attraverso le chiamate (la RAM non era un argomento: il bss
+> costa le pagine toccate); i negativi restano con `--check`. UBSan ora
+> anche con `-fstrict-flex-arrays=3`. `ctest` **288/288**. Prossimo:
+> **l'8a**, la forma prima del codice.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, le variabili del giro)
 >
 > **§3.143: le variabili del giro** (`ef9c379`). L'indice lo dichiara il
@@ -4552,6 +4562,71 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.144 IL 3b, QUARTO COMMIT: il giro col nome, sedici livelli (01/01/2027)
+
+**Da dove viene.** Restavano da rivedere tre decisioni del §3.142. Claude
+le ha presentate in prosa, ognuna col contrasto e un esempio:
+
+- **Il giro nei messaggi.** Il valore dell'indice o il numero d'ordine: con
+  `[0, n)` coincidono, con `j` da −2 (`matrice.ir`) no. Resta il valore, che
+  chi legge confronta col corpo; in più il nome dell'indice, come nella
+  traccia: `il giro j=-1`, e non si chiede più quale dei due sia.
+- **Quattro livelli attraverso le chiamate.** Il verificatore conta per
+  funzione; l'interprete conta mentre esegue, anche attraverso le chiamate.
+  Con tre livelli in `f` e due in una `g` chiamata dal corpo, un IR valido
+  fermava l'interprete. Claude aveva proposto di tenere 4 per la RAM del
+  VPS (la tabella ombra: 168 byte per parola, 2,75 MB; con 8 livelli 5,4
+  MB). L'utente: «non è possibile lavorare sul disco?». Misurato prima di
+  rispondere: il bss di `vc` è già 33 MB, e l'interprete su `matrice.ir`
+  occupa 2,2 MB di RAM, perché Linux dà al bss solo le pagine toccate.
+  L'argomento era sbagliato (la regola 3, il numero prima della
+  conseguenza): gli OOM erano venuti da uscite senza tetto, non da tabelle
+  fisse. Quindi il verificatore tiene 4 per funzione, l'interprete sale a
+  16. Il disco serve per le uscite grandi, e già si usa (`out/equiv/`).
+- **I negativi con `--check`.** Confermato: su un `.ir`, `--check` è il
+  lettore e il primo verificatore, la stessa testa di `-o` (`main.c`);
+  ferma ciò che ferma `-o`, con lo stesso messaggio, e prova la regola
+  sulla forma che l'interprete esegue.
+
+L'utente: «vai».
+
+**Il codice** (`963eb71`), in `esegui.c`: `Giro.name`; il messaggio
+`il giro %s=%s ... dal giro %s=%s`; `LIVELLI_ESEGUI` 16 per `g_giro` e per i
+segni di `Ombra`, al posto di `VC_FORALL_LIVELLI`, che resta del
+verificatore (e della tabella degli `endforall`, per funzione).
+
+**I test.** I sei messaggi del controllo riscritti (`il giro i=4 ...`, `il
+giro k=1 ...` in `pool_fill`). In fondo ad `accessi.ir` `negativo`,
+`a[j + 2] = a[j + 3]` con `j` da −2: `il giro j=-1 scrive a+4, letto dal
+giro j=-2`. `livelli.ir` nuovo: `profondo`, tre livelli in `f` e tre in `g`,
+dà 32; `troppi`, venti livelli in cinque funzioni, si ferma al
+diciassettesimo (`piu' di 16 forall ...`, riga 85). Rossi tutti e otto col
+`vc` di prima; `vc_giro_ir_livelli` verde anche prima.
+
+**I mutanti** (`out/7b/previsioni3c_livelli.txt`). L1 (il nome del livello
+più interno), L2 (tetto 4), L3 (nome mai assegnato): rossi come previsti,
+1, 2 e 6 test. **L4** (i segni di `Ombra` restano 4, i giri 16) è verde, e
+la previsione era sbagliata due volte:
+
+- con cinque livelli anche con UBSan: il quinto è `liv[4]`, uno oltre la
+  fine, un puntatore lecito in C, e la `memset` passa da `sg`;
+- con sei livelli (`g` portata a tre apposta) ancora verde: `liv` è
+  l'**ultimo campo** di `Ombra`, e gcc lo tratta come un possibile array
+  flessibile (lo «struct hack»), senza controllo. Con
+  `-fstrict-flex-arrays=3` UBSan si ferma: `index 5 out of bounds for type
+  'Segno [4]'`.
+
+Senza UBSan L4 dà 32, giusto: scrive in silenzio nella parola dopo della
+tabella. La suite intera col build UBSan più `-fstrict-flex-arrays=3`
+(gcc 15.2): **288/288**, nessun rapporto UBSan (i 21 `runtime error` nel
+log sono i fermi di vcpu_sim che i test aspettano). Da qui il flag sta nella
+ricetta. Il `.vasm` identico sui 61 sorgenti (`out/7b/confronta3c.sh`);
+`ctest` **288/288**.
+
+**Prossimo:** l'8a, la forma prima del codice.
 
 ---
 
