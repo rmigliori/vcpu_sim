@@ -1,10 +1,11 @@
 LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027):
 
-  Sul ramo scalare (git switch scalare). Il 3a del 7b e' fatto
-  (76a8675, §3.140): il lettore dell'IR. Facciamo il 3b, il forall,
-  nella forma gia' approvata.
+  Sul ramo scalare (git switch scalare). Del 7b sono fatti il 3a
+  (76a8675, §3.140, il lettore dell'IR) e il primo commit del 3b
+  (d779542, §3.141, la traccia leggibile). Facciamo il forall, nella
+  forma gia' approvata.
 
-  Per Claude: leggi §0, §3.140 e §3.139 di docs/stato-lavori.md, poi in
+  Per Claude: leggi §0, §3.141, §3.140 e §3.139 di docs/stato-lavori.md, poi in
   docs/proposta-vc.md la sezione 8 ("Il testo dell'IR, e il lettore" e
   "Il forall") e la sezione 9 (voce 3b). La forma del 3b e' approvata:
   prima del codice riassumila in poche righe e aspetta il via. Una cosa
@@ -15,26 +16,9 @@ LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027):
 
 IL PROSSIMO PASSO, esattamente:
 
-  0. Il primo commit del 3b: LA TRACCIA LEGGIBILE (forma approvata il
-     01/01/2027, dopo il 3a; serve a leggere l'IR scritto a mano del
-     3b). In esegui.c, l'uscita per l'oracolo NON cambia:
-       - per ogni caso la chiamata in testa e "= risultato" in fondo;
-       - i salti: "a=-5 (0xFFFF_FFFB) b=3 (0x3): salta a L1" o
-         "non salta"; per un goto niente in piu';
-       - le etichette, una riga quando ci si arriva;
-       - una call: la funzione chiamata rientrata di due spazi, e al
-         ritorno "-> valore"; niente nome della funzione in testa;
-       - i valori in una colonna fissa;
-       - OGNI numero in decimale e, fra parentesi, i bit in esadecimale
-         nella larghezza del tipo, complemento a due, cifre a gruppi di
-         quattro: -2147483649 (0x1_7FFF_FFFF) per un s33, -1 (0xFFFF_FFFF)
-         per un s32, 3 (0x3), anche i bool. Deciso dall'utente: i bit,
-         non il numero col segno (-0x80000001 non fa vedere il 33esimo
-         bit), e sempre, per uniformita';
-       - --traccia - la scrive sullo schermo, al posto della colonna di
-         numeri; il tetto di 100000 righe resta;
-       - col forall (punto 1) una riga "giro i=3 (0x3)" per giro.
-     Un test confronta la traccia di un caso con un testo scritto a mano.
+  0. FATTO (d779542, §3.141): la traccia leggibile. Si vede con
+     out/vc x.c --esegui-ir x.casi --traccia -
+     Col forall va aggiunta la riga "giro i=3 (0x3)" per ogni giro.
   1. Il 7b, 3b: il forall. Nel lettore e nella stampa: forall i in
      [a, b) ... endforall. Nel verificatore: l'indice e' una variabile
      u32 o s32, gli estremi del suo tipo; nessun salto entra o esce,
@@ -68,8 +52,8 @@ Lo stato (01/01/2027):
   l'oracolo (gcc -m32, gcc-multilib installato il 27/12); il quinto
   542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
-  array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140).
-  ctest 250/250, pulito con UBSan.
+  array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140),
+  d779542 (la traccia, §3.141). ctest 251/251, pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -121,7 +105,7 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (29/12 notte, verificato con ls-remote): master a 1dc0d8c e
-  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' dieci commit, da
+  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' dodici commit, da
   2646a10 (§3.136) a quello che scrive questa riga (git log --oneline
   ed8163d..scalare). Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin

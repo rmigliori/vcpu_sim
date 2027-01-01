@@ -164,6 +164,15 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, la traccia leggibile)
+>
+> **§3.141: la traccia leggibile è fatta** (`d779542`), il primo commit
+> del 3b. `vc x.c --esegui-ir x.casi --traccia -` mostra sullo schermo
+> ogni istruzione eseguita, i salti ("salta a L1"), le chiamate rientrate,
+> il risultato, e ogni numero anche coi bit in esadecimale
+> (`-2147483649 (0x1_7FFF_FFFF)`). `ctest` **251/251**, pulito con UBSan.
+> Prossimo: **il `forall`**, nella forma approvata.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 7b, terzo commit, 3a)
 >
 > **§3.140: il 3a è fatto** (`76a8675`): il lettore dell'IR (`vc x.ir`),
@@ -4521,6 +4530,65 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.141 IL 3b, PRIMO COMMIT: la traccia leggibile (01/01/2027)
+
+**Da dove viene.** Dopo il 3a l'utente ha chiesto come vedere l'IR
+(`--emit-ir /dev/stdout`), poi ha lanciato `--esegui-ir` su un `.ir` e ha
+chiesto «ti sembra leggibile». No: è una colonna di numeri per l'oracolo
+(«nome altisonante»), e per capire a quale caso appartiene ognuno bisogna
+contare le righe. L'utente: «vorrei un'uscita per essere umano dove si vede
+esattamente l'istruzione eseguita». Quell'uscita esisteva già, ed è la
+traccia del §3.139. Claude ne ha elencato i difetti: non diceva se un salto
+è stato fatto, non mostrava le etichette, non dava il valore restituito da
+una `call` né il risultato del caso, andava solo su file, e la colonna dei
+valori si spostava con il nome della funzione.
+
+**La forma, discussa e approvata:**
+
+- "salta a L1" o "non salta": l'etichetta di destinazione l'ha chiesta
+  l'utente («magari vicino a "salta" ci mettiamo la label»). Per un `goto`
+  non si aggiunge niente.
+- Le etichette hanno una riga dove ci si arriva. Le chiamate rientrano di
+  quattro colonne, con `-> valore` al ritorno. Per ogni caso la chiamata in
+  testa e `= risultato` in fondo; i valori in una colonna fissa.
+  `--traccia -` scrive sullo schermo, al posto della colonna di numeri.
+- **I bit in esadecimale, e sempre.** L'utente: «i numeri in decimale così
+  grandi hanno poco significato». Claude ha proposto il numero col segno
+  (−0x80000001), coerente con l'IR, e l'utente ha risposto:
+  «-0x80000001 non mi porta a capire che c'è un traboccamento sul 33esimo
+  bit». Ha ragione: per chi legge l'esadecimale come bit, `0x1_7FFF_FFFF`
+  mostra il bit 32 acceso, e il `wrap` che lo toglie. Quindi: i bit nella
+  larghezza del tipo, in complemento a due, a gruppi di quattro cifre. Poi,
+  «per uniformità», su ogni numero, anche `3 (0x3)` e i `bool`.
+- «Tu che dici, è utile?» Claude: poco per trovare i difetti di `vc`, dove
+  l'oracolo dice già dove guardare; molto per l'IR scritto a mano del 3b,
+  che nessun `gcc` controlla, e come finestra sulla semantica dell'IR. Per
+  questo è il primo commit del 3b, e col `forall` avrà una riga
+  `giro i=…`.
+
+**Il codice** (`d779542`), in `esegui.c`: `hex_text` (la maschera della
+larghezza su un `unsigned __int128`), `trace_line` (il tetto e gli spazi in
+fondo), il tipo di ogni valore letto (quello dell'istruzione che scrive il
+temporaneo, o della variabile), `g_depth` per il rientro. L'uscita per
+l'oracolo non cambia.
+
+**Il test** `vc_traccia`: quattro casi di `forma_ir.c` (`differenza(3u,
+5u)`, i due `segno`, `fino_a(1u)` con le chiamate e la globale `giri` a
+0x1040) confrontati con `tests/vc/traccia.txt`, scritta a mano. Rosso col
+`vc` di prima, verde al primo colpo col nuovo. Col `vc` di prima, però,
+`--traccia -` aveva creato nella radice un file chiamato `-`, poi
+cancellato.
+
+**I mutanti** (`out/7b/previsioni3b_traccia.txt`): senza la maschera, il
+salto al contrario, senza `-> valore`, i numeri anche con `--traccia -`, le
+cifre a gruppi di cinque. Tutti e cinque rossi solo in `vc_traccia`, come
+previsto. `ctest` **251/251**, e 251/251 con UBSan.
+
+**Prossimo:** il `forall` (3b), nella forma approvata, con la riga
+`giro i=…` nella traccia.
 
 ---
 
