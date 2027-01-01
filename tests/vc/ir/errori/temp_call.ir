@@ -1,0 +1,13 @@
+; N5 di §3.139: un temporaneo vivo attraverso una call
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func uno(): u32
+  ret 1
+endfunc
+
+func f(x: u32): u32
+  t1: u33 = add x, 1
+  t2: u32 = call uno()
+  t3: u32 = wrap.u32 t1
+  ret t3
+endfunc

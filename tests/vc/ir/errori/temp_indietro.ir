@@ -1,0 +1,13 @@
+; un temporaneo vivo attraverso un salto all'indietro
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(x: u32): u32
+  var n: u32
+  t1: u33 = add x, 1
+  n = 0
+L1:
+  t2: u32 = wrap.u32 t1
+  n = t2
+  if n == 0 goto L1
+  ret n
+endfunc

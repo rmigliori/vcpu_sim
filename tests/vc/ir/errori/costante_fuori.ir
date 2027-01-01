@@ -1,0 +1,9 @@
+; una costante che non sta nel suo tipo
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global g: 4 byte
+
+func f()
+  t1: ptr = addr g
+  store.u32 [t1], 4294967296
+  ret
+endfunc

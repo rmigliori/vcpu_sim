@@ -7,6 +7,11 @@
 //                                 stdout: "sint32 paga(sint32)". Le legge
 //                                 tools/oracolo.py (§3.129)
 //
+//  Un file che finisce in .ir e' un IR scritto a mano (§3.140): lo legge
+//  leggi.c al posto del lessico, del parser, dei tipi e dell'abbassamento, e
+//  da li' tutto come per un .c. --check lo legge e lo verifica; --firme no,
+//  perche' un IR non ha i tipi di VC.
+//
 //  Come `vcpu_sim asm`: 0 se va bene, 1 se il sorgente ha un errore (il primo,
 //  con file e riga), 2 se la riga di comando e' sbagliata. Con un errore il
 //  .vasm non resta sul disco: un file a meta' sembrerebbe buono a make.
@@ -103,36 +108,47 @@ int main(int argc, char** argv)
     else { in = NULL; break; }
   }
   int modes = check + firme + (casi != NULL);
-  if (!in || modes > 1 || (modes ? (out || ir_out) : !out) || (traccia && !casi))
+  size_t len = in ? strlen(in) : 0;
+  int is_ir = len > 3 && strcmp(in + len - 3, ".ir") == 0;
+  if (!in || modes > 1 || (modes ? (out || ir_out) : !out) || (traccia && !casi) ||
+      (is_ir && firme))
   {
-    fprintf(stderr, "usage: %s <in.c> -o <out.vasm> [--emit-ir <file>]\n"
-                    "       %s --check <in.c>\n"
+    fprintf(stderr, "usage: %s <in.c|in.ir> -o <out.vasm> [--emit-ir <file>]\n"
+                    "       %s --check <in.c|in.ir>\n"
                     "       %s --firme <in.c>\n"
-                    "       %s <in.c> --esegui-ir <casi> [--traccia <file>]\n",
+                    "       %s <in.c|in.ir> --esegui-ir <casi> [--traccia <file>]\n",
             argv[0], argv[0], argv[0], argv[0]);
     return 2;
   }
 
   g_origin = in;
   if (read_source(in)) return 1;
-  if (vc_lex(g_src, &g_toks)) return 1;
-  if (vc_parse(&g_toks, &g_unit)) return 1;
-  if (vc_types(&g_unit)) return 1;
-  if (check) return 0;
-  if (firme)
+  if (is_ir)
   {
-    for (int i = 0; i < g_unit.nfunc; ++i)
-    {
-      const Func* f = &g_unit.func[i];
-      printf("%s %s(", vc_type_name(f->ret), f->name);
-      for (int k = 0; k < f->nparams; ++k)
-        printf("%s%s", k ? ", " : "", vc_type_name(f->vars[k].type));
-      printf("%s)\n", f->nparams ? "" : "void");
-    }
-    return 0;
+    if (vc_read_ir(g_src, &g_ir)) return 1;
   }
-  if (vc_lower(&g_unit, &g_ir)) return 1;
+  else
+  {
+    if (vc_lex(g_src, &g_toks)) return 1;
+    if (vc_parse(&g_toks, &g_unit)) return 1;
+    if (vc_types(&g_unit)) return 1;
+    if (check) return 0;
+    if (firme)
+    {
+      for (int i = 0; i < g_unit.nfunc; ++i)
+      {
+        const Func* f = &g_unit.func[i];
+        printf("%s %s(", vc_type_name(f->ret), f->name);
+        for (int k = 0; k < f->nparams; ++k)
+          printf("%s%s", k ? ", " : "", vc_type_name(f->vars[k].type));
+        printf("%s)\n", f->nparams ? "" : "void");
+      }
+      return 0;
+    }
+    if (vc_lower(&g_unit, &g_ir)) return 1;
+  }
   if (vc_verify(&g_ir)) return 1;
+  if (check) return 0;
   if (casi) return vc_esegui(&g_ir, casi, traccia) ? 1 : 0;
 
   if (ir_out)

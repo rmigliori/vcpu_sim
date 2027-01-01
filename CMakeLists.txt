@@ -49,6 +49,7 @@ add_executable(vc
   src/vc/parse.c
   src/vc/types.c
   src/vc/lower.c
+  src/vc/leggi.c
   src/vc/verifica.c
   src/vc/esegui.c
   src/vc/backend.c
@@ -797,6 +798,58 @@ add_test(NAME vc_forma_ir
          COMMAND sh -c "\"$0\" tests/vc/forma_ir.c -o /dev/null --emit-ir \"$1\" && diff -u tests/vc/forma_ir.ir \"$1\""
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/forma_ir.ir
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# vc_giro_* — IL LETTORE DELL'IR (01/01/2027, §3.140). Il 7b, terzo commit
+# (3a): vc legge un file .ir. Su ogni sorgente di tests/vc che compila, l'IR
+# scritto da vc, riletto, deve dare lo stesso IR e lo stesso .vasm
+# (cmake/vc_giro.cmake). forma_ir.c ha tutte le istruzioni, le globali e
+# un'esterna; disposizione.c le globali extern.
+foreach(src aritmetica array chiamate controllo disposizione esterne forma_ir
+            segno strutture esegui/esterna esegui/fuori esegui/tetto)
+  string(REPLACE "/" "_" nome "${src}")
+  add_test(NAME vc_giro_${nome}
+           COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
+                   -- $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/${src}.c
+                   ${CMAKE_BINARY_DIR}/vc_giro/${nome})
+endforeach()
+
+# vc_ir_errore_* — IL VERIFICATORE E IL LETTORE SU UN IR SCRITTO A MANO
+# (01/01/2027, §3.140). Cio' che l'abbassamento non produce mai, e quindi
+# nessun .c poteva provare: un temporaneo vivo attraverso una call (il
+# mutante N5 di §3.139, verde fino a oggi), un tipo scritto sbagliato (N4),
+# un wrap mancante, un confronto fra due costanti. Poi gli errori del testo.
+set(_vc_ir_v "verificatore: in f, ")
+set(_vc_ir_letto "letto senza essere scritto su ogni cammino [(]o vivo attraverso una call o un salto all'indietro[)]")
+set(_vc_ir_err_temp_call "temp_call[.]ir:11: ${_vc_ir_v}'t3: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
+set(_vc_ir_err_temp_cammino "temp_cammino[.]ir:8: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
+set(_vc_ir_err_temp_indietro "temp_indietro[.]ir:9: ${_vc_ir_v}'t2: u32 = wrap[.]u32 t1': t1 ${_vc_ir_letto}")
+set(_vc_ir_err_tipo_scritto "tipo_scritto[.]ir:5: ${_vc_ir_v}'t1: u33 = sub x, y': il risultato e' scritto u33, le regole danno s33")
+set(_vc_ir_err_senza_wrap "senza_wrap[.]ir:7: ${_vc_ir_v}'d = t1': il valore e' s33, ci vuole u32")
+set(_vc_ir_err_confronto_misto "confronto_misto[.]ir:5: ${_vc_ir_v}'if x < y goto L1': il secondo operando e' s32, ci vuole u32")
+set(_vc_ir_err_costante_fuori "costante_fuori[.]ir:7: ${_vc_ir_v}'store[.]u32 \\[t1\\], 4294967296': il valore scritto: la costante 4294967296 non sta in u32")
+set(_vc_ir_err_ptr_costante "ptr_costante[.]ir:5: ${_vc_ir_v}'ret 5': il valore restituito: la costante 5 non sta in ptr")
+set(_vc_ir_err_etichetta_mancante "etichetta_mancante[.]ir:5: ${_vc_ir_v}'goto L7': il salto non ha la sua etichetta in questa funzione")
+set(_vc_ir_err_etichetta_doppia "etichetta_doppia[.]ir:6: ${_vc_ir_v}'L1:': etichetta scritta due volte")
+set(_vc_ir_err_cade_oltre "cade_oltre[.]ir:7: verificatore: f cade oltre la sua ultima riga")
+set(_vc_ir_err_confronto_costanti "confronto_costanti[.]ir:5: ${_vc_ir_v}'t1: bool = set 3 < 5': un confronto fra due costanti: lo calcola l'abbassamento")
+set(_vc_ir_err_due_tipi "due_tipi[.]ir:6: ${_vc_ir_v}'t1: s33 = sub x, 1': un temporaneo con due tipi")
+set(_vc_ir_err_istruzione_ignota "istruzione_ignota[.]ir:5: lettore: 'neg' non e' un'istruzione dell'IR")
+set(_vc_ir_err_non_dichiarata "non_dichiarata[.]ir:5: lettore: 'y' non e' una variabile di f")
+set(_vc_ir_err_temp_senza_tipo "temp_senza_tipo[.]ir:5: lettore: t1 nasce senza tipo: si scrive t1: T = [.][.][.]")
+set(_vc_ir_err_memoria_diversa "memoria_diversa[.]ir:2: lettore: vc conosce solo 'memoria: puntatore 4, u32 4, s32 4, allineamento 4'")
+set(_vc_ir_err_nome_temporaneo "nome_temporaneo[.]ir:5: lettore: 't3' e' il nome di un temporaneo, non di una variabile")
+foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
+             confronto_misto costante_fuori ptr_costante etichetta_mancante
+             etichetta_doppia cade_oltre confronto_costanti due_tipi
+             istruzione_ignota non_dichiarata temp_senza_tipo memoria_diversa
+             nome_temporaneo)
+  add_test(NAME vc_ir_errore_${caso}
+           COMMAND sh -c "\"$0\" \"$1\" -o \"$2\"; echo rc=$?"
+                   $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir
+                   ${CMAKE_BINARY_DIR}/vc_ir_errore_${caso}.vasm)
+  set_tests_properties(vc_ir_errore_${caso} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${_vc_ir_err_${caso}}\nrc=1\n")
+endforeach()
 
 # vc_esegui_* — I FERMI DELL'INTERPRETE (29/12/2026, §3.139). vc --esegui-ir
 # esegue l'IR sui casi (la terza colonna dell'oracolo) e si ferma, con la

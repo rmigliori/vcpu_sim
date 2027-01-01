@@ -1,0 +1,8 @@
+; una variabile col nome di un temporaneo
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(x: u32): u32
+  var t3: u32
+  t3 = x
+  ret t3
+endfunc

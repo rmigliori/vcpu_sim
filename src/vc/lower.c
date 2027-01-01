@@ -43,6 +43,8 @@
 //  `when`, e se no prosegue. && e || saltano oltre il secondo operando, come
 //  il C (6.5.13, 6.5.14). Un confronto che serve come VALORE (return a < b)
 //  diventa un IR_SET; un && o un || come valore passa dai salti e da due mov.
+//  Un confronto fra due costanti si calcola qui (§3.140): 3u < 5u e' 1, e
+//  in una condizione diventa un goto o niente, come TRUE e FALSE.
 //
 //      while (x != y) { ... }  ->  L1:
 //                                  if x == y goto L2
@@ -194,6 +196,23 @@ static Cmp cmp_of(const Expr* e)
     case EX_LE: return CMP_LE;
     case EX_GT: return CMP_GT;
     default:    return CMP_GE;
+  }
+}
+
+// Un confronto fra due costanti (§3.140): due numeri dell'IR, sempre >= 0
+// (un negativo passa da una sub), quindi una risposta sola, qualunque sia il
+// tipo. Lo calcola l'abbassamento, e il verificatore non lo vuole: nel testo
+// il tipo di un confronto viene dagli operandi, e fra due costanti non c'e'.
+static int fold(Cmp c, uint64_t a, uint64_t b)
+{
+  switch (c)
+  {
+    case CMP_EQ: return a == b;
+    case CMP_NE: return a != b;
+    case CMP_LT: return a < b;
+    case CMP_LE: return a <= b;
+    case CMP_GT: return a > b;
+    default:     return a >= b;
   }
 }
 
@@ -406,6 +425,11 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     {
       Val a = g_none;
       if (lower_value(c, e->l, &a)) return -1;
+      if (a.kind == VA_CONST)               // !TRUE, !FALSE
+      {
+        *out = konst(a.value == 0);
+        return 0;
+      }
       IrOp* o = emit(c, IR_SET, e->line);
       if (!o) return -1;
       o->d   = temp(++c->f->ntemps);
@@ -438,6 +462,11 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     return vc_fail(e->line, "lower: espressione sconosciuta (%d)", (int)e->kind);
   Val a = g_none, b = g_none;
   if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b)) return -1;
+  if (a.kind == VA_CONST && b.kind == VA_CONST)
+  {
+    *out = konst((uint64_t)fold(cmp_of(e), a.value, b.value));
+    return 0;
+  }
   IrOp* o = emit(c, IR_SET, e->line);
   if (!o) return -1;
   o->d   = temp(++c->f->ntemps);
@@ -509,6 +538,8 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
     return vc_fail(e->line, "lower: condizione sconosciuta (%d)", (int)e->kind);
   Val a = g_none, b = g_none;
   if (lower_value(c, e->l, &a) || lower_value(c, e->r, &b)) return -1;
+  if (a.kind == VA_CONST && b.kind == VA_CONST)   // come TRUE e FALSE, qui sopra
+    return fold(cmp_of(e), a.value, b.value) == (when != 0) ? emit_jmp(c, label, e->line) : 0;
   IrOp* o = emit(c, IR_BR, e->line);
   if (!o) return -1;
   o->cty   = ir_type_of(e->l->type);
@@ -683,10 +714,11 @@ int vc_lower(const Unit* u, IrUnit* ir)
 
 // --- la stampa: vc --emit-ir ------------------------------------------------
 //
-// La forma della sezione 8: in testa la riga "memoria:", poi ogni funzione
-// coi tipi dei parametri, quello restituito e quelli delle locali (var). Un
-// temporaneo ha il suo tipo in commento, alla destra dell'istruzione che lo
-// scrive: e' li' che si vede l'aritmetica esatta (sub ... ; s33).
+// La forma della sezione 8: in testa la riga "memoria:", le globali e le
+// funzioni esterne, poi ogni funzione coi tipi dei parametri, quello
+// restituito e quelli delle locali (var). Un temporaneo ha il suo tipo dove
+// nasce, t1: s33 = sub x, y: e' li' che si vede l'aritmetica esatta. Dal
+// §3.140 il testo dice tutto, perche' vc lo rilegge (leggi.c).
 
 const char* vc_ir_type_name(IrType t)
 {
@@ -779,11 +811,14 @@ static void put_mem(Line* l, const IrFunc* f, const IrOp* o)
 }
 
 // Il testo di un'istruzione (non un'etichetta), senza i due spazi in testa.
+// Un temporaneo ha il tipo dove nasce (t1: s33 = ...), una variabile in
+// testa alla funzione.
 static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
 {
   if (o->d.kind != VA_CONST)                    // ha una destinazione
   {
     put_val(l, f, o->d);
+    if (o->d.kind == VA_TEMP) put(l, ": %s", vc_ir_type_name(o->ty));
     put(l, " = ");
   }
   switch (o->op)
@@ -867,6 +902,22 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; l'IR di %s, generato da vc\n", origin);
   fprintf(out, "memoria: puntatore %d, u32 4, s32 4, allineamento 4\n", VC_PTR_SIZE);
+  // le globali e le funzioni senza corpo: il lettore (§3.140) le vuole
+  // dichiarate, e il backend nomina le esterne nell'ordine in cui sono qui
+  for (int i = 0; i < ir->nglob; ++i)
+    fprintf(out, "%sglobal %s: %d byte%s\n", ir->gdefined[i] ? "" : "extern ",
+            ir->gname[i], ir->gsize[i], ir->gstatic[i] ? ", static" : "");
+  for (int i = 0; i < ir->nfname; ++i)
+  {
+    if (ir->fbody[i]) continue;
+    Line l = { "", 0 };
+    put(&l, "extern func %s(", ir->fname[i]);
+    for (int k = 0; k < ir->fnpar[i]; ++k)
+      put(&l, "%s%s", k ? ", " : "", vc_ir_type_name(ir->fpar[i][k]));
+    put(&l, ")");
+    if (ir->fret[i].kind != IK_NONE) put(&l, ": %s", vc_ir_type_name(ir->fret[i]));
+    fprintf(out, "%s\n", l.s);
+  }
   for (int i = 0; i < ir->nfunc; ++i)
   {
     const IrFunc* f = &ir->func[i];
@@ -904,10 +955,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
       l.n = 0;
       put(&l, "  ");
       put_op(&l, ir, f, o);
-      if (o->d.kind == VA_TEMP)
-        fprintf(out, "%-24s ; %s\n", l.s, vc_ir_type_name(o->ty));
-      else
-        fprintf(out, "%s\n", l.s);
+      fprintf(out, "%s\n", l.s);
     }
     fprintf(out, "endfunc\n");
   }

@@ -1,62 +1,66 @@
 ; l'IR di tests/vc/forma_ir.c, generato da vc
 memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global celle: 48 byte, static
+global giri: 4 byte, static
+extern global fuori: 4 byte
+extern func altrove(u32, ptr): u32
 
 func differenza(x: u32, y: u32): u32
-  t1 = sub x, y          ; s33
-  t2 = wrap.u32 t1       ; u32
+  t1: s33 = sub x, y
+  t2: u32 = wrap.u32 t1
   ret t2
 endfunc
 
 func segno(a: s32, b: s32): s32
   if a >= b goto L1
-  t1 = add a, b          ; s33
-  t2 = wrap.s32 t1       ; s32
+  t1: s33 = add a, b
+  t2: s32 = wrap.s32 t1
   ret t2
 L1:
-  t3 = sub 0, a          ; s33
-  t4 = wrap.s32 t3       ; s32
+  t3: s33 = sub 0, a
+  t4: s32 = wrap.s32 t3
   ret t4
 endfunc
 
 func minore(x: u32, y: u32): bool
-  t1 = set x < y         ; bool
+  t1: bool = set x < y
   ret t1
 endfunc
 
 func conta()
-  t1 = addr giri         ; ptr
-  t2 = load.u32 [t1]     ; u32
-  t3 = add t2, 1         ; u33
-  t4 = wrap.u32 t3       ; u32
-  t5 = addr giri         ; ptr
+  t1: ptr = addr giri
+  t2: u32 = load.u32 [t1]
+  t3: u33 = add t2, 1
+  t4: u32 = wrap.u32 t3
+  t5: ptr = addr giri
   store.u32 [t5], t4
   ret
 endfunc
 
 func valore_di(i: u32): s32
-  t1 = mul i, 12         ; u64
-  t2 = addr celle        ; ptr
-  t3 = add t2, t1        ; ptr
-  t4 = load.s32 [t3 + 4] ; s32
+  t1: u64 = mul i, 12
+  t2: ptr = addr celle
+  t3: ptr = add t2, t1
+  t4: s32 = load.s32 [t3 + 4]
   ret t4
 endfunc
 
 func come_segno(x: u32): s32
-  t1 = wrap.s32 x        ; s32
+  t1: s32 = wrap.s32 x
   ret t1
 endfunc
 
 func collega(i: u32, c: ptr)
   var prima: ptr
-  t1 = mul i, 12         ; u64
-  t2 = addr celle        ; ptr
-  t3 = add t2, t1        ; ptr
-  t4 = load.ptr [t3]     ; ptr
+  t1: u64 = mul i, 12
+  t2: ptr = addr celle
+  t3: ptr = add t2, t1
+  t4: ptr = load.ptr [t3]
   prima = t4
   if prima != 0 goto L2
-  t5 = mul i, 12         ; u64
-  t6 = addr celle        ; ptr
-  t7 = add t6, t5        ; ptr
+  t5: u64 = mul i, 12
+  t6: ptr = addr celle
+  t7: ptr = add t6, t5
   store.ptr [t7], c
 L2:
   ret
@@ -66,13 +70,25 @@ func fino_a(x: u32): u32
   var n: u32
   n = 0
 L3:
-  t1 = call minore(n, x) ; bool
+  t1: bool = call minore(n, x)
   if t1 == 0 goto L4
-  t2 = add n, 1          ; u33
-  t3 = wrap.u32 t2       ; u32
+  t2: u33 = add n, 1
+  t3: u32 = wrap.u32 t2
   n = t3
   goto L3
 L4:
   call conta()
   ret n
+endfunc
+
+func sempre(): bool
+  ret 1
+endfunc
+
+func mai(x: u32): u32
+  goto L5
+  ret 0
+L5:
+  t1: u32 = call altrove(x, 0)
+  ret t1
 endfunc

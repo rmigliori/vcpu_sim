@@ -5,6 +5,11 @@
  * vc_forma_ir lo confronta con forma_ir.ir, scritto a mano. Ci sono tutte
  * le 16 istruzioni, i quattro tipi (u32 s32 ptr bool) e i tipi esatti dei
  * temporanei: sub di due u32 da' s33, add u33, mul u64.
+ *
+ * Il 7b, terzo commit (3a, 01/01/2027, §3.140): il testo dice tutto, perche'
+ * vc lo rilegge. Le globali e le funzioni esterne hanno la loro riga, il
+ * tipo di un temporaneo e' scritto dove nasce, e un confronto fra due
+ * costanti lo calcola l'abbassamento (sempre, mai).
  */
 
 typedef struct CELLA
@@ -16,6 +21,9 @@ typedef struct CELLA
 
 static CELLA  celle[4];
 static uint32 giri;
+extern uint32 fuori;
+
+uint32 altrove(uint32 x, CELLA* c);
 
 uint32 differenza(uint32 x, uint32 y)
 {
@@ -69,4 +77,18 @@ uint32 fino_a(uint32 x)
   }
   conta();
   return n;
+}
+
+boolean sempre(void)
+{
+  return 3u < 5u;
+}
+
+uint32 mai(uint32 x)
+{
+  if (5u < 3u)
+  {
+    return 0u;
+  }
+  return altrove(x, NULL);
 }

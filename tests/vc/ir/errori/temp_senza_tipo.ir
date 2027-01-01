@@ -1,0 +1,8 @@
+; il tipo di un temporaneo si scrive dove nasce
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(x: u32): u32
+  t1 = add x, 1
+  t2: u32 = wrap.u32 t1
+  ret t2
+endfunc

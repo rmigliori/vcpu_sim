@@ -14,6 +14,7 @@
 //      parse.c    i token       -> l'albero (Unit)
 //      types.c    l'albero      -> l'albero coi tipi; vc --check si ferma qui
 //      lower.c    l'albero      -> l'IR (IrUnit), e la sua stampa
+//      leggi.c    il testo .ir  -> l'IR: vc x.ir, al posto delle prime tre
 //      verifica.c l'IR          -> giusto o un errore interno, sempre
 //      esegui.c   l'IR e i casi -> i risultati: vc --esegui-ir, l'interprete
 //      backend.c  l'IR          -> il .vasm. Il SOLO file che conosce i
@@ -30,7 +31,8 @@
 //  -> . & *, il cast al primo campo, le globali. Il settimo (§3.133): gli
 //  array globali, a[i], il for, x++ e x--, < fra puntatori. Il 7b, primo
 //  commit (§3.138): l'IR esatto, coi tipi sui valori e wrap; secondo
-//  (§3.139): il verificatore e l'interprete. Tutto il resto e' un errore con
+//  (§3.139): il verificatore e l'interprete; terzo, 3a (§3.140): il lettore
+//  dell'IR. Tutto il resto e' un errore con
 //  file e riga, mai un silenzio.
 //
 //  Niente memoria dinamica: tabelle fisse, e un errore quando si riempiono,
@@ -427,6 +429,12 @@ void vc_ir_op_text(const IrUnit* ir, const IrFunc* f, const IrOp* o, char* out, 
 // Un tipo intero dell'IR contiene il numero v? Una costante, un valore
 // dell'interprete. ptr: un indirizzo a VC_PTR_SIZE byte.
 int vc_ir_fits(IrType t, __int128 v);
+
+// --- 4a. il lettore (§3.140) ------------------------------------------------
+// vc x.ir: il testo che vc_print_ir scrive, riletto in un IrUnit come quello
+// dell'abbassamento. Controlla la forma; il resto lo dice il verificatore.
+// src e' il file intero; IrOp.line e' la riga del .ir.
+int vc_read_ir(const char* src, IrUnit* ir);
 
 // --- 4b. il verificatore (§3.139) -------------------------------------------
 // Sempre acceso dopo l'abbassamento: i tipi, i temporanei, le etichette

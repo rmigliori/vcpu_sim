@@ -4,7 +4,9 @@
 //  Sempre acceso, dopo l'abbassamento e prima della stampa e del backend
 //  (docs/proposta-vc.md, sezione 8). Un IR malformato e' un errore di vc, non
 //  di chi scrive: si ferma con "file:riga: verificatore: ...", la riga di VC
-//  da cui viene l'istruzione.
+//  da cui viene l'istruzione. Dal §3.140 anche dopo il lettore, su un IR
+//  scritto a mano: li' la riga e' quella del .ir, e i casi negativi sono in
+//  tests/vc/ir/errori.
 //
 //  I TIPI. Per ogni istruzione si ricalcola il tipo del risultato con le
 //  regole dell'IR esatto, e deve essere quello che l'abbassamento ha scritto:
@@ -15,7 +17,8 @@
 //               sempre il segno
 //      mul      due interi dello stesso tipo -> 2n bit
 //      wrap.T   un intero -> T, u32 o s32
-//      set, if  due valori del tipo cty; < <= > >= non su un bool
+//      set, if  due valori del tipo cty; < <= > >= non su un bool; mai due
+//               costanti, che l'abbassamento calcola (§3.140)
 //      load.T   da un ptr; store.T scrive un T. T e' u32, s32 o ptr
 //      call     gli argomenti coi tipi dei parametri; ret il tipo restituito
 //
@@ -179,6 +182,8 @@ static int check_types(const Ver* v)
       return 0;
     case IR_SET:
     case IR_BR:
+      if (o->a.kind == VA_CONST && o->b.kind == VA_CONST)
+        return fail(v, "un confronto fra due costanti: lo calcola l'abbassamento");
       if (operand_type(v, o->cty, &t)) return -1;
       if (!same(t, o->cty)) return fail(v, "gli operandi non sono del tipo del confronto");
       if (t.kind == IK_BOOL && o->cmp != CMP_EQ && o->cmp != CMP_NE)
