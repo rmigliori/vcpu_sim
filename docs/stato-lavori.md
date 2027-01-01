@@ -164,6 +164,17 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, il `forall`)
+>
+> **§3.142: il `forall` è fatto** (`063b428`), e con lui il 7b. Il
+> lettore e la stampa, le regole della regione nel verificatore, il
+> controllo degli accessi nell'interprete (`forall della riga 67: il giro 1
+> legge testa+8, scritto dal giro 0`), il passo `forall -> ciclo` prima del
+> backend. `sched_init` e `matrice` uguali nell'interprete e su vcpu_sim;
+> `pool_fill` come `forall` fermato al giro 1. Dodici mutanti; `ctest`
+> **282/282**, pulito con UBSan. Da rivedere con l'utente le decisioni prese
+> scrivendo (§3.142). Prossimo: **l'8a**.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: il 3b, la traccia leggibile)
 >
 > **§3.141: la traccia leggibile è fatta** (`d779542`), il primo commit
@@ -4530,6 +4541,98 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.142 IL 3b, SECONDO COMMIT: il `forall` (01/01/2027)
+
+**Da dove viene.** Finita la traccia (§3.141), l'utente ha detto «vai».
+La forma era quella approvata nella stessa sessione (§3.140, `RIPRENDI.txt`
+punto 1): Claude non l'ha riassunta di nuovo, e ha scritto i test prima del
+codice. Le decisioni prese *dentro* quella forma, scrivendo, sono qui sotto
+e sono da rivedere con l'utente.
+
+**Il codice** (`063b428`):
+
+- `vc.h`: `IR_FORALL` (`d` è l'indice, `a` e `b` gli estremi) e
+  `IR_ENDFORALL`; `VC_FORALL_LIVELLI` 4.
+- `leggi.c` e la stampa in `lower.c`: `forall i in [a, b)` … `endforall`,
+  il corpo rientrato di due colonne.
+- `verifica.c`: le regole della regione. Ogni riga sa nel corpo di quale
+  `forall` sta; un salto deve stare nello stesso corpo della sua etichetta;
+  al `forall` e all'`endforall` l'insieme dei temporanei scritti si svuota.
+- `esegui.c`: i giri in avanti col controllo degli accessi. Una tabella
+  fissa (16384 posti, al più 8192 parole per `forall`) ricorda per ogni
+  parola e per ogni livello chi l'ha scritta e fino a due giri che l'hanno
+  letta; un numero d'esecuzione (`inst`) rende vecchi i segni di un
+  `forall` interno già finito. Nella traccia `giro i=1 (0x1)`, `nessun
+  giro`, `endforall`.
+- `passi.c` (nuovo): `forall -> ciclo`, `i = a`, `Ltop: if i >= b goto
+  Lfine`, il corpo, `add`, `wrap`, `goto Ltop`, `Lfine:`. In `main.c`
+  dopo l'interprete e `--emit-ir`, prima del backend, col verificatore di
+  nuovo.
+
+**Le decisioni prese scrivendo** (in `docs/proposta-vc.md`, sezione 8):
+
+- **Gli estremi sono variabili o costanti, e non l'indice.** Il ciclo
+  rilegge `b` a ogni giro; un temporaneo vivrebbe attraverso il salto
+  all'indietro, e l'indice come estremo si confronterebbe con se stesso.
+- **L'indice di un `forall` interno è suo.** Con la regola "nessuna
+  variabile scritta nel corpo" i `forall` annidati sarebbero impossibili:
+  quello interno scrive il suo indice. Quindi è ammesso, purché non sia
+  l'indice di uno esterno e si legga solo dentro il `forall` interno.
+  Fuori, il giro 1 di quello esterno vedrebbe il valore lasciato dal giro
+  0. La prima versione della regola era sbagliata: con due `forall j`
+  fratelli, una lettura dentro il primo risultava "fuori" dal secondo. L'ha
+  trovato il test `fratelli`, scritto per un mutante.
+- **Dopo il `forall` l'indice vale `b`**, o `a` se i giri sono zero, come
+  dopo il ciclo.
+- **Il giro nei messaggi è il valore dell'indice.** Con `[0, n)` è il
+  numero del giro.
+- **Quattro livelli anche attraverso le chiamate**: un `forall` in una
+  funzione chiamata dal corpo di un altro conta come livello, e il quinto
+  ferma l'interprete.
+- **I negativi in IR girano con `--check`**, anche i 18 del §3.140.
+
+**I test**, tutti in `tests/vc/ir`:
+
+- `sched_init.ir` (un `forall` vero, otto PCB ben formati dopo `sporca`)
+  e `matrice.ir`, con l'interprete e su vcpu_sim (`tests/test_vc_forall.vasm`,
+  `0 8 0 0 114 5 1 10`). `matrice.ir` ha due `forall` uno dentro l'altro,
+  con `j` s32 da −2, `indice` (l'indice dopo il `forall`) e `fratelli`.
+  `riempi_m` è una foglia: col corpo scritto nell'ordine più naturale
+  chiedeva più registri di quelli che restano in r7..r9, un limite già
+  scritto in `backend.c`, e il corpo è stato riordinato.
+- `pool_fill.ir`: il ciclo dà 4 blocchi in ordine, e lo stesso corpo come
+  `forall` ferma l'interprete con il messaggio della proposta:
+  `pool_fill.ir:31: … forall della riga 67: il giro 1 legge testa+8,
+  scritto dal giro 0`. `accessi.ir` ha gli altri tre modi di sbagliare:
+  `rovescia` (`a[i] = a[7-i]`, il giro 4 legge a+12, scritto dal giro 3),
+  `spinge` (scrive il letto), `sovrascrive` (scrive lo scritto), e
+  `annidato` (lo ferma il `forall` esterno).
+- `giri.ir` con `giri.txt` scritta a mano: verde al primo colpo.
+- Il giro (`.ir -> .ir`, lo stesso testo e lo stesso `.vasm`) sui cinque
+  `.ir`; 16 negativi della regione.
+- Il `.vasm` è identico a quello di `HEAD` sui 61 sorgenti di `tests/vc`
+  (`out/7b/confronta3b.sh`).
+
+**I mutanti** (`out/7b/previsioni3b_forall.txt`), dodici, tutti rossi.
+Due scoperte:
+
+- **F4** (il bordo non svuota i temporanei) era **verde**. I negativi
+  giravano con `-o`: dopo il passo, nel ciclo, il temporaneo attraversa
+  l'etichetta del salto all'indietro, e il secondo verificatore lo fermava
+  con lo stesso messaggio. L'interprete però esegue la forma col `forall`,
+  dove la regola è l'unica difesa. Con `--check` F4 è rosso.
+- **F12** (`i > b`, un giro in più) è rosso per una store fuori memoria di
+  vcpu_sim, non per il numero previsto (`indice(5) = 6`): la macchina si
+  ferma prima.
+
+F8 e F9, scritti dopo il codice guardando i buchi dei test, hanno portato i
+casi `fratelli` e `indice`. `ctest` **282/282**, e 282/282 con UBSan.
+
+**Prossimo:** il passo 8a (le locali sullo stack), dopo che l'utente ha
+visto le decisioni qui sopra.
 
 ---
 

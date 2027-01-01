@@ -1276,6 +1276,17 @@ nemmeno l'indice: solo temporanei e memoria. Senza questa regola un
 darebbe gli stessi numeri (gli interi esatti commutano), ma un backend
 vettoriale lo sbaglierebbe.
 
+Tre conseguenze, venute scrivendo il codice (§3.142). **Gli estremi sono
+variabili o costanti, e non l'indice**: il ciclo del passo `forall -> ciclo`
+rilegge `b` a ogni giro, e una variabile che il corpo non scrive vale sempre
+quanto all'ingresso; un temporaneo vivrebbe attraverso il salto
+all'indietro. **L'indice di un `forall` interno è suo**: è l'unica variabile
+scritta nel corpo di quello esterno, purché non sia l'indice di un `forall`
+esterno, e si legge solo dentro il `forall` interno (fuori, il giro 1 di
+quello esterno vedrebbe il valore lasciato dal giro 0). **Dopo il `forall`
+l'indice vale `b`**, o `a` se i giri sono zero, come dopo il ciclo:
+l'interprete e il passo fanno la stessa cosa, e vcpu_sim lo controlla.
+
 **Il controllo degli accessi** (deciso il 1° gennaio 2027, §3.140; il 29/12
 si era detto «in avanti e all'indietro»). Durante un `forall` l'interprete
 ricorda, per ogni parola di memoria, quale giro l'ha scritta e quale l'ha
@@ -1283,15 +1294,20 @@ letta; se un giro scrive ciò che un altro ha letto o scritto, o legge ciò
 che un altro ha scritto, si ferma e dice dove:
 
 ```
-pool_fill.ir:31: esegui-ir: forall della riga 24: il giro 1 legge
-testa+8, scritto dal giro 0 (il caso pool_fill.casi:3: riempi())
+tests/vc/ir/pool_fill.ir:31: esegui-ir: forall della riga 67: il giro 1
+legge testa+8, scritto dal giro 0 (il caso tests/vc/ir/pool_fill_forall.casi:1:
+riempi_forall())
 ```
 
 I due ordini non bastavano: il contatore qui sopra dà lo stesso numero in
 avanti e all'indietro. Il controllo degli accessi li comprende: nel corpo
 non si scrivono variabili, quindi un numero che cambia con l'ordine passa
 da una parola scritta da un giro e toccata da un altro. Le chiamate contano
-come il giro che le fa. Il predecessore è il test LRPD (Rauchwerger e
+come il giro che le fa. Il giro è il valore dell'indice. Con un `forall`
+dentro un altro il controllo è per livello: i giri di quello interno fra
+loro, dentro un giro di quello esterno, e i giri di quello esterno fra loro.
+La tabella ricorda al più 8192 parole per `forall` (il messaggio sopra è
+quello vero, §3.142). Il predecessore è il test LRPD (Rauchwerger e
 Padua, 1995, a memoria), gli array ombra a runtime.
 
 **Perché sulla CPU scalare.** Qui un `forall` falso non fa danni: diventa un

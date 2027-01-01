@@ -1,14 +1,14 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027):
+LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo il forall):
 
-  Sul ramo scalare (git switch scalare). Del 7b sono fatti il 3a
-  (76a8675, §3.140, il lettore dell'IR) e il primo commit del 3b
-  (d779542, §3.141, la traccia leggibile). Facciamo il forall, nella
-  forma gia' approvata.
+  Sul ramo scalare (git switch scalare). Il 7b e' finito: il 3a
+  (76a8675, §3.140, il lettore dell'IR), la traccia (d779542, §3.141) e
+  il forall (063b428, §3.142). Rivediamo le decisioni prese scrivendo il
+  forall (§3.142), poi l'8a.
 
-  Per Claude: leggi §0, §3.141, §3.140 e §3.139 di docs/stato-lavori.md, poi in
-  docs/proposta-vc.md la sezione 8 ("Il testo dell'IR, e il lettore" e
-  "Il forall") e la sezione 9 (voce 3b). La forma del 3b e' approvata:
-  prima del codice riassumila in poche righe e aspetta il via. Una cosa
+  Per Claude: leggi §0, §3.142 e §3.141 di docs/stato-lavori.md, poi in
+  docs/proposta-vc.md la sezione 8 ("Il forall", "Le regole della
+  regione") e la sezione 9 (voce 8a, e la 4.9). Per l'8a proponi la
+  forma prima del codice e aspetta il via. Una cosa
   nuova si spiega per contrasto, con un esempio coi numeri (§3.140). A
   una frase senza argomento chiedi l'argomento invece di adeguarti
   (§3.135). Prima di citare il kernel o un test come esempio, rileggilo
@@ -19,24 +19,18 @@ IL PROSSIMO PASSO, esattamente:
   0. FATTO (d779542, §3.141): la traccia leggibile. Si vede con
      out/vc x.c --esegui-ir x.casi --traccia -
      Col forall va aggiunta la riga "giro i=3 (0x3)" per ogni giro.
-  1. Il 7b, 3b: il forall. Nel lettore e nella stampa: forall i in
-     [a, b) ... endforall. Nel verificatore: l'indice e' una variabile
-     u32 o s32, gli estremi del suo tipo; nessun salto entra o esce,
-     niente ret nel corpo; nessuna variabile scritta nel corpo (nemmeno
-     l'indice); nessun temporaneo entra o esce; fino a quattro livelli.
-     Nell'interprete: il controllo degli accessi (per ogni parola, quale
-     giro l'ha scritta e letta; si ferma dicendo dove), una tabella fissa.
-     Prima del backend: il passo forall -> ciclo, e il verificatore dopo.
-     I test in tests/vc/ir/: sched_init con queue_init (8 PCB ben formati,
-     con l'interprete e su vcpu_sim, main .vasm in DUMPS) e pool_fill con
-     enqueue_tail scritto come forall (ferma l'interprete al giro 1, sulla
-     testa), piu' lo stesso come ciclo; i negativi della regione; i
-     mutanti con le previsioni.
+  1. FATTO (063b428, §3.142): il forall. Da rivedere con l'utente le
+     decisioni prese scrivendo: gli estremi variabili o costanti e non
+     l'indice; l'indice di un forall interno e' suo e si legge solo
+     dentro di lui; dopo il forall l'indice vale b (a se zero giri); il
+     giro nei messaggi e' il valore dell'indice; quattro livelli anche
+     attraverso le chiamate; i negativi in IR con --check.
   2. Poi 8a, 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
 
   Fuori da git, in out/7b/: vc_head (prima del 7b), vc_3a_head (prima
-  del 3a), confronta.sh e confronta3a.sh (il .vasm su tutti i sorgenti),
-  le previsioni dei mutanti (previsioni*.txt).
+  del 3a), vc_3b_head (prima del forall), confronta.sh, confronta3a.sh e
+  confronta3b.sh (il .vasm su tutti i sorgenti), le previsioni dei
+  mutanti (previsioni*.txt).
 
 Lo stato (01/01/2027):
 
@@ -53,7 +47,8 @@ Lo stato (01/01/2027):
   542d2ff (§3.130), le chiamate; il sesto bae9deb (§3.131), le strutture
   e i puntatori; T* p 80e426d (§3.132); il settimo aaa72a6 (§3.133), gli
   array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140),
-  d779542 (la traccia, §3.141). ctest 251/251, pulito con UBSan.
+  d779542 (la traccia, §3.141), 063b428 (il forall, §3.142). ctest
+  282/282, pulito con UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -66,6 +61,11 @@ Lo stato (01/01/2027):
   libera); il compilatore a piu' passi; il riassunto mod/ref per modulo,
   l'assembly scrive tutto; lo scopo dell'ottimizzatore, l'analisi delle
   dipendenze (dell'utente); il 7b in tre commit.
+- IL 7b, 3b (§3.141-§3.142, d779542 e 063b428, 01/01/2027): la traccia
+  leggibile; il forall (lettore, regole della regione, controllo degli
+  accessi, passo forall -> ciclo). Test IR in tests/vc/ir, su vcpu_sim
+  tests/test_vc_forall.vasm. Dodici mutanti; F4 verde con -o, rosso con
+  --check.
 - IL 7b, 3a (§3.140, 76a8675, 01/01/2027): il lettore dell'IR (vc
   x.ir), global/extern nel testo, il tipo del temporaneo dove nasce
   (t1: s33 = ...), il confronto fra due costanti calcolato
@@ -105,7 +105,7 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (29/12 notte, verificato con ls-remote): master a 1dc0d8c e
-  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' dodici commit, da
+  scalare a ed8163d su Pi e GitHub. Sul VPS in piu' quattordici commit, da
   2646a10 (§3.136) a quello che scrive questa riga (git log --oneline
   ed8163d..scalare). Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin
