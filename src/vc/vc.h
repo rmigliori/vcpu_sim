@@ -362,7 +362,7 @@ typedef enum
   IR_ADDR,                  // d = addr g: l'indirizzo della globale sym
   IR_LOAD,                  // d = load.T [a + off]
   IR_STORE,                 // store.T [a + off], b
-  IR_FORALL,                // forall d in [a, b): d e' l'indice, una variabile
+  IR_FORALL,                // forall d: T in [a, b): d e' l'indice, che dichiara
   IR_ENDFORALL              // endforall
 } IrOpKind;
 
@@ -370,10 +370,13 @@ typedef enum
 // endforall sono il corpo, eseguito per ogni valore dell'indice da a a b - 1:
 // e' un ciclo PIU' IL PERMESSO di eseguire i giri in qualunque ordine, anche
 // tutti insieme. Gli estremi sono variabili o costanti del tipo dell'indice,
-// letti una volta; dopo, l'indice vale b (a, se i giri sono zero), come dopo
-// il ciclo. Le regole della regione sono del verificatore, il controllo degli
-// accessi dell'interprete; il backend non lo vede: prima c'e' il passo
-// forall -> ciclo. Un forall sta in un altro fino a VC_FORALL_LIVELLI.
+// letti una volta. L'indice e le var scritte in testa al corpo sono
+// VARIABILI DEL GIRO (§3.143): ogni giro ha le sue, e dopo l'endforall non
+// esistono (IrFunc.vscope). Se il programma vuole l'indice dopo il ciclo,
+// chi scrive il forall scrive dopo l'endforall il valore che gli da' il C. Le
+// regole della regione sono del verificatore, il controllo degli accessi
+// dell'interprete; il backend non lo vede: prima c'e' il passo forall ->
+// ciclo. Un forall sta in un altro fino a VC_FORALL_LIVELLI.
 #define VC_FORALL_LIVELLI 4
 
 // LA MEMORIA (§3.131). Un puntatore misura VC_PTR_SIZE byte (docs/proposta-
@@ -405,6 +408,8 @@ typedef struct
   int    nparams;
   Var    vars[VC_MAX_VARS];
   IrType vty[VC_MAX_VARS];  // il tipo di ogni variabile, nell'IR
+  int    vscope[VC_MAX_VARS];   // 0: della funzione; k + 1: del giro del forall
+                                // alla riga k della funzione (op[first + k])
   IrType ret;               // IK_NONE se void
   int    nvars;
   int    first;             // le sue operazioni: op[first .. first+nops-1]

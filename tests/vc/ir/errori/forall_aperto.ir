@@ -2,7 +2,6 @@
 memoria: puntatore 4, u32 4, s32 4, allineamento 4
 
 func f(n: u32): u32
-  var i: u32
-  forall i in [0, n)
+  forall i: u32 in [0, n)
   ret 0
 endfunc

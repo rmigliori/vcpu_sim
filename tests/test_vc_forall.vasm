@@ -10,8 +10,11 @@
 ;   8      buoni() dopo sched_init(): tutti e otto
 ;   0 0    pcb7: fwd - &pcb7, bwd - &pcb7 (l'ultimo giro c'e' stato)
 ;   114    prova_m(): i due forall uno dentro l'altro, j s32 da -2
-;   5 1    indice(5), indice(0): l'indice dopo il forall, b o a
+;   5 1    indice(5), indice(0): l'indice della funzione, scritto dopo il
+;          forall da chi lo produce (§3.143)
 ;   10     fratelli(): due forall fratelli dentro un terzo
+;   31     limita(): una variabile del giro, scritta in due punti
+;   15     potenze(): un ciclo dentro il corpo, col contatore del giro
 
   .data
 stack:  .space 256
@@ -26,6 +29,8 @@ stack_top:
   .extern prova_m
   .extern indice
   .extern fratelli
+  .extern limita
+  .extern potenze
 main:
   li r14, stack_top
   call sporca
@@ -52,4 +57,8 @@ main:
   dumps r1                       ; 1
   call fratelli
   dumps r1                       ; 10
+  call limita
+  dumps r1                       ; 31
+  call potenze
+  dumps r1                       ; 15
   halt

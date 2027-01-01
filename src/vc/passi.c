@@ -17,12 +17,13 @@
 //                                  Lfine:
 //
 //  (s33 e wrap.s32 con un indice s32.) b si rilegge a ogni giro: e' una
-//  costante o una variabile che il corpo non scrive, e non e' l'indice (il
-//  verificatore), quindi vale sempre quanto all'ingresso. Il wrap non riduce
-//  mai: i + 1 <= b. Dopo, l'indice vale b, o a se i giri sono zero, come
-//  nell'interprete. Le righe nuove hanno la riga del forall o
-//  dell'endforall. Le etichette e i temporanei nuovi vengono dopo quelli che
-//  ci sono.
+//  costante o una variabile che il corpo non scrive, e non e' l'indice, che
+//  negli estremi non si vede (il verificatore), quindi vale sempre quanto
+//  all'ingresso. Il wrap non riduce mai: i + 1 <= b. L'indice e le
+//  variabili del giro (§3.143) diventano variabili della funzione: dopo il
+//  ciclo nessuno le legge, perche' non si vedevano. Le righe nuove hanno la
+//  riga del forall o dell'endforall. Le etichette e i temporanei nuovi
+//  vengono dopo quelli che ci sono.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -69,6 +70,7 @@ int vc_forall_ciclo(const IrUnit* in, IrUnit* out)
   for (int i = 0; i < in->nfunc; ++i)
   {
     IrFunc* f = &out->func[i];
+    memset(f->vscope, 0, sizeof f->vscope); // tutte della funzione
     const IrOp* ops = &in->op[in->func[i].first];
     int n = in->func[i].nops;
     // i forall aperti: l'etichetta in cima, quella in fondo, la riga

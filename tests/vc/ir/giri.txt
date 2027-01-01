@@ -1,5 +1,5 @@
 doppi(3u)
-  forall i in [1, n)                n=3 (0x3)
+  forall i: u32 in [1, n)           n=3 (0x3)
   giro i=1 (0x1)
   t1: u64 = mul i, 4                i=1 (0x1) -> 4 (0x4)
   t2: ptr = addr a                  -> 4096 (0x1000)
@@ -21,7 +21,7 @@ doppi(3u)
 = 4 (0x4)
 
 doppi(0u)
-  forall i in [1, n)                n=0 (0x0): nessun giro
+  forall i: u32 in [1, n)           n=0 (0x0): nessun giro
   t6: ptr = addr a                  -> 4096 (0x1000)
   t7: u32 = load.u32 [t6 + 8]       t6=4096 (0x1000) -> 4 (0x4)
   ret t7                            t7=4 (0x4)

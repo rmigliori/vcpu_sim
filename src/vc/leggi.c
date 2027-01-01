@@ -26,9 +26,14 @@
 //  operandi. t seguito da cifre e' sempre un temporaneo, L seguito da cifre
 //  un'etichetta.
 //
-//  Il forall (§3.142) si scrive "forall i in [a, b)" e si chiude con
-//  "endforall"; il corpo rientra di due colonne, ma il lettore non guarda i
-//  rientri. Che ogni forall abbia il suo endforall lo dice il verificatore.
+//  Il forall (§3.142, §3.143) si scrive "forall i: u32 in [a, b)" e si
+//  chiude con "endforall"; il corpo rientra di due colonne, ma il lettore non
+//  guarda i rientri. L'indice e le var scritte subito dopo il forall sono
+//  variabili del giro: un nome si cerca fra quelle che si vedono (della
+//  funzione, e dei forall aperti), e una nuova non ne nasconde una che si
+//  vede. Un nome che c'e' ma non si vede (l'indice dopo il suo endforall) lo
+//  legge lo stesso, e lo ferma il verificatore. Che ogni forall abbia il suo
+//  endforall lo dice il verificatore.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -36,6 +41,7 @@
 
 #define MAX_WORDS   48      // parole in una riga
 #define MAX_TEMPS   4096    // per funzione, come il verificatore
+#define MAX_OPEN    64      // forall aperti; il tetto vero lo dice il verificatore
 
 static const char* MEMORIA = "memoria: puntatore 4, u32 4, s32 4, allineamento 4";
 
@@ -72,6 +78,8 @@ typedef struct
 static IrUnit* g_ir;
 static Row     g_row;
 static IrType  g_ttype[MAX_TEMPS + 1];   // il tipo di ogni temporaneo della funzione
+static int     g_open[MAX_OPEN];         // i forall aperti: la loro riga nella funzione
+static int     g_nopen;
 
 static int is_word_char(char c)
 {
@@ -402,6 +410,51 @@ static int label_at(Reader* x, int* l)
   return 0;
 }
 
+// La variabile k si vede qui? Della funzione, o del giro di un forall aperto.
+static int visible(const IrFunc* f, int k)
+{
+  for (int i = 0; i < g_nopen; ++i)
+    if (f->vscope[k] == g_open[i] + 1) return 1;
+  return f->vscope[k] == 0;
+}
+
+// La variabile col nome dato: quella che si vede; se nessuna si vede e
+// only_visible e' 0, l'ultima scritta (la ferma il verificatore); o -1.
+static int find_var(const IrFunc* f, const char* name, int only_visible)
+{
+  int any = -1;
+  for (int k = 0; k < f->nvars; ++k)
+    if (strcmp(f->vars[k].name, name) == 0)
+    {
+      if (visible(f, k)) return k;
+      any = k;
+    }
+  return only_visible ? -1 : any;
+}
+
+// Una variabile nuova, della funzione o del giro (scope, come IrFunc.vscope).
+static int new_var(const Row* r, int i, IrFunc* f, int scope, IrType t)
+{
+  if (f->nvars == VC_MAX_VARS)
+    return vc_fail(r->line, "lettore: piu' di %d variabili in %s", VC_MAX_VARS, f->name);
+  Var* v = &f->vars[f->nvars];
+  if (name_at(r, i, v->name)) return -1;
+  if (numbered(r, i, 't') >= 0)
+    return vc_fail(r->line, "lettore: '%s' e' il nome di un temporaneo, non di una variabile",
+                   v->name);
+  int old = find_var(f, v->name, 1);
+  if (old >= 0 && f->vscope[old] == scope)
+    return vc_fail(r->line, "lettore: la variabile '%s' e' scritta due volte", v->name);
+  if (old >= 0)
+    return vc_fail(r->line, "lettore: '%s' nasconde la variabile della riga %d", v->name,
+                   f->vars[old].line);
+  v->type = TY_UINT32;
+  v->line = r->line;
+  f->vty[f->nvars] = t;
+  f->vscope[f->nvars] = scope;
+  return f->nvars++;
+}
+
 // Un operando: un numero, un temporaneo, una variabile della funzione.
 static int val_at(Reader* x, Val* v)
 {
@@ -423,15 +476,14 @@ static int val_at(Reader* x, Val* v)
     ++x->i;
     return 0;
   }
-  if (w->kind == W_WORD)
-    for (int k = 0; k < x->f->nvars; ++k)
-      if (strcmp(x->f->vars[k].name, w->text) == 0)
-      {
-        v->kind = VA_VAR;
-        v->n = k;
-        ++x->i;
-        return 0;
-      }
+  int k = w->kind == W_WORD ? find_var(x->f, w->text, 0) : -1;
+  if (k >= 0)
+  {
+    v->kind = VA_VAR;
+    v->n = k;
+    ++x->i;
+    return 0;
+  }
   return vc_fail(r->line, "lettore: '%s' non e' una variabile di %s", w->text, x->f->name);
 }
 
@@ -610,21 +662,28 @@ static int read_op(const Row* r, IrFunc* f, IrOp* o)
     ++x.i;
     return rhs_at(&x, o, f->vty[o->d.n], 0) || !is_end(r, x.i);
   }
-  if (is(r, 0, "forall"))                   // forall i in [a, b)
+  if (is(r, 0, "forall"))                   // forall i: u32 in [a, b)
   {
+    // gli estremi prima: l'indice nasce dopo, e non si vede negli estremi
     o->op = IR_FORALL;
-    x.i = 1;
-    if (val_at(&x, &o->d)) return -1;
-    if (o->d.kind != VA_VAR)
-      return vc_fail(r->line, "lettore: l'indice di un forall e' una variabile");
-    o->ty = f->vty[o->d.n];
-    return expect(r, x.i++, "in") || expect(r, x.i++, "[") || val_at(&x, &o->a) ||
-           expect(r, x.i++, ",") || val_at(&x, &o->b) || expect(r, x.i++, ")") ||
-           !is_end(r, x.i);
+    x.i = 5;
+    if (expect(r, 2, ":") || type_at(r, 3, &o->ty) || expect(r, 4, "in") ||
+        expect(r, x.i++, "[") || val_at(&x, &o->a) || expect(r, x.i++, ",") ||
+        val_at(&x, &o->b) || expect(r, x.i++, ")") || !is_end(r, x.i))
+      return -1;
+    int pos = g_ir->nops - f->first;
+    int n = new_var(r, 1, f, pos + 1, o->ty);
+    if (n < 0) return -1;
+    o->d.kind = VA_VAR;
+    o->d.n = n;
+    if (g_nopen == MAX_OPEN) return vc_fail(r->line, "lettore: piu' di %d forall aperti", MAX_OPEN);
+    g_open[g_nopen++] = pos;
+    return 0;
   }
   if (is(r, 0, "endforall"))
   {
     o->op = IR_ENDFORALL;
+    if (g_nopen) --g_nopen;
     return !is_end(r, 1);
   }
   if (is(r, 0, "goto"))
@@ -669,26 +728,15 @@ static int read_op(const Row* r, IrFunc* f, IrOp* o)
   return vc_fail(r->line, "lettore: '%s' non e' un'istruzione dell'IR", r->w[0].text);
 }
 
-// var a: u32, b: ptr
-static int read_vars(const Row* r, IrFunc* f)
+// var a: u32, b: ptr; scope come IrFunc.vscope
+static int read_vars(const Row* r, IrFunc* f, int scope)
 {
   int i = 1;
   for (;;)
   {
-    if (f->nvars == VC_MAX_VARS)
-      return vc_fail(r->line, "lettore: piu' di %d variabili in %s", VC_MAX_VARS, f->name);
-    Var* v = &f->vars[f->nvars];
-    if (name_at(r, i, v->name)) return -1;
-    if (numbered(r, i, 't') >= 0)
-      return vc_fail(r->line, "lettore: '%s' e' il nome di un temporaneo, non di una variabile",
-                     v->name);
-    for (int k = 0; k < f->nvars; ++k)
-      if (strcmp(f->vars[k].name, v->name) == 0)
-        return vc_fail(r->line, "lettore: la variabile '%s' e' scritta due volte", v->name);
-    v->type = TY_UINT32;
-    v->line = r->line;
-    if (expect(r, i + 1, ":") || type_at(r, i + 2, &f->vty[f->nvars])) return -1;
-    ++f->nvars;
+    IrType t;
+    if (expect(r, i + 1, ":") || type_at(r, i + 2, &t) || new_var(r, i, f, scope, t) < 0)
+      return -1;
     i += 3;
     if (i == r->n) return 0;
     if (expect(r, i++, ",")) return -1;
@@ -714,7 +762,8 @@ static int read_body(Cursor* start, IrFunc* f)
   }
 
   f->first = g_ir->nops;
-  int started = 0;
+  g_nopen = 0;
+  int started = 0, var_scope = 0;           // var_scope: subito dopo un forall, il suo
   for (;;)
   {
     if (next_row(start, &g_row) <= 0) return -1;
@@ -722,14 +771,17 @@ static int read_body(Cursor* start, IrFunc* f)
     if (is(r, 0, "endfunc")) break;
     if (is(r, 0, "var"))
     {
-      if (started)
-        return vc_fail(r->line, "lettore: le var stanno in testa alla funzione");
-      if (read_vars(r, f)) return -1;
+      if (started && !var_scope)
+        return vc_fail(r->line, "lettore: le var stanno in testa alla funzione o al corpo di un "
+                       "forall");
+      if (read_vars(r, f, var_scope)) return -1;
       continue;
     }
     started = 1;
     if (g_ir->nops == VC_MAX_IR) return vc_fail(r->line, "lettore: piu' di %d istruzioni", VC_MAX_IR);
-    if (read_op(r, f, &g_ir->op[g_ir->nops])) return -1;
+    IrOp* o = &g_ir->op[g_ir->nops];
+    if (read_op(r, f, o)) return -1;
+    var_scope = o->op == IR_FORALL ? g_ir->nops - f->first + 1 : 0;
     ++g_ir->nops;
   }
   f->nops = g_ir->nops - f->first;

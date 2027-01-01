@@ -1,0 +1,10 @@
+; una var in mezzo al corpo
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(n: u32): u32
+  forall i: u32 in [0, n)
+    t1: u33 = add i, 1
+    var x: u32
+  endforall
+  ret 0
+endfunc

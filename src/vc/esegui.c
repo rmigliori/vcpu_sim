@@ -35,8 +35,10 @@
 //  letta. Se un giro legge cio' che un altro ha scritto, o scrive cio' che un
 //  altro ha letto o scritto, il permesso di cambiare l'ordine e' falso, e si
 //  ferma: "forall della riga 67: il giro 1 legge testa+8, scritto dal giro 0".
-//  Il giro e' il valore dell'indice. Le chiamate contano come il giro che le
-//  fa. Con i forall uno dentro l'altro il controllo e' per livello: i giri di
+//  Il giro e' il valore dell'indice. Le variabili del giro (§3.143) non sono
+//  memoria: ognuna e' di un giro solo, e il verificatore ha gia' controllato
+//  che nessun giro legga quella del giro prima. Le chiamate contano come il
+//  giro che le fa. Con i forall uno dentro l'altro il controllo e' per livello: i giri di
 //  quello interno fra loro, dentro un giro di quello esterno, e i giri di
 //  quello esterno fra loro. E' il test LRPD (Rauchwerger e Padua, 1995, a
 //  memoria) con una tabella fissa: al piu' OMBRA_TETTO parole per forall.
@@ -468,8 +470,7 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
       case IR_FORALL:
       {
         trace(f, o, vars, temps, 0, 0, a < b ? NULL : "nessun giro");
-        vars[o->d.n] = a;
-        if (a >= b)                         // nessun giro: l'indice resta a
+        if (a >= b)                         // nessun giro
         {
           pc = g_forall_end[f->first + pc - 1] + 1;
           continue;
@@ -478,6 +479,7 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
           return stop(o, "piu' di %d forall uno dentro l'altro, anche attraverso le chiamate",
                       VC_FORALL_LIVELLI);
         Giro* g = &g_giro[g_ngiri++];
+        vars[o->d.n] = a;
         g->var  = o->d.n;
         g->cur  = a;
         g->end  = b;
@@ -497,8 +499,7 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
           trace_giro(f, g);
           continue;
         }
-        vars[g->var] = g->end;              // come dopo il ciclo
-        if (--g_ngiri == 0) ombra_clear();
+        if (--g_ngiri == 0) ombra_clear();   // l'indice e le var del giro finiscono
         trace(f, o, vars, temps, 0, 0, NULL);
         continue;
       }

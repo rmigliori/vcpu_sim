@@ -36,16 +36,19 @@
 //  LE ETICHETTE. Ogni salto ha la sua, nella stessa funzione, scritta una
 //  volta; una funzione non cade oltre la sua ultima riga.
 //
-//  IL FORALL (§3.142; docs/proposta-vc.md, sezione 8, "Le regole della
-//  regione"). Ogni forall ha il suo endforall, fino a VC_FORALL_LIVELLI uno
-//  dentro l'altro. L'indice e' una variabile u32 o s32; gli estremi sono
-//  variabili o costanti del suo tipo, non l'indice. Nessun salto entra nel
-//  corpo o ne esce, e nel corpo non c'e' ret. Nel corpo non si scrive nessuna
-//  variabile: solo temporanei e memoria. L'unica eccezione e' l'indice di un
-//  forall interno, che e' suo: non e' l'indice di uno esterno, e nel corpo
-//  esterno si legge solo dentro il forall interno (fuori, un giro vedrebbe il
-//  valore lasciato dal giro prima). Nessun temporaneo passa il bordo: al
-//  forall e all'endforall l'insieme dei temporanei scritti si svuota.
+//  IL FORALL (§3.142, §3.143; docs/proposta-vc.md, sezione 8, "Le regole
+//  della regione"). Ogni forall ha il suo endforall, fino a VC_FORALL_LIVELLI
+//  uno dentro l'altro. L'indice e' u32 o s32; gli estremi sono variabili o
+//  costanti del suo tipo. Nessun salto entra nel corpo o ne esce, e nel corpo
+//  non c'e' ret. LE VARIABILI DEL GIRO (l'indice e le var in testa al corpo,
+//  IrFunc.vscope) si vedono solo nel corpo del loro forall; nel corpo si
+//  scrivono solo quelle del suo giro (quelle della funzione e di un giro
+//  esterno sono condivise fra i giri), e si leggono solo dopo essere state
+//  scritte nello stesso giro su ogni cammino: l'indice e' scritto dal forall.
+//  Nessun temporaneo passa il bordo: al forall e all'endforall l'insieme dei
+//  temporanei scritti si svuota. I temporanei e le variabili del giro stanno
+//  nello stesso insieme; un salto all'indietro dentro il corpo svuota i
+//  primi, non le seconde, che hanno una casa fissa.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -53,7 +56,8 @@
 
 #define MAX_TEMPS   4096        // per funzione
 #define MAX_PENDING 64          // etichette con un salto in avanti in sospeso
-#define WORDS       (MAX_TEMPS / 64 + 1)
+#define VAR_BIT(n)  (MAX_TEMPS + 1 + (n))    // una variabile del giro nell'insieme
+#define WORDS       ((MAX_TEMPS + 1 + VC_MAX_VARS) / 64 + 1)
 
 typedef struct
 {
@@ -76,6 +80,12 @@ static int  set_has(const Set* s, int t) { return (s->w[t / 64] >> (t % 64)) & 1
 static void set_and(Set* s, const Set* o)
 {
   for (int i = 0; i < WORDS; ++i) s->w[i] &= o->w[i];
+}
+static void set_del(Set* s, int t)   { s->w[t / 64] &= ~((uint64_t)1 << (t % 64)); }
+// I temporanei fuori dall'insieme, le variabili del giro restano.
+static void set_no_temps(Set* s)
+{
+  for (int t = 0; t <= MAX_TEMPS; ++t) set_del(s, t);
 }
 
 static int same(IrType a, IrType b)
@@ -242,7 +252,8 @@ static int check_types(const Ver* v)
   }
 }
 
-// Le letture di un'istruzione: ogni temporaneo letto e' scritto.
+// Le letture di un'istruzione: ogni temporaneo e ogni variabile del giro
+// letti sono scritti.
 static int check_reads(const Ver* v, const Set* defined)
 {
   const IrOp* o = v->o;
@@ -259,6 +270,14 @@ static int check_reads(const Ver* v, const Set* defined)
                "attraverso una call, un salto all'indietro o il bordo di un forall)", r[i].n);
       return fail(v, msg);
     }
+    else if (r[i].kind == VA_VAR && v->f->vscope[r[i].n] &&
+             !set_has(defined, VAR_BIT(r[i].n)))
+    {
+      char msg[160];
+      snprintf(msg, sizeof msg, "%s, variabile del giro, letta senza essere scritta nel giro "
+               "su ogni cammino", v->f->vars[r[i].n].name);
+      return fail(v, msg);
+    }
   return 0;
 }
 
@@ -271,61 +290,45 @@ static int inside(int k, int r)
 }
 
 // La riga del forall: l'indice e gli estremi.
-static int check_forall(const Ver* v)
+static int check_forall(const Ver* v, int k)
 {
   const IrOp* o = v->o;
   IrType t = v->f->vty[o->d.n];
-  if (!is_int(t) || t.bits != 32) return fail(v, "l'indice di un forall e' una variabile u32 o s32");
+  if (v->f->vscope[o->d.n] != k + 1) return fail(v, "l'indice non e' una variabile del suo giro");
+  if (!is_int(t) || t.bits != 32) return fail(v, "l'indice di un forall e' u32 o s32");
   if (o->a.kind == VA_TEMP || o->b.kind == VA_TEMP)
     return fail(v, "gli estremi di un forall sono variabili o costanti");
-  if ((o->a.kind == VA_VAR && o->a.n == o->d.n) || (o->b.kind == VA_VAR && o->b.n == o->d.n))
-    return fail(v, "un estremo del forall e' il suo indice");
   if (want(v, o->a, t, "il primo estremo")) return -1;
   return want(v, o->b, t, "il secondo estremo");
 }
 
-// Nel corpo di un forall: la variabile scritta, e le variabili lette.
-static int check_body_vars(const Ver* v, const IrOp* ops, int k)
+// Le variabili di una riga: ognuna si vede qui, e nel corpo di un forall si
+// scrive solo una variabile del suo giro.
+static int check_vars(const Ver* v, const IrOp* ops, int k)
 {
   const IrOp* o = v->o;
   char msg[160];
-  if (o->d.kind == VA_VAR && g_region[k] >= 0)
-  {
-    int own = o->op == IR_FORALL;           // l'indice di un forall interno e' suo...
-    for (int q = g_region[k]; q >= 0; q = g_region[q])
-      if (ops[q].d.n == o->d.n) own = 0;    // ...se non e' quello di uno esterno
-    if (!own)
-    {
-      snprintf(msg, sizeof msg, "nel corpo di un forall si scrive la variabile '%s'",
-               v->f->vars[o->d.n].name);
-      return fail(v, msg);
-    }
-  }
-  Val r[2 + VC_MAX_PARAM];
+  Val r[3 + VC_MAX_PARAM];
   int n = 0;
+  r[n++] = o->d;
   r[n++] = o->a;
   r[n++] = o->b;
   for (int i = 0; i < o->nargs; ++i) r[n++] = o->args[i];
   for (int i = 0; i < n; ++i)
   {
     if (r[i].kind != VA_VAR) continue;
-    // dentro un forall con questo indice: e' il valore del suo giro
-    int own = 0;
-    for (int q = g_region[k]; q >= 0; q = g_region[q])
-      if (ops[q].d.n == r[i].n) own = 1;
-    if (own) continue;
-    // fuori: un forall interno con questo indice, in un corpo che contiene
-    // anche k
-    for (int q = 0; q < v->f->nops; ++q)
-      if (ops[q].op == IR_FORALL && ops[q].d.n == r[i].n && g_region[q] >= 0 && q != k)
-      {
-        int top = q;
-        while (g_region[top] >= 0) top = g_region[top];
-        if (!inside(k, top)) continue;
-        snprintf(msg, sizeof msg, "'%s', l'indice di un forall interno, letto fuori dal suo "
-                 "corpo", v->f->vars[r[i].n].name);
-        return fail(v, msg);
-      }
+    int sc = v->f->vscope[r[i].n];
+    if (!sc || inside(k, sc - 1) || (i == 0 && o->op == IR_FORALL && sc - 1 == k)) continue;
+    snprintf(msg, sizeof msg, "'%s' e' del forall della riga %d, e qui non si vede",
+             v->f->vars[r[i].n].name, ops[sc - 1].line);
+    return fail(v, msg);
+  }
+  if (o->d.kind == VA_VAR && o->op != IR_FORALL && g_region[k] >= 0 &&
+      v->f->vscope[o->d.n] != g_region[k] + 1)
+  {
+    snprintf(msg, sizeof msg, "nel corpo di un forall si scrive '%s', che non e' del suo giro",
+             v->f->vars[o->d.n].name);
+    return fail(v, msg);
   }
   return 0;
 }
@@ -414,7 +417,18 @@ static int verify_func(const IrUnit* ir, const IrFunc* f)
     {
       int l = o->label, s = g_slot[l];
       if (g_backward[l])
-        set_none(&defined);
+      {
+        // le variabili del giro scritte prima del ciclo lo restano: il
+        // salto all'indietro non ne cancella nessuna
+        if (!falls)
+        {
+          if (s >= 0) defined = g_pending[s];
+          else        set_none(&defined);
+        }
+        else if (s >= 0)
+          set_and(&defined, &g_pending[s]);
+        set_no_temps(&defined);
+      }
       else if (s >= 0)
       {
         if (falls) set_and(&defined, &g_pending[s]);
@@ -426,15 +440,16 @@ static int verify_func(const IrUnit* ir, const IrFunc* f)
       falls = 1;
       continue;
     }
-    if (o->op == IR_FORALL && check_forall(&v)) return -1;
+    if (o->op == IR_FORALL && check_forall(&v, k)) return -1;
     if ((o->op == IR_RET || o->op == IR_RET_VOID) && g_region[k] >= 0)
       return fail(&v, "ret nel corpo di un forall");
-    if (check_body_vars(&v, ops, k) || check_reads(&v, &defined) || check_types(&v)) return -1;
+    if (check_vars(&v, ops, k) || check_reads(&v, &defined) || check_types(&v)) return -1;
     if (o->d.kind == VA_VAR && !same(f->vty[o->d.n], o->ty))
       return fail(&v, "la variabile e' di un altro tipo");
     if (o->op == IR_CALL || o->op == IR_FORALL || o->op == IR_ENDFORALL)
-      set_none(&defined);                   // niente vive attraverso una call o un bordo
+      set_no_temps(&defined);               // niente vive attraverso una call o un bordo
     if (o->d.kind == VA_TEMP) set_add(&defined, o->d.n);
+    if (o->d.kind == VA_VAR && f->vscope[o->d.n]) set_add(&defined, VAR_BIT(o->d.n));
     if (o->op == IR_JMP || o->op == IR_BR)
     {
       int l = o->label;

@@ -1,5 +1,6 @@
 ; sched_init di rtos/scheduler/impl/src/scheduler.vasm scritta in IR, col
-; forall (§3.142): un forall vero. Ogni giro chiama queue_init sul suo PCB e
+; forall (§3.142, §3.143): un forall vero, con l'indice del forall (in C
+; for (uint32 i = 0u; ...)). Ogni giro chiama queue_init sul suo PCB e
 ; ne azzera preempted, e non tocca altro: nessun giro legge o scrive cio' che
 ; un altro scrive. Il PCB (rtos/scheduler/interface/tcb/tcb.vinc) e' 16 byte:
 ; la coda (HEAD: fwd +0, bwd +4, count +8) e preempted a +12.
@@ -19,8 +20,7 @@ func queue_init(h: ptr)
 endfunc
 
 func sched_init()
-  var i: u32
-  forall i in [0, 8)
+  forall i: u32 in [0, 8)
     t1: u64 = mul i, 16
     t2: ptr = addr pcb
     t3: ptr = add t2, t1

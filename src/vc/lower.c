@@ -815,11 +815,11 @@ static void put_mem(Line* l, const IrFunc* f, const IrOp* o)
 // testa alla funzione.
 static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
 {
-  if (o->op == IR_FORALL)                       // forall i in [0, n)
+  if (o->op == IR_FORALL)                       // forall i: u32 in [0, n)
   {
     put(l, "forall ");
     put_val(l, f, o->d);
-    put(l, " in [");
+    put(l, ": %s in [", vc_ir_type_name(f->vty[o->d.n]));
     put_val(l, f, o->a);
     put(l, ", ");
     put_val(l, f, o->b);
@@ -913,6 +913,26 @@ void vc_ir_op_text(const IrUnit* ir, const IrFunc* f, const IrOp* o, char* out, 
   snprintf(out, (size_t)n, "%s", l.s);
 }
 
+// La riga "var" delle variabili di scope (0 la funzione, k + 1 il giro del
+// forall alla riga k), senza i parametri ne' l'indice, che il forall dichiara
+// da se'. Nessuna, nessuna riga.
+static void put_vars(FILE* out, const IrUnit* ir, const IrFunc* f, int scope, int depth)
+{
+  Line l = { "", 0 };
+  put(&l, "  %*svar ", 2 * depth, "");
+  int any = 0;
+  for (int k = f->nparams; k < f->nvars; ++k)
+  {
+    if (f->vscope[k] != scope) continue;
+    const IrOp* fa = scope ? &ir->op[f->first + scope - 1] : NULL;
+    if (fa && fa->d.n == k) continue;
+    if (any++) put(&l, ", ");
+    put_var(&l, f, k);
+    put(&l, ": %s", vc_ir_type_name(f->vty[k]));
+  }
+  if (any) fprintf(out, "%s\n", l.s);
+}
+
 void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
 {
   fprintf(out, "; l'IR di %s, generato da vc\n", origin);
@@ -947,18 +967,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
     put(&l, ")");
     if (f->ret.kind != IK_NONE) put(&l, ": %s", vc_ir_type_name(f->ret));
     fprintf(out, "\n%s\n", l.s);
-    if (f->nvars > f->nparams)
-    {
-      l.n = 0;
-      put(&l, "  var ");
-      for (int k = f->nparams; k < f->nvars; ++k)
-      {
-        if (k > f->nparams) put(&l, ", ");
-        put_var(&l, f, k);
-        put(&l, ": %s", vc_ir_type_name(f->vty[k]));
-      }
-      fprintf(out, "%s\n", l.s);
-    }
+    put_vars(out, ir, f, 0, 0);
     int depth = 0;                          // il corpo di un forall rientra di due
     for (int k = 0; k < f->nops; ++k)
     {
@@ -974,6 +983,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
       if (o->op == IR_FORALL) ++depth;
       put_op(&l, ir, f, o);
       fprintf(out, "%s\n", l.s);
+      if (o->op == IR_FORALL) put_vars(out, ir, f, k + 1, depth);   // le var del giro
     }
     fprintf(out, "endfunc\n");
   }
