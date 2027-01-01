@@ -1,0 +1,56 @@
+; I fermi dell'interprete sulle locali in memoria (§3.145). Ogni funzione ha
+; il suo .casi, perche' l'interprete si ferma al primo.
+;
+;   sovrapposta  copy di 8 byte da m a m+4: i due blocchi si sovrappongono
+;                in parte, come in C (6.5.16.1) non e' ammesso
+;   meta         copy da una locale scritta a meta': legge m+4, mai scritto.
+;                Il C la permetterebbe; da un .c non nasce (la locale nasce
+;                con una copia intera), e qui si ferma
+;   persa        un puntatore a una locale usato dopo il suo ret: la locale
+;                e' morta, ed e' fuori da ogni oggetto
+;   condivisa    la locale della funzione che contiene il forall e' una sola
+;                per tutti i giri: il giro i=1 scrive m, scritto dal giro i=0
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global g: 8 byte
+
+func sovrapposta(): u32
+  local m: 12 byte
+  t1: ptr = addrlocal m
+  store.u32 [t1], 1
+  store.u32 [t1 + 4], 2
+  store.u32 [t1 + 8], 3
+  t2: ptr = add t1, 4
+  copy [t2], [t1], 8
+  ret 0
+endfunc
+
+func meta(): u32
+  local m: 8 byte
+  t1: ptr = addrlocal m
+  store.u32 [t1], 1
+  t2: ptr = addr g
+  copy [t2], [t1], 8
+  ret 0
+endfunc
+
+func perde(): ptr
+  local m: 4 byte
+  t1: ptr = addrlocal m
+  store.u32 [t1], 7
+  ret t1
+endfunc
+
+func persa(): u32
+  t1: ptr = call perde()
+  t2: u32 = load.u32 [t1]
+  ret t2
+endfunc
+
+func condivisa(): u32
+  local m: 4 byte
+  forall i: u32 in [0, 2)
+    t1: ptr = addrlocal m
+    store.u32 [t1], i
+  endforall
+  ret 0
+endfunc

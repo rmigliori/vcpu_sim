@@ -1,0 +1,7 @@
+; la misura di una locale: un multiplo di 4 byte
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(): u32
+  local m: 6 byte
+  ret 0
+endfunc

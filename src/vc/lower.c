@@ -897,6 +897,16 @@ static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
     case IR_ENDFORALL:
       put(l, "endforall");
       break;
+    case IR_ADDRLOCAL:
+      put(l, "addrlocal %s", f->lname[o->sym]);
+      break;
+    case IR_COPY:                               // copy [a], [b], n
+      put(l, "copy [");
+      put_val(l, f, o->a);
+      put(l, "], [");
+      put_val(l, f, o->b);
+      put(l, "], %d", o->off);
+      break;
     case IR_LABEL:
     case IR_FORALL:
       break;
@@ -968,6 +978,8 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
     if (f->ret.kind != IK_NONE) put(&l, ": %s", vc_ir_type_name(f->ret));
     fprintf(out, "\n%s\n", l.s);
     put_vars(out, ir, f, 0, 0);
+    for (int k = 0; k < f->nlocals; ++k)    // le locali in memoria (§3.145)
+      fprintf(out, "  local %s: %d byte\n", f->lname[k], f->lsize[k]);
     int depth = 0;                          // il corpo di un forall rientra di due
     for (int k = 0; k < f->nops; ++k)
     {

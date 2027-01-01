@@ -1,0 +1,129 @@
+; Le locali in memoria nell'IR (§3.145, il passo 8a, primo commit): "local m:
+; 8 byte" in testa alla funzione, "addrlocal m" per il suo indirizzo, "copy
+; [a], [b], n" per n byte da b ad a. Nessun .c le produce ancora: i test sono
+; scritti a mano, con l'interprete e su vcpu_sim (tests/test_vc_locali.vasm).
+;
+;   scambia      COPPIA m = *p; p->a = m.b; p->b = m.a; return m.a; con
+;                *p = {3, 5}: *p diventa {5, 3} e restituisce 3. Con m un
+;                altro nome di *p sarebbe {5, 5} e 5: la copia conta
+;   salva        la copia intera da una globale e verso un'altra, e la
+;                copia di un blocco su se stesso
+;   misura       & su un parametro: all'ingresso n va nella sua memoria, e
+;                tetto() lo cambia da li'. misura(250) = 101, misura(7) = 8
+;   prova        metti() scrive la parola k di m: prova(1) legge m+4 = 5;
+;                prova(0) legge m+4 mai scritto, e l'interprete si ferma
+;                (locali_mai_scritto.casi)
+;   privata      un forall di 8200 giri, ognuno chiama usa(), che ha la sua
+;                locale: e' del giro, e il controllo degli accessi non la
+;                guarda. Se la guardasse, 8200 parole supererebbero le 8192
+;                che ricorda, e si fermerebbe
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+global coppia: 8 byte
+global copia: 8 byte
+
+func scambia(p: ptr): u32
+  local m: 8 byte
+  t1: ptr = addrlocal m
+  copy [t1], [p], 8
+  t2: ptr = addrlocal m
+  t3: u32 = load.u32 [t2 + 4]
+  store.u32 [p], t3
+  t4: ptr = addrlocal m
+  t5: u32 = load.u32 [t4]
+  store.u32 [p + 4], t5
+  t6: ptr = addrlocal m
+  t7: u32 = load.u32 [t6]
+  ret t7
+endfunc
+
+func prova_scambia(): u32
+  t1: ptr = addr coppia
+  store.u32 [t1], 3
+  store.u32 [t1 + 4], 5
+  t2: ptr = addr coppia
+  t3: u32 = call scambia(t2)
+  ret t3
+endfunc
+
+func leggi_a(): u32
+  t1: ptr = addr coppia
+  t2: u32 = load.u32 [t1]
+  ret t2
+endfunc
+
+func leggi_b(): u32
+  t1: ptr = addr coppia
+  t2: u32 = load.u32 [t1 + 4]
+  ret t2
+endfunc
+
+; dopo scambia coppia = {5, 3}: m = {5, 3}, poi {9, 3}; copia = {9, 3}: 12
+func salva(): u32
+  local m: 8 byte
+  t1: ptr = addrlocal m
+  t2: ptr = addr coppia
+  copy [t1], [t2], 8
+  copy [t1], [t1], 8
+  store.u32 [t1], 9
+  t3: ptr = addr copia
+  copy [t3], [t1], 8
+  t4: u32 = load.u32 [t3]
+  t5: u32 = load.u32 [t3 + 4]
+  t6: u33 = add t4, t5
+  t7: u32 = wrap.u32 t6
+  ret t7
+endfunc
+
+func tetto(v: ptr, max: u32)
+  t1: u32 = load.u32 [v]
+  if t1 <= max goto L1
+  store.u32 [v], max
+L1:
+  ret
+endfunc
+
+func misura(n: u32): u32
+  local nv: 4 byte
+  t1: ptr = addrlocal nv
+  store.u32 [t1], n
+  t2: ptr = addrlocal nv
+  call tetto(t2, 100)
+  t3: ptr = addrlocal nv
+  t4: u32 = load.u32 [t3]
+  t5: u33 = add t4, 1
+  t6: u32 = wrap.u32 t5
+  ret t6
+endfunc
+
+func metti(p: ptr, k: u32)
+  t1: u64 = mul k, 4
+  t2: ptr = add p, t1
+  store.u32 [t2], 5
+  ret
+endfunc
+
+func prova(k: u32): u32
+  local m: 8 byte
+  t1: ptr = addrlocal m
+  store.u32 [t1], 3
+  t2: ptr = addrlocal m
+  call metti(t2, k)
+  t3: ptr = addrlocal m
+  t4: u32 = load.u32 [t3 + 4]
+  ret t4
+endfunc
+
+func usa(x: u32)
+  local m: 4 byte
+  t1: ptr = addrlocal m
+  store.u32 [t1], x
+  t2: u32 = load.u32 [t1]
+  ret
+endfunc
+
+func privata(): u32
+  forall i: u32 in [0, 8200)
+    call usa(i)
+  endforall
+  ret 8200
+endfunc

@@ -49,9 +49,13 @@
 //      +0          r15, se la funzione chiama
 //      poi         r10..r13 usati, nell'ordine
 //      poi         le celle, una per variabile
+//      poi         le locali in memoria (§3.145), ognuna della sua misura,
+//                  allineata a 4; la zona si arrotonda a 8
 //
 //  8 byte ciascuno: sd e ld salvano il registro intero, e la macchina non
-//  chiede allineamento (machine.c). Il prologo apre il frame e salva; ogni
+//  chiede allineamento (machine.c). Una foglia con una locale in memoria ha un
+//  frame. addrlocal m e' addi d, r14, off; copy si srotola parola per parola,
+//  lwu e sw con un registro di passaggio. Il prologo apre il frame e salva; ogni
 //  return rimette i registri, chiude il frame e torna. La misura e' scritta
 //  in un commento: lo stack e' del programmatore.
 //
@@ -92,6 +96,7 @@ typedef struct
   int           saved[LAST_SAVED_REG - FIRST_SAVED_REG + 1];
   int           nsaved;
   int           ncells;
+  int           loc_off[VC_MAX_LOCALS]; // le locali in memoria, nel frame
   int           frame;                  // byte; 0 se non c'e'
   int           scratch[4];             // i registri di passaggio dell'operazione
   int           nscratch;
@@ -155,7 +160,13 @@ static void plan_frame(Gen* g)
   int base = 8 * ((g->leaf ? 0 : 1) + g->nsaved);
   for (int v = 0; v < f->nvars; ++v)
     if (!g->home_reg[v]) g->home_off[v] = base + 8 * (-1 - g->home_off[v]);
-  g->frame = base + 8 * g->ncells;
+  int zone = base + 8 * g->ncells, size = 0;
+  for (int k = 0; k < f->nlocals; ++k)
+  {
+    g->loc_off[k] = zone + size;
+    size += f->lsize[k];                    // un multiplo di 4: la prossima e' allineata
+  }
+  g->frame = zone + ((size + 7) & ~7);
   for (int v = 0; v < f->nvars; ++v)
     if (g->home_reg[v] >= FIRST_TEMP_REG && g->home_reg[v] <= LAST_TEMP_REG)
       g->busy[g->home_reg[v]] = 1;
@@ -180,6 +191,9 @@ static void emit_prologue(Gen* g)
   fprintf(g->out, "; frame di %d byte:%s", g->frame, g->leaf ? "" : " r15");
   for (int i = 0; i < g->nsaved; ++i) fprintf(g->out, " r%d", g->saved[i]);
   if (g->ncells) fprintf(g->out, ", %d cell%s", g->ncells, g->ncells == 1 ? "a" : "e");
+  for (int k = 0; k < f->nlocals; ++k)
+    fprintf(g->out, "%s%s %d byte", !g->leaf || g->nsaved || g->ncells || k ? ", " : " ",
+            f->lname[k], f->lsize[k]);
   fprintf(g->out, "\n  addi r14, r14, -%d\n", g->frame);
   save_restore(g, "sd");
   if (g->leaf) return;
@@ -254,6 +268,24 @@ static int emit_call(Gen* g, const IrOp* o, int k)
     else
       fprintf(g->out, "  sd r1, %d(r14)\n", g->home_off[o->d.n]);
   }
+  return 0;
+}
+
+// copy [a], [b], n: n/4 parole, ognuna con lwu e sw in un registro di
+// passaggio, preso dopo i due indirizzi.
+static int emit_copy(Gen* g, const IrOp* o, int k)
+{
+  int ra = use_reg(g, o->a), rb, rt;
+  if (ra < 0 || (rb = use_reg(g, o->b)) < 0 || (rt = alloc_reg(g)) < 0) return -1;
+  for (int i = 0; i < o->off; i += 4)
+  {
+    fprintf(g->out, "  lwu r%d, %d(r%d)\n", rt, i, rb);
+    fprintf(g->out, "  sw r%d, %d(r%d)\n", rt, i, ra);
+  }
+  g->busy[rt] = 0;
+  if (o->a.kind == VA_TEMP && g_last_use[o->a.n] == k) g->busy[g_reg_of[o->a.n]] = 0;
+  if (o->b.kind == VA_TEMP && g_last_use[o->b.n] == k) g->busy[g_reg_of[o->b.n]] = 0;
+  for (int i = 0; i < g->nscratch; ++i) g->busy[g->scratch[i]] = 0;
   return 0;
 }
 
@@ -388,6 +420,11 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       if (emit_call(&g, o, k)) return -1;
       continue;
     }
+    if (o->op == IR_COPY)
+    {
+      if (emit_copy(&g, o, k)) return -1;
+      continue;
+    }
     if (o->op == IR_RET || o->op == IR_RET_VOID)
     {
       if (emit_return(&g, o->op == IR_RET ? &o->a : NULL)) return -1;
@@ -402,7 +439,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
     int imm = o->op == IR_ADD || o->op == IR_SUB || o->op == IR_MOV ||
               o->op == IR_WRAP;
     if (o->a.kind != VA_CONST || !imm)
-      if (o->op != IR_JMP && o->op != IR_ADDR && (ra = use_reg(&g, o->a)) < 0) return -1;
+      if (o->op != IR_JMP && o->op != IR_ADDR && o->op != IR_ADDRLOCAL &&
+          (ra = use_reg(&g, o->a)) < 0)
+        return -1;
     if (o->op == IR_ADD || o->op == IR_SUB || o->op == IR_SET || o->op == IR_BR ||
         o->op == IR_STORE || o->op == IR_MUL)
       if (o->b.kind != VA_CONST || !imm)
@@ -481,6 +520,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
         break;
       case IR_ADDR:
         fprintf(out, "  li r%d, %s\n", rd, ir->gname[o->sym]);
+        break;
+      case IR_ADDRLOCAL:
+        fprintf(out, "  addi r%d, r14, %d\n", rd, g.loc_off[o->sym]);
         break;
       case IR_LOAD:
         fprintf(out, "  %s r%d, %d(r%d)\n", o->ty.kind == IK_S ? "lw" : "lwu", rd, o->off, ra);

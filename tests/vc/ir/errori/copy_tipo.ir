@@ -1,0 +1,7 @@
+; copy fra due ptr
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(p: ptr, n: u32)
+  copy [p], [n], 8
+  ret
+endfunc

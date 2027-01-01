@@ -1,0 +1,48 @@
+; tests/test_vc_locali.vasm — LE LOCALI IN MEMORIA SU VCPU_SIM (§3.145).
+;
+; Il chiamante di tests/vc/ir/locali.ir, un IR scritto a mano con local,
+; addrlocal e copy. I numeri sono quelli dell'interprete (locali.casi).
+;
+; --- I NUMERI ---
+;   3      prova_scambia(): COPPIA m = *p, poi *p scambiata; m.a = 3
+;   5 3    leggi_a(), leggi_b(): coppia e' {5, 3}
+;   12     salva(): la copia intera da coppia e verso copia, {9, 3}
+;   101 8  misura(250), misura(7): & su un parametro, tetto() a 100
+;   5      prova(1): metti() scrive m+4
+;   8200   privata(): 8200 chiamate, ognuna con la sua locale
+
+  .data
+stack:  .space 256
+stack_top:
+
+  .text
+  .global main
+  .extern prova_scambia
+  .extern leggi_a
+  .extern leggi_b
+  .extern salva
+  .extern misura
+  .extern prova
+  .extern privata
+main:
+  li r14, stack_top
+  call prova_scambia
+  dumps r1                       ; 3
+  call leggi_a
+  dumps r1                       ; 5
+  call leggi_b
+  dumps r1                       ; 3
+  call salva
+  dumps r1                       ; 12
+  li r1, 250
+  call misura
+  dumps r1                       ; 101
+  li r1, 7
+  call misura
+  dumps r1                       ; 8
+  li r1, 1
+  call prova
+  dumps r1                       ; 5
+  call privata
+  dumps r1                       ; 8200
+  halt

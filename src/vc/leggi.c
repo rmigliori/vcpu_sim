@@ -34,6 +34,11 @@
 //  vede. Un nome che c'e' ma non si vede (l'indice dopo il suo endforall) lo
 //  legge lo stesso, e lo ferma il verificatore. Che ogni forall abbia il suo
 //  endforall lo dice il verificatore.
+//
+//  Le locali in memoria (§3.145) si scrivono "local m: 8 byte", una per riga,
+//  in testa alla funzione insieme alle var; un nome e' una cosa sola, var o
+//  local. "d: ptr = addrlocal m" ne da' l'indirizzo, "copy [a], [b], n"
+//  copia n byte da b ad a, senza offset.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -432,6 +437,13 @@ static int find_var(const IrFunc* f, const char* name, int only_visible)
   return only_visible ? -1 : any;
 }
 
+static int find_local(const IrFunc* f, const char* name)
+{
+  for (int k = 0; k < f->nlocals; ++k)
+    if (strcmp(f->lname[k], name) == 0) return k;
+  return -1;
+}
+
 // Una variabile nuova, della funzione o del giro (scope, come IrFunc.vscope).
 static int new_var(const Row* r, int i, IrFunc* f, int scope, IrType t)
 {
@@ -442,6 +454,8 @@ static int new_var(const Row* r, int i, IrFunc* f, int scope, IrType t)
   if (numbered(r, i, 't') >= 0)
     return vc_fail(r->line, "lettore: '%s' e' il nome di un temporaneo, non di una variabile",
                    v->name);
+  if (find_local(f, v->name) >= 0)
+    return vc_fail(r->line, "lettore: '%s' e' gia' una locale di %s", v->name, f->name);
   int old = find_var(f, v->name, 1);
   if (old >= 0 && f->vscope[old] == scope)
     return vc_fail(r->line, "lettore: la variabile '%s' e' scritta due volte", v->name);
@@ -597,6 +611,17 @@ static int rhs_at(Reader* x, IrOp* o, IrType dty, int temp_dest)
     ++x->i;
     return call_at(x, o);
   }
+  if (is(r, x->i, "addrlocal"))
+  {
+    char name[VC_NAME];
+    o->op = IR_ADDRLOCAL;
+    if (name_at(r, ++x->i, name)) return -1;
+    o->sym = find_local(x->f, name);
+    if (o->sym < 0) return vc_fail(r->line, "lettore: '%s' non e' una locale di %s", name,
+                                   x->f->name);
+    ++x->i;
+    return 0;
+  }
   if (is(r, x->i, "addr"))
   {
     char name[VC_NAME];
@@ -707,6 +732,19 @@ static int read_op(const Row* r, IrFunc* f, IrOp* o)
     x.i = 1;
     return mem_at(&x, o) || expect(r, x.i++, ",") || val_at(&x, &o->b) || !is_end(r, x.i);
   }
+  if (is(r, 0, "copy"))                     // copy [a], [b], n
+  {
+    o->op = IR_COPY;
+    x.i = 1;
+    if (expect(r, x.i++, "[") || val_at(&x, &o->a) || expect(r, x.i++, "]") ||
+        expect(r, x.i++, ",") || expect(r, x.i++, "[") || val_at(&x, &o->b) ||
+        expect(r, x.i++, "]") || expect(r, x.i++, ","))
+      return -1;
+    if (x.i >= r->n || r->w[x.i].kind != W_NUM || r->w[x.i].value > 16 * 1024 * 1024)
+      return vc_fail(r->line, "lettore: copy vuole il numero dei byte");
+    o->off = (int)r->w[x.i++].value;
+    return !is_end(r, x.i);
+  }
   if (is(r, 0, "call"))
   {
     x.i = 1;
@@ -743,6 +781,28 @@ static int read_vars(const Row* r, IrFunc* f, int scope)
   }
 }
 
+// local m: 8 byte
+static int read_local(const Row* r, IrFunc* f)
+{
+  if (f->nlocals == VC_MAX_LOCALS)
+    return vc_fail(r->line, "lettore: piu' di %d locali in %s", VC_MAX_LOCALS, f->name);
+  char* name = f->lname[f->nlocals];
+  if (name_at(r, 1, name)) return -1;
+  if (numbered(r, 1, 't') >= 0)
+    return vc_fail(r->line, "lettore: '%s' e' il nome di un temporaneo, non di una locale", name);
+  if (find_local(f, name) >= 0)
+    return vc_fail(r->line, "lettore: la locale '%s' e' scritta due volte", name);
+  if (find_var(f, name, 0) >= 0)
+    return vc_fail(r->line, "lettore: '%s' e' gia' una variabile di %s", name, f->name);
+  if (expect(r, 2, ":")) return -1;
+  if (r->n < 4 || r->w[3].kind != W_NUM || r->w[3].value == 0 || r->w[3].value % 4 ||
+      r->w[3].value > 64 * 1024)
+    return vc_fail(r->line, "lettore: la misura di una locale e' un multiplo di 4 byte");
+  if (expect(r, 4, "byte") || !is_end(r, 5)) return -1;
+  f->lsize[f->nlocals++] = (int)r->w[3].value;
+  return 0;
+}
+
 static int read_body(Cursor* start, IrFunc* f)
 {
   // prima i tipi dei temporanei, dalle righe che li scrivono: un confronto
@@ -775,6 +835,12 @@ static int read_body(Cursor* start, IrFunc* f)
         return vc_fail(r->line, "lettore: le var stanno in testa alla funzione o al corpo di un "
                        "forall");
       if (read_vars(r, f, var_scope)) return -1;
+      continue;
+    }
+    if (is(r, 0, "local"))
+    {
+      if (started) return vc_fail(r->line, "lettore: le local stanno in testa alla funzione");
+      if (read_local(r, f)) return -1;
       continue;
     }
     started = 1;

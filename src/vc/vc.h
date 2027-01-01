@@ -363,8 +363,19 @@ typedef enum
   IR_LOAD,                  // d = load.T [a + off]
   IR_STORE,                 // store.T [a + off], b
   IR_FORALL,                // forall d: T in [a, b): d e' l'indice, che dichiara
-  IR_ENDFORALL              // endforall
+  IR_ENDFORALL,             // endforall
+  IR_ADDRLOCAL,             // d = addrlocal m: l'indirizzo della locale sym
+  IR_COPY                   // copy [a], [b], n: n byte da b ad a
 } IrOpKind;
+
+// LE LOCALI IN MEMORIA (§3.145, il passo 8a; docs/proposta-vc.md, 4.9 e
+// sezione 8). "local m: 8 byte" in testa alla funzione: memoria con un
+// indirizzo, senza tipo, come una globale; si legge e si scrive con load e
+// store, passando da addrlocal. Una var e' un valore, senza indirizzo. Nel
+// C: una locale struttura, e una locale (anche un parametro) di cui si
+// prende l'indirizzo. copy copia un multiplo di 4 byte; due blocchi che si
+// sovrappongono in parte non sono ammessi, come in C.
+#define VC_MAX_LOCALS 16    // per funzione
 
 // IL FORALL (§3.142; docs/proposta-vc.md, sezione 8). Le righe fra forall ed
 // endforall sono il corpo, eseguito per ogni valore dell'indice da a a b - 1:
@@ -397,8 +408,9 @@ typedef struct
   int      callee;          // IR_CALL: l'indice in IrUnit.fname
   int      nargs;
   Val      args[VC_MAX_PARAM];
-  int      sym;             // IR_ADDR: l'indice in IrUnit.gname
-  int      off;             // IR_LOAD, IR_STORE: in byte
+  int      sym;             // IR_ADDR: l'indice in IrUnit.gname; IR_ADDRLOCAL
+                            // in IrFunc.lname
+  int      off;             // IR_LOAD, IR_STORE: in byte; IR_COPY: i byte copiati
   int      line;            // la riga di VC da cui viene
 } IrOp;
 
@@ -412,6 +424,9 @@ typedef struct
                                 // alla riga k della funzione (op[first + k])
   IrType ret;               // IK_NONE se void
   int    nvars;
+  char   lname[VC_MAX_LOCALS][VC_NAME];   // le locali in memoria
+  int    lsize[VC_MAX_LOCALS];            // in byte, un multiplo di 4
+  int    nlocals;
   int    first;             // le sue operazioni: op[first .. first+nops-1]
   int    nops;
   int    ntemps;            // t1..tntemps

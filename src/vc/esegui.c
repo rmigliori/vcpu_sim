@@ -46,6 +46,17 @@
 //  VC_FORALL_LIVELLI, e' per funzione (§3.144). E' il test LRPD (Rauchwerger e Padua, 1995, a
 //  memoria) con una tabella fissa: al piu' OMBRA_TETTO parole per forall.
 //
+//  LE LOCALI IN MEMORIA (§3.145): ogni chiamata crea un oggetto per ogni
+//  "local" della funzione, col suo nome (m+4 nei messaggi), e il ret lo fa
+//  morire: un accesso dopo e' fuori da ogni oggetto. Gli indirizzi crescono
+//  e dentro un caso non tornano indietro, cosi' un puntatore a una locale
+//  morta non trova quella di una chiamata dopo. Per ogni byte di una locale
+//  l'interprete sa se e' stato scritto: una load, o una copy, che legge un
+//  byte MAI SCRITTO si ferma (le globali partono a zero, come in C). Una copy
+//  fra due blocchi che si sovrappongono in parte si ferma, come in C. Una
+//  locale nata dentro un giro e' di quel giro: il controllo degli accessi
+//  non la guarda per i forall gia' aperti quando e' nata.
+//
 //  LA TRACCIA, solo con --traccia, e' per un essere umano (§3.141): per ogni
 //  caso la chiamata, ogni istruzione eseguita com'e' scritta in --emit-ir coi
 //  valori letti e scritti, i salti fatti o no, le etichette dove si arriva, le
@@ -88,6 +99,23 @@ static char          g_casi[CASI_BYTES + 1];
 static const char*   g_case;                  // "x.casi:5: paga(1)", per i messaggi
 static int           g_forall_end[VC_MAX_IR]; // di un forall: la riga del suo endforall
 
+// Una locale in memoria viva (§3.145): nasce con la chiamata, muore col ret.
+typedef struct
+{
+  uint32_t    base;
+  int         size;
+  const char* name;
+  int         depth;        // i forall aperti quando nasce: per loro e' del giro
+} Locale;
+
+#define MAX_LOCALI 4096     // vive insieme
+
+static Locale        g_loc[MAX_LOCALI];
+static int           g_nloc;
+static uint32_t      g_loc_base;              // dove cominciano, dopo le globali
+static uint32_t      g_loc_top;               // la prossima: cresce per tutto il caso
+static uint8_t       g_scritto[MEM_BYTES];    // per ogni byte di una locale: scritto?
+
 // Un numero esatto in decimale.
 static const char* num_text(Num v, char* buf, int n)
 {
@@ -112,12 +140,60 @@ static int stop(const IrOp* o, const char* fmt, ...)
   return vc_fail(o->line, "esegui-ir: %s (il caso %s)", msg, g_case);
 }
 
-// L'oggetto che contiene i 4 byte da addr, o -1.
-static int object_at(Num addr)
+// Gli oggetti: le globali da 0 a nglob - 1, poi le locali vive.
+static uint32_t obj_base(int obj)
 {
-  for (int i = 0; i < g_ir->nglob; ++i)
-    if (addr >= g_base[i] && addr + 4 <= (Num)g_base[i] + g_ir->gsize[i]) return i;
+  return obj < g_ir->nglob ? g_base[obj] : g_loc[obj - g_ir->nglob].base;
+}
+
+static int obj_size(int obj)
+{
+  return obj < g_ir->nglob ? g_ir->gsize[obj] : g_loc[obj - g_ir->nglob].size;
+}
+
+static const char* obj_name(int obj)
+{
+  return obj < g_ir->nglob ? g_ir->gname[obj] : g_loc[obj - g_ir->nglob].name;
+}
+
+// L'oggetto che contiene gli n byte da addr, o -1.
+static int object_at(Num addr, int n)
+{
+  for (int i = 0; i < g_ir->nglob + g_nloc; ++i)
+    if (addr >= obj_base(i) && addr + n <= (Num)obj_base(i) + obj_size(i)) return i;
   return -1;
+}
+
+// "m+4": l'indirizzo col nome del suo oggetto, o il numero.
+static const char* where_text(Num addr, char* buf, int n)
+{
+  int obj = object_at(addr, 1);
+  if (obj < 0) return num_text(addr, buf, n);
+  uint32_t off = (uint32_t)addr - obj_base(obj);
+  snprintf(buf, (size_t)n, off ? "%s+%u" : "%s", obj_name(obj), off);
+  return buf;
+}
+
+// Gli n byte da addr, dentro l'oggetto obj, si leggono: una globale definita
+// qui, o byte di una locale gia' scritti.
+static int readable(const IrOp* o, int obj, Num addr, int n)
+{
+  char t[VC_NAME + 16];
+  if (obj < g_ir->nglob)
+  {
+    if (g_ir->gdefined[obj]) return 0;
+    return stop(o, "'%s' e' in assembly: l'interprete non ne ha il contenuto", g_ir->gname[obj]);
+  }
+  for (int i = 0; i < n; ++i)
+    if (!g_scritto[(uint32_t)addr - MEM_BASE + (uint32_t)i])
+      return stop(o, "legge %s, mai scritto", where_text(addr + i, t, sizeof t));
+  return 0;
+}
+
+static int writable(const IrOp* o, int obj)
+{
+  if (obj >= g_ir->nglob || g_ir->gdefined[obj]) return 0;
+  return stop(o, "'%s' e' in assembly: l'interprete non ne ha il contenuto", g_ir->gname[obj]);
 }
 
 static Num value(const Num* vars, const Num* temps, Val v)
@@ -302,6 +378,10 @@ static void ombra_clear(void)
 // Il giro corrente di ogni livello tocca la parola word: va bene, o si ferma.
 static int touch(const IrOp* o, int obj, uint32_t word, int write)
 {
+  // una locale nata dentro un giro e' di quel giro (§3.145): per i forall
+  // aperti quando e' nata non si guarda, e non occupa la tabella
+  int from = obj < g_ir->nglob ? 0 : g_loc[obj - g_ir->nglob].depth;
+  if (from >= g_ngiri) return 0;
   uint32_t h = (word * 2654435761u) & (OMBRA_PAROLE - 1);
   while (g_ombra[h].used && g_ombra[h].word != word) h = (h + 1) & (OMBRA_PAROLE - 1);
   Ombra* e = &g_ombra[h];
@@ -315,7 +395,7 @@ static int touch(const IrOp* o, int obj, uint32_t word, int write)
     e->word = word;
     g_usate[g_nusate++] = (int)h;
   }
-  for (int l = 0; l < g_ngiri; ++l)
+  for (int l = from; l < g_ngiri; ++l)
   {
     const Giro* g = &g_giro[l];
     Segno* sg = &e->liv[l];
@@ -328,8 +408,8 @@ static int touch(const IrOp* o, int obj, uint32_t word, int write)
     if (how)
     {
       char a[48], b[48], where[VC_NAME + 16];
-      uint32_t off = word * 4 - g_base[obj];
-      snprintf(where, sizeof where, off ? "%s+%u" : "%s", g_ir->gname[obj], off);
+      uint32_t off = word * 4 - obj_base(obj);
+      snprintf(where, sizeof where, off ? "%s+%u" : "%s", obj_name(obj), off);
       return stop(o, "forall della riga %d: il giro %s=%s %s %s, %s dal giro %s=%s",
                   g->line, g->name, num_text(k, a, sizeof a), write ? "scrive" : "legge",
                   where, how, g->name, num_text(other, b, sizeof b));
@@ -345,10 +425,10 @@ static int touch(const IrOp* o, int obj, uint32_t word, int write)
   return 0;
 }
 
-// Una load o una store dentro un forall: le parole dei suoi 4 byte.
-static int check_access(const IrOp* o, int obj, Num addr, int write)
+// Una load, una store, una copy dentro un forall: le parole dei suoi n byte.
+static int check_access(const IrOp* o, int obj, Num addr, int n, int write)
 {
-  uint32_t first = (uint32_t)addr / 4, last = ((uint32_t)addr + 3) / 4;
+  uint32_t first = (uint32_t)addr / 4, last = ((uint32_t)addr + (uint32_t)n - 1) / 4;
   for (uint32_t w = first; w <= last; ++w)
     if (touch(o, obj, w, write)) return -1;
   return 0;
@@ -376,6 +456,21 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
   g_sp += need;
   memset(vars, 0, sizeof(Num) * (size_t)need);
   for (int i = 0; i < f->nparams; ++i) vars[i] = args[i];
+  for (int k = 0; k < f->nlocals; ++k)      // le locali in memoria, mai scritte
+  {
+    uint32_t at = (g_loc_top + 15u) & ~15u;
+    if (g_nloc == MAX_LOCALI ||
+        (uint64_t)at + (uint64_t)f->lsize[k] + MEM_GAP > (uint64_t)MEM_BASE + MEM_BYTES)
+      return vc_fail(f->nops ? ops[0].line : 0, "esegui-ir: le locali delle chiamate superano "
+                     "la memoria dell'interprete (il caso %s)", g_case);
+    Locale* lo = &g_loc[g_nloc++];
+    lo->base  = at;
+    lo->size  = f->lsize[k];
+    lo->name  = f->lname[k];
+    lo->depth = g_ngiri;
+    memset(&g_scritto[at - MEM_BASE], 0, (size_t)f->lsize[k]);
+    g_loc_top = at + (uint32_t)f->lsize[k] + MEM_GAP;
+  }
 
   int pc = 0;
   for (;;)
@@ -449,32 +544,56 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
         trace(f, o, vars, temps, 0, 0, NULL);
         if (o->op == IR_RET) *ret = a;
         g_sp -= need;
+        g_nloc -= f->nlocals;               // le sue locali muoiono
         return 0;
       case IR_ADDR:
         r = g_base[o->sym];
+        break;
+      case IR_ADDRLOCAL:                    // la locale sym di questa chiamata
+        r = g_loc[g_nloc - f->nlocals + o->sym].base;
         break;
       case IR_LOAD:
       case IR_STORE:
       {
         char t[48];
         Num addr = a + o->off;
-        int obj = object_at(addr);
+        int obj = object_at(addr, 4);
         if (obj < 0)
           return stop(o, "accesso a %s: fuori da ogni oggetto", num_text(addr, t, sizeof t));
-        if (!g_ir->gdefined[obj])
-          return stop(o, "'%s' e' in assembly: l'interprete non ne ha il contenuto",
-                      g_ir->gname[obj]);
-        if (g_ngiri && check_access(o, obj, addr, o->op == IR_STORE)) return -1;
+        if (o->op == IR_STORE ? writable(o, obj) : readable(o, obj, addr, 4)) return -1;
+        if (g_ngiri && check_access(o, obj, addr, 4, o->op == IR_STORE)) return -1;
         uint8_t* p = &g_mem[(uint32_t)addr - MEM_BASE];
         if (o->op == IR_STORE)
         {
           uint32_t w = (uint32_t)(uint64_t)b;   // s32: i bit di b modulo 2^32
           for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(w >> (8 * i));
+          if (obj >= g_ir->nglob) memset(&g_scritto[(uint32_t)addr - MEM_BASE], 1, 4);
           break;
         }
         uint32_t w = 0;
         for (int i = 0; i < 4; ++i) w |= (uint32_t)p[i] << (8 * i);
         r = o->ty.kind == IK_S ? (Num)(int32_t)w : (Num)w;
+        break;
+      }
+      case IR_COPY:                         // n byte da b ad a
+      {
+        char t[48], u[VC_NAME + 16], w[VC_NAME + 16];
+        int n = o->off;
+        if (a != b && a < b + n && b < a + n)
+          return stop(o, "copy di %d byte da %s a %s: i due blocchi si sovrappongono in parte",
+                      n, where_text(b, u, sizeof u), where_text(a, w, sizeof w));
+        int os = object_at(b, n), od = object_at(a, n);
+        if (os < 0)
+          return stop(o, "copy di %d byte da %s: fuori da ogni oggetto", n,
+                      num_text(b, t, sizeof t));
+        if (od < 0)
+          return stop(o, "copy di %d byte a %s: fuori da ogni oggetto", n,
+                      num_text(a, t, sizeof t));
+        if (readable(o, os, b, n) || writable(o, od)) return -1;
+        if (g_ngiri && (check_access(o, os, b, n, 0) || check_access(o, od, a, n, 1)))
+          return -1;
+        memmove(&g_mem[(uint32_t)a - MEM_BASE], &g_mem[(uint32_t)b - MEM_BASE], (size_t)n);
+        if (od >= g_ir->nglob) memset(&g_scritto[(uint32_t)a - MEM_BASE], 1, (size_t)n);
         break;
       }
       case IR_FORALL:
@@ -662,6 +781,8 @@ static int one_case(char* text, const char* path, int line)
   g_sp = 0;
   g_depth = 0;
   g_ngiri = 0;
+  g_nloc = 0;
+  g_loc_top = g_loc_base;
   ombra_clear();
   if (run(&g_ir->func[g_ir->ffunc[c]], args, &r)) return -1;
   if (g_trace)                              // il risultato in fondo
@@ -690,6 +811,7 @@ int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia)
     }
     next += (uint32_t)ir->gsize[i] + MEM_GAP;
   }
+  g_loc_base = next;                        // poi le locali delle chiamate
   for (int i = 0; i < ir->nfunc; ++i)       // ogni forall e il suo endforall
   {
     int open[VC_FORALL_LIVELLI], n = 0;

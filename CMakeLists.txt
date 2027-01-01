@@ -871,6 +871,16 @@ set(_vc_ir_err_forall_estremo_tipo "forall_estremo_tipo[.]ir:5: ${_vc_ir_v}'fora
 set(_vc_ir_err_forall_aperto "forall_aperto[.]ir:5: ${_vc_ir_v}'forall i: u32 in \\[0, n[)]': il forall non ha il suo endforall")
 set(_vc_ir_err_endforall_solo "endforall_solo[.]ir:5: ${_vc_ir_v}'endforall': un endforall senza il suo forall")
 set(_vc_ir_err_forall_parentesi "forall_parentesi[.]ir:5: lettore: ci vuole '[)]' al posto di \\]")
+set(_vc_ir_err_local_ignota "local_ignota[.]ir:5: lettore: 'm' non e' una locale di f")
+set(_vc_ir_err_local_doppia "local_doppia[.]ir:6: lettore: la locale 'm' e' scritta due volte")
+set(_vc_ir_err_local_var "local_var[.]ir:5: lettore: 'm' e' gia' una variabile di f")
+set(_vc_ir_err_local_misura "local_misura[.]ir:5: lettore: la misura di una locale e' un multiplo di 4 byte")
+set(_vc_ir_err_local_fuori_posto "local_fuori_posto[.]ir:7: lettore: le local stanno in testa alla funzione")
+set(_vc_ir_err_local_forall "local_forall[.]ir:6: lettore: le local stanno in testa alla funzione")
+set(_vc_ir_err_addrlocal_tipo "addrlocal_tipo[.]ir:6: ${_vc_ir_v}'t1: u32 = addrlocal m': il risultato e' scritto u32, le regole danno ptr")
+set(_vc_ir_err_copy_misura "copy_misura[.]ir:5: ${_vc_ir_v}'copy \\[p\\], \\[q\\], 6': copy copia un multiplo di 4 byte, almeno 4")
+set(_vc_ir_err_copy_tipo "copy_tipo[.]ir:5: ${_vc_ir_v}'copy \\[p\\], \\[n\\], 8': la sorgente e' u32, ci vuole ptr")
+set(_vc_ir_err_copy_offset "copy_offset[.]ir:5: lettore: ci vuole '\\]' al posto di [+]")
 set(_vc_ir_err_nome_temporaneo "nome_temporaneo[.]ir:5: lettore: 't3' e' il nome di un temporaneo, non di una variabile")
 foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              confronto_misto costante_fuori ptr_costante etichetta_mancante
@@ -880,7 +890,9 @@ foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              forall_variabile forall_indice forall_dopo forall_var_letta
              forall_var_esterna forall_var_fuori_posto forall_temp_entra
              forall_temp_esce forall_livelli forall_indice_tipo forall_estremo_temp
-             forall_estremo_tipo forall_aperto endforall_solo forall_parentesi)
+             forall_estremo_tipo forall_aperto endforall_solo forall_parentesi
+             local_ignota local_doppia local_var local_misura local_fuori_posto
+             local_forall addrlocal_tipo copy_misura copy_tipo copy_offset)
   add_test(NAME vc_ir_errore_${caso}
            COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir)
@@ -963,11 +975,56 @@ add_test(NAME vc_forall_traccia
          COMMAND sh -c "\"$0\" tests/vc/ir/giri.ir --esegui-ir tests/vc/ir/giri.casi --traccia - > \"$1\" && diff -u tests/vc/ir/giri.txt \"$1\""
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/giri.txt
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-foreach(src sched_init matrice pool_fill accessi giri livelli)
+foreach(src sched_init matrice pool_fill accessi giri livelli locali locali_errori)
   add_test(NAME vc_giro_ir_${src}
            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
                    -- $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/${src}.ir
                    ${CMAKE_BINARY_DIR}/vc_giro/ir_${src})
+endforeach()
+
+# vc_locali_* — LE LOCALI IN MEMORIA NELL'IR (§3.145, il passo 8a, primo
+# commit): local, addrlocal e copy (docs/proposta-vc.md, 4.9 e sezione 8).
+# Nessun .c le produce ancora: locali.ir e' scritto a mano, e l'interprete e
+# vcpu_sim danno gli stessi numeri. I fermi dell'interprete: una load di byte
+# mai scritti (prova(0)), una copy che si sovrappone in parte, una copy da
+# una locale scritta a meta', una locale usata dopo il suo ret, una locale
+# della funzione scritta da due giri di un forall.
+vc_object(t_vc_locali SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/ir/locali.ir)
+vasm_object(t_vc_locali_main SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_locali.vasm)
+vasm_program(test_vc_locali OBJECTS t_vc_locali_main t_vc_locali)
+vasm_check(vc_locali MODE DUMPS EXPECT "3 5 3 12 101 8 5 8200" PROGRAM test_vc_locali)
+set(_vc_locali_esegui "^3\n5\n3\n12\n101\n8\n5\n8200\nrc=0\n$")
+set(_vc_locali_mai_scritto "tests/vc/ir/locali[.]ir:112: esegui-ir: legge m[+]4, mai scritto [(]il caso tests/vc/ir/locali_mai_scritto[.]casi:1: prova[(]0u[)][)]\nrc=1\n$")
+set(_vc_locali_sovrapposta "tests/vc/ir/locali_errori[.]ir:23: esegui-ir: copy di 8 byte da m a m[+]4: i due blocchi si sovrappongono in parte [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_locali_meta "tests/vc/ir/locali_errori[.]ir:32: esegui-ir: legge m[+]4, mai scritto [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_locali_persa "tests/vc/ir/locali_errori[.]ir:45: esegui-ir: accesso a [0-9]+: fuori da ogni oggetto [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_locali_condivisa "tests/vc/ir/locali_errori[.]ir:53: esegui-ir: forall della riga 51: il giro i=1 scrive m, scritto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
+# Il frame: la zona delle locali si arrotonda a 8 (4.9). vcpu_sim non chiede
+# allineamento, quindi lo dice solo il commento: usa() ha una locale di 4 byte
+# e un frame di 8; misura() r15, r10 e 4 byte, 24.
+add_test(NAME vc_locali_frame
+         COMMAND sh -c "\"$0\" tests/vc/ir/locali.ir -o \"$1\" && grep '^; frame' \"$1\""
+                 $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/vc_locali_frame.vasm
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(vc_locali_frame PROPERTIES PASS_REGULAR_EXPRESSION
+  "; frame di 24 byte: r15 r10, nv 4 byte\n.*; frame di 8 byte: m 4 byte\n")
+foreach(caso esegui mai_scritto sovrapposta meta persa condivisa)
+  if(caso STREQUAL "esegui")
+    set(_ir locali)
+    set(_casi locali)
+  elseif(caso STREQUAL "mai_scritto")
+    set(_ir locali)
+    set(_casi locali_mai_scritto)
+  else()
+    set(_ir locali_errori)
+    set(_casi locali_errori_${caso})
+  endif()
+  add_test(NAME vc_locali_${caso}
+           COMMAND sh -c "\"$0\" tests/vc/ir/${_ir}.ir --esegui-ir tests/vc/ir/${_casi}.casi 2>&1; echo rc=$?"
+                   $<TARGET_FILE:vc>
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(vc_locali_${caso} PROPERTIES
+                       PASS_REGULAR_EXPRESSION "${_vc_locali_${caso}}")
 endforeach()
 
 # GLI ERRORI DI VC: rc 1, il file, la riga e il messaggio. int dal primo passo

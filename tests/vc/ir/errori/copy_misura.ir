@@ -1,0 +1,7 @@
+; copy copia un multiplo di 4 byte
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(p: ptr, q: ptr)
+  copy [p], [q], 6
+  ret
+endfunc
