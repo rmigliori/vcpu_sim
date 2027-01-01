@@ -604,6 +604,18 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
         if (od >= g_ir->nglob) memset(&g_scritto[(uint32_t)a - MEM_BASE], 1, (size_t)n);
         break;
       }
+      case IR_ZERO:                         // n byte a zero da a (§3.148)
+      {
+        char t[48];
+        int n = o->off, od = object_at(a, n);
+        if (od < 0)
+          return stop(o, "zero di %d byte a %s: fuori da ogni oggetto", n,
+                      num_text(a, t, sizeof t));
+        if (writable(o, od) || (g_ngiri && check_access(o, od, a, n, 1))) return -1;
+        memset(&g_mem[(uint32_t)a - MEM_BASE], 0, (size_t)n);
+        if (od >= g_ir->nglob) memset(&g_scritto[(uint32_t)a - MEM_BASE], 1, (size_t)n);
+        break;
+      }
       case IR_FORALL:
       {
         trace(f, o, vars, temps, 0, 0, a < b ? NULL : "nessun giro");

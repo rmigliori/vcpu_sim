@@ -562,6 +562,12 @@ static int check_stmts(const Func* f, Stmt* s)
       case ST_DECL:
       {
         const Var* v = &f->vars[s->var];
+        if (s->zero)                        // = { 0 } (§3.148)
+        {
+          if (!vc_is_struct(v->type))
+            return vc_fail(s->line, "'%s': { 0 } e' solo per una struttura", v->name);
+          break;
+        }
         if (vc_is_struct(v->type))
         {
           if (check_copy(f, s->e, v->type, v->name, s->line)) return -1;
@@ -596,6 +602,8 @@ static int check_stmts(const Func* f, Stmt* s)
                          f->name, vc_type_name(f->ret));
         if (s->e && check_value(f, s->e, f->ret, f->name, "restituisce", s->line, 1))
           return -1;
+        break;
+      case ST_USE:                          // (void)p: il parser l'ha gia' visto
         break;
       case ST_CALL:
         if (check_call(f, s->e)) return -1;
@@ -704,6 +712,42 @@ static int visit_func(int fi)
   return 0;
 }
 
+// MISRA 2.7 (§3.148): ogni parametro compare nel corpo, letto, scritto, con
+// &, o in (void)p; se lo e' apposta.
+static void used_expr(const Expr* e, int* used)
+{
+  if (!e) return;
+  if (e->kind == EX_VAR) used[e->var] = 1;
+  used_expr(e->l, used);
+  used_expr(e->r, used);
+  for (int i = 0; i < e->nargs; ++i) used_expr(e->args[i], used);
+}
+
+static void used_stmts(const Stmt* s, int* used)
+{
+  for (; s != NULL; s = s->next)
+  {
+    if (s->kind == ST_USE) used[s->var] = 1;
+    used_expr(s->e, used);
+    used_expr(s->lhs, used);
+    used_stmts(s->init, used);
+    used_stmts(s->step, used);
+    used_stmts(s->body, used);
+    used_stmts(s->els, used);
+  }
+}
+
+static int check_params_used(const Func* f)
+{
+  int used[VC_MAX_VARS] = { 0 };
+  used_stmts(f->body, used);
+  for (int i = 0; i < f->nparams; ++i)
+    if (!used[i])
+      return vc_fail(f->vars[i].line, "'%s': un parametro inutilizzato (MISRA 2.7): se lo "
+                     "e' apposta, si scrive (void)%s;", f->vars[i].name, f->vars[i].name);
+  return 0;
+}
+
 int vc_types(Unit* u)
 {
   g_unit = u;
@@ -711,7 +755,7 @@ int vc_types(Unit* u)
   {
     Func* f = &u->func[i];
     if (!f->has_body) continue;
-    if (check_stmts(f, f->body)) return -1;
+    if (check_stmts(f, f->body) || check_params_used(f)) return -1;
     if (f->ret != TY_VOID && !ends_with_return(f->body))
       return vc_fail(f->end_line, "'%s' puo' arrivare in fondo senza return", f->name);
   }

@@ -38,7 +38,7 @@
 //  Le locali in memoria (§3.145) si scrivono "local m: 8 byte", una per riga,
 //  in testa alla funzione insieme alle var; un nome e' una cosa sola, var o
 //  local. "d: ptr = addrlocal m" ne da' l'indirizzo, "copy [a], [b], n"
-//  copia n byte da b ad a, senza offset. Un parametro in memoria (§3.146) e'
+//  copia n byte da b ad a, senza offset; "zero [a], n" e' { 0 } (§3.148). Un parametro in memoria (§3.146) e'
 //  "local n: u32" nella firma: una locale col nome del parametro. Una globale
 //  col punto nel nome, f.x, e' la static x di f (§3.147), e si scrive static.
 // ---------------------------------------------------------------------------
@@ -750,6 +750,18 @@ static int read_op(const Row* r, IrFunc* f, IrOp* o)
     o->ty = t;
     x.i = 1;
     return mem_at(&x, o) || expect(r, x.i++, ",") || val_at(&x, &o->b) || !is_end(r, x.i);
+  }
+  if (is(r, 0, "zero"))                     // zero [a], n (§3.148)
+  {
+    o->op = IR_ZERO;
+    x.i = 1;
+    if (expect(r, x.i++, "[") || val_at(&x, &o->a) || expect(r, x.i++, "]") ||
+        expect(r, x.i++, ","))
+      return -1;
+    if (x.i >= r->n || r->w[x.i].kind != W_NUM || r->w[x.i].value > 16 * 1024 * 1024)
+      return vc_fail(r->line, "lettore: zero vuole il numero dei byte");
+    o->off = (int)r->w[x.i++].value;
+    return !is_end(r, x.i);
   }
   if (is(r, 0, "copy"))                     // copy [a], [b], n
   {

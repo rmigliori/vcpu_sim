@@ -21,7 +21,8 @@
 //               costanti, che l'abbassamento calcola (§3.140)
 //      load.T   da un ptr; store.T scrive un T. T e' u32, s32 o ptr
 //      call     gli argomenti coi tipi dei parametri; ret il tipo restituito
-//      addrlocal  -> ptr (§3.145); copy fra due ptr, un multiplo di 4 byte.
+//      addrlocal  -> ptr (§3.145); copy fra due ptr, un multiplo di 4 byte;
+//               zero a un ptr, un multiplo di 4 byte (§3.148).
 //               Una variabile in memoria (un parametro "local", §3.146) non
 //               compare come valore
 //
@@ -240,6 +241,13 @@ static int check_types(const Ver* v)
     {
       IrType p = { IK_PTR, 0 };
       return want_ty(v, p);
+    }
+    case IR_ZERO:
+    {
+      IrType p = { IK_PTR, 0 };
+      if (want(v, o->a, p, "la destinazione")) return -1;
+      if (o->off <= 0 || o->off % 4) return fail(v, "zero scrive un multiplo di 4 byte, almeno 4");
+      return 0;
     }
     case IR_COPY:
     {

@@ -1,0 +1,7 @@
+; zero scrive un multiplo di 4 byte
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(p: ptr)
+  zero [p], 6
+  ret
+endfunc

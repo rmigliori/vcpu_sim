@@ -206,7 +206,17 @@ static int expr_end(Parser* p, const char* term)
   return vc_fail(t->line, "atteso '%s', trovato '%s'", term, shown(t));
 }
 
+// Una struttura col nome dato che si vede qui: del file, o di un blocco
+// aperto (§3.148).
 static int find_struct(Parser* p, const char* name)
+{
+  for (int i = 0; i < p->u->nst; ++i)
+    if (!p->u->st[i].hidden && strcmp(p->u->st[i].name, name) == 0) return i;
+  return -1;
+}
+
+// Anche quelle dei blocchi chiusi: un nome di tipo e' unico nel file.
+static int find_struct_any(Parser* p, const char* name)
 {
   for (int i = 0; i < p->u->nst; ++i)
     if (strcmp(p->u->st[i].name, name) == 0) return i;
@@ -471,7 +481,12 @@ static Expr* parse_primary(Parser* p)
     int g = st >= 0 ? p->sglob[st] : find_global(p, t->text);
     if (g < 0)
     {
-      vc_fail(t->line, "'%s' non e' dichiarato", t->text);
+      int st = find_struct_any(p, t->text);  // un tipo di un blocco chiuso
+      if (st >= 0 && p->u->st[st].hidden)
+        vc_fail(t->line, "'%s' e' un tipo del blocco della riga %d: qui non si vede", t->text,
+                p->u->st[st].line);
+      else
+        vc_fail(t->line, "'%s' non e' dichiarato", t->text);
       return NULL;
     }
     Expr* e = new_expr(p, EX_GLOBAL, t->line);
@@ -638,6 +653,7 @@ static Expr* parse_expr(Parser* p)
 
 static Stmt* parse_stmt(Parser* p);
 static int parse_dim(Parser* p, Type* type, const char* name, int line);
+static int parse_typedef(Parser* p, int in_block);
 
 // static T x; in un corpo (§3.147; docs/proposta-vc.md, 4.9): una globale
 // col nome della funzione, f.x (f.x.2 in un blocco fratello), che il corpo
@@ -692,7 +708,7 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
   const Tok* t = next(p);
   if (!is_punct(t, "{"))
     return vc_fail(t->line, "dopo '%s' ci vuole '{': le graffe sono obbligatorie", what);
-  int mark = p->f->nvars, smark = p->nstatic;
+  int mark = p->f->nvars, smark = p->nstatic, tmark = p->u->nst;
   Stmt** tail = out;
   *out = NULL;
   for (;;)
@@ -706,6 +722,11 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
       if (parse_static_local(p)) return -1;
       continue;
     }
+    if (is_ident(t, "typedef"))             // un tipo del blocco (§3.148)
+    {
+      if (parse_typedef(p, 1)) return -1;
+      continue;
+    }
     Stmt* s = parse_stmt(p);
     if (!s) return -1;
     *tail = s;
@@ -715,6 +736,8 @@ static int parse_block(Parser* p, const char* what, Stmt** out, int* end_line)
   next(p);
   for (int i = mark; i < p->f->nvars; ++i) p->active[i] = 0;
   for (int i = smark; i < p->nstatic; ++i) p->sactive[i] = 0;
+  for (int i = tmark; i < p->u->nst; ++i)
+    if (p->u->st[i].block) p->u->st[i].hidden = 1;
   return 0;
 }
 
@@ -786,6 +809,28 @@ static Stmt* parse_simple(Parser* p, const char* term, int allow_decl)
     if (expect(p, "=")) return NULL;
     Stmt* s = new_stmt(p, ST_DECL, line);
     if (!s) return NULL;
+    if (is_punct(peek(p), "{"))             // = { 0 } (§3.148): il tipo lo guarda types.c
+    {
+      next(p);
+      const Tok* z = next(p);
+      if (z->kind == TK_NUM && z->value == 0 && strcmp(z->text, "0") != 0 &&
+          is_punct(peek(p), "}"))
+      {
+        vc_fail(line, "'%s': si scrive { 0 }", name);
+        return NULL;
+      }
+      if (z->kind != TK_NUM || strcmp(z->text, "0") != 0 || !is_punct(next(p), "}"))
+      {
+        vc_fail(line, "'%s': un inizializzatore fra graffe diverso da { 0 } non ancora in vc",
+                name);
+        return NULL;
+      }
+      if (expr_end(p, term)) return NULL;
+      s->zero = 1;
+      s->var = add_var(p, name, type, line, 0);
+      if (s->var < 0) return NULL;
+      return s;
+    }
     // Il nome e' visibile dopo il valore: in `uint32 x = x;` la x di destra
     // non e' dichiarata (in C sarebbe la nuova, ancora senza valore).
     s->e = parse_expr(p);
@@ -902,6 +947,22 @@ static Stmt* parse_stmt(Parser* p)
     next(p);
     next(p);
     next(p);
+    const Tok* n = peek(p);
+    if (n->kind == TK_IDENT && !is_punct(peek2(p), "("))   // (void)p (§3.148)
+    {
+      int v = find_var(p, n->text);
+      if (v < 0 || v >= p->f->nparams)
+      {
+        vc_fail(n->line, "(void) si scrive su un parametro (MISRA 2.7) o su una chiamata "
+                "(MISRA 17.7)");
+        return NULL;
+      }
+      next(p);
+      Stmt* s = new_stmt(p, ST_USE, n->line);
+      if (!s || expr_end(p, ";")) return NULL;
+      s->var = v;
+      return s;
+    }
     return parse_call_stmt(p, 1);
   }
   if (t->kind == TK_IDENT && in_list(t->text, g_not_vc))
@@ -1030,7 +1091,10 @@ static int parse_func(Parser* p)
 // --- le strutture e le globali (§3.131) -------------------------------------
 
 // typedef struct T { campi } T;
-static int parse_typedef(Parser* p)
+// typedef struct T { ... } T; nel file, o in un corpo (in_block, §3.148):
+// li' il nome vale fino alla '}' del blocco. Un nome di tipo e' unico nel
+// file, anche fra blocchi diversi (MISRA 5.6, 5.7).
+static int parse_typedef(Parser* p, int in_block)
 {
   const Tok* t = next(p);                 // typedef
   if (!is_ident(peek(p), "struct"))
@@ -1044,9 +1108,15 @@ static int parse_typedef(Parser* p)
   if (parse_name(p, "di una struttura", name, &line)) return -1;
   if (find_func(p, name) >= 0 || find_global(p, name) >= 0)
     return vc_fail(line, "'%s' e' gia' il nome di una funzione o di una globale", name);
+  int old = find_struct_any(p, name);
+  if (old >= 0 && (in_block || p->u->st[old].block))
+    return vc_fail(line, "'%s' e' gia' il nome di un tipo alla riga %d: un tipo ha un nome "
+                   "unico nel file (MISRA 5.6, 5.7)", name, p->u->st[old].line);
+  if (in_block && check_new_name(p, name, line, 0)) return -1;
   int si = struct_ref(p, name, line);
   if (si < 0) return -1;
   Struct* s = &p->u->st[si];
+  s->block = in_block;
   if (s->complete)
     return vc_fail(line, "'%s': gia' definita alla riga %d", name, s->line);
   s->line = line;
@@ -1166,7 +1236,7 @@ static int parse_global(Parser* p, Type type, const char* name, int line,
 static int parse_top(Parser* p)
 {
   const Tok* t = peek(p);
-  if (is_ident(t, "typedef")) return parse_typedef(p);
+  if (is_ident(t, "typedef")) return parse_typedef(p, 0);
   int is_extern = is_ident(t, "extern"), is_static = is_ident(t, "static");
   if (is_extern || is_static) next(p);
   int start = p->at;

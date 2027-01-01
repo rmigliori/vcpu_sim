@@ -638,7 +638,16 @@ static int lower_stmts(Lower* c, const Stmt* s)
           x.line = s->line;
           x.var  = s->var;
           x.type = c->f->vars[s->var].type;
-          if (vc_is_struct(x.type))
+          if (s->zero)                      // = { 0 }: tutto l'oggetto (§3.148)
+          {
+            Val a = g_none;
+            if (addr_value(c, &x, &a)) return -1;
+            IrOp* o = emit(c, IR_ZERO, s->line);
+            if (!o) return -1;
+            o->a   = a;
+            o->off = vc_size_of(x.type);
+          }
+          else if (vc_is_struct(x.type))
           {
             if (lower_copy(c, &x, s->e, s->line)) return -1;
           }
@@ -718,6 +727,8 @@ static int lower_stmts(Lower* c, const Stmt* s)
           return -1;
         break;
       }
+      case ST_USE:                          // (void)p: nessun codice
+        break;
       case ST_WHILE:
       {
         int ltop = new_label(c), lend = new_label(c);
@@ -1022,6 +1033,11 @@ static void put_op(Line* l, const IrUnit* ir, const IrFunc* f, const IrOp* o)
       break;
     case IR_ADDRLOCAL:
       put(l, "addrlocal %s", f->lname[o->sym]);
+      break;
+    case IR_ZERO:                               // zero [a], n
+      put(l, "zero [");
+      put_val(l, f, o->a);
+      put(l, "], %d", o->off);
       break;
     case IR_COPY:                               // copy [a], [b], n
       put(l, "copy [");

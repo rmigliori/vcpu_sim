@@ -55,7 +55,7 @@
 //  8 byte ciascuno: sd e ld salvano il registro intero, e la macchina non
 //  chiede allineamento (machine.c). Una foglia con una locale in memoria ha un
 //  frame. addrlocal m e' addi d, r14, off; copy si srotola parola per parola,
-//  lwu e sw con un registro di passaggio. Il prologo apre il frame e salva; ogni
+//  lwu e sw con un registro di passaggio; zero e' una sw r0 per parola. Il prologo apre il frame e salva; ogni
 //  return rimette i registri, chiude il frame e torna. La misura e' scritta
 //  in un commento: lo stack e' del programmatore.
 //
@@ -309,6 +309,17 @@ static int emit_copy(Gen* g, const IrOp* o, int k)
   return 0;
 }
 
+// zero [a], n: una sw r0 per parola (§3.148).
+static int emit_zero(Gen* g, const IrOp* o, int k)
+{
+  int ra = use_reg(g, o->a);
+  if (ra < 0) return -1;
+  for (int i = 0; i < o->off; i += 4) fprintf(g->out, "  sw r0, %d(r%d)\n", i, ra);
+  if (o->a.kind == VA_TEMP && g_last_use[o->a.n] == k) g->busy[g_reg_of[o->a.n]] = 0;
+  for (int i = 0; i < g->nscratch; ++i) g->busy[g->scratch[i]] = 0;
+  return 0;
+}
+
 // rd = ra + b, ra - b, ... con le costanti come immediati.
 static void emit_add(Gen* g, int rd, Val a, int ra, Val b, int rb)
 {
@@ -440,9 +451,9 @@ static int emit_func(const IrUnit* ir, const IrFunc* f, FILE* out)
       if (emit_call(&g, o, k)) return -1;
       continue;
     }
-    if (o->op == IR_COPY)
+    if (o->op == IR_COPY || o->op == IR_ZERO)
     {
-      if (emit_copy(&g, o, k)) return -1;
+      if ((o->op == IR_COPY ? emit_copy : emit_zero)(&g, o, k)) return -1;
       continue;
     }
     if (o->op == IR_RET || o->op == IR_RET_VOID)

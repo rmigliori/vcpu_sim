@@ -142,6 +142,8 @@ typedef struct
   int   line;
   int   complete;           // i campi sono letti: si puo' usare per valore
   int   typedefd;           // il nome T da solo e' un tipo
+  int   block;              // dichiarata in un corpo (§3.148): vale nel blocco
+  int   hidden;             // il suo blocco e' chiuso: il nome non si vede
   int   nfields;
   Field field[VC_MAX_FIELDS];
   int   size;
@@ -204,7 +206,9 @@ typedef enum
   ST_RETURN,                // return e; e NULL in una funzione void
   ST_CALL,                  // e, una chiamata da sola; (void)e se discard
   ST_INCR,                  // lhs++ (delta 1) o lhs-- (delta -1)
-  ST_FOR                    // for (init; e; step) body
+  ST_FOR,                   // for (init; e; step) body
+  ST_USE                    // (void)p: il parametro var e' inutilizzato apposta
+                            // (MISRA 2.7, §3.148); nessun codice
 } StmtKind;
 
 typedef struct Stmt
@@ -213,6 +217,7 @@ typedef struct Stmt
   int          line;
   int          var;
   int          discard;     // ST_CALL: scritta (void)f(...)
+  int          zero;        // ST_DECL: = { 0 } (§3.148), e e' NULL
   Expr*        lhs;         // ST_ASSIGN, ST_INCR
   int          delta;       // ST_INCR
   Expr*        e;
@@ -366,7 +371,8 @@ typedef enum
   IR_FORALL,                // forall d: T in [a, b): d e' l'indice, che dichiara
   IR_ENDFORALL,             // endforall
   IR_ADDRLOCAL,             // d = addrlocal m: l'indirizzo della locale sym
-  IR_COPY                   // copy [a], [b], n: n byte da b ad a
+  IR_COPY,                  // copy [a], [b], n: n byte da b ad a
+  IR_ZERO                   // zero [a], n: n byte a zero da a (§3.148)
 } IrOpKind;
 
 // LE LOCALI IN MEMORIA (§3.145, il passo 8a; docs/proposta-vc.md, 4.9 e
@@ -375,7 +381,9 @@ typedef enum
 // store, passando da addrlocal. Una var e' un valore, senza indirizzo. Nel
 // C: una locale struttura, e una locale (anche un parametro) di cui si
 // prende l'indirizzo. copy copia un multiplo di 4 byte; due blocchi che si
-// sovrappongono in parte non sono ammessi, come in C. Un parametro in memoria
+// sovrappongono in parte non sono ammessi, come in C. zero [a], n e' { 0 }
+// (§3.148): tutto l'oggetto a zero, come vuole il C11 (6.7.9), anche il
+// riempimento quando ci sara'. Un parametro in memoria
 // (§3.146) si scrive "local n: u32" nella firma: e' una locale di 4 byte che
 // nasce col valore dell'argomento, e come valore non si legge (IrFunc.vloc).
 #define VC_MAX_LOCALS 16    // per funzione
@@ -413,7 +421,7 @@ typedef struct
   Val      args[VC_MAX_PARAM];
   int      sym;             // IR_ADDR: l'indice in IrUnit.gname; IR_ADDRLOCAL
                             // in IrFunc.lname
-  int      off;             // IR_LOAD, IR_STORE: in byte; IR_COPY: i byte copiati
+  int      off;             // IR_LOAD, IR_STORE: in byte; IR_COPY, IR_ZERO: i byte
   int      line;            // la riga di VC da cui viene
 } IrOp;
 

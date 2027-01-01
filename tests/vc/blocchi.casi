@@ -1,0 +1,18 @@
+# tests/vc/blocchi.casi — i casi dell'oracolo per blocchi.c (§3.148).
+# Il formato e' scritto in tests/vc/aritmetica.casi.
+
+carica(0u, 10u, 20u)
+carica(1u, 30u, 40u)
+leggi(0u)
+leggi(1u)
+prova(3u)
+prova(0u)
+nulli()
+conta_chiave(5u)
+conta_chiave(5u)
+conta_chiave(6u)
+dentro(3u)
+dentro(0u)
+catena()
+copia_zero(7u)
+gestore(1u, 99u)

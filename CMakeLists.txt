@@ -817,7 +817,8 @@ add_test(NAME vc_traccia
 # (cmake/vc_giro.cmake). forma_ir.c ha tutte le istruzioni, le globali e
 # un'esterna; disposizione.c le globali extern.
 foreach(src aritmetica array chiamate controllo disposizione esterne forma_ir
-            segno strutture locali statiche esegui/esterna esegui/fuori esegui/tetto)
+            segno strutture locali statiche blocchi esegui/esterna esegui/fuori
+            esegui/tetto)
   string(REPLACE "/" "_" nome "${src}")
   add_test(NAME vc_giro_${nome}
            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
@@ -884,6 +885,8 @@ set(_vc_ir_err_copy_offset "copy_offset[.]ir:5: lettore: ci vuole '\\]' al posto
 set(_vc_ir_err_local_parametro "local_parametro[.]ir:5: ${_vc_ir_v}'ret n': 'n' e' in memoria: si legge e si scrive con addrlocal")
 set(_vc_ir_err_local_parametro_bool "local_parametro_bool[.]ir:4: lettore: un parametro in memoria e' u32, s32 o ptr")
 set(_vc_ir_err_static_punto "static_punto[.]ir:3: lettore: 'f[.]n' e' la static di una funzione [(]il punto nel nome[)]: si scrive , static")
+set(_vc_ir_err_zero_misura "zero_misura[.]ir:5: ${_vc_ir_v}'zero \\[p\\], 6': zero scrive un multiplo di 4 byte, almeno 4")
+set(_vc_ir_err_zero_tipo "zero_tipo[.]ir:5: ${_vc_ir_v}'zero \\[n\\], 8': la destinazione e' u32, ci vuole ptr")
 set(_vc_ir_err_nome_temporaneo "nome_temporaneo[.]ir:5: lettore: 't3' e' il nome di un temporaneo, non di una variabile")
 foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              confronto_misto costante_fuori ptr_costante etichetta_mancante
@@ -896,7 +899,7 @@ foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              forall_estremo_tipo forall_aperto endforall_solo forall_parentesi
              local_ignota local_doppia local_var local_misura local_fuori_posto
              local_forall addrlocal_tipo copy_misura copy_tipo copy_offset
-             local_parametro local_parametro_bool static_punto)
+             local_parametro local_parametro_bool static_punto zero_misura zero_tipo)
   add_test(NAME vc_ir_errore_${caso}
            COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir)
@@ -1002,6 +1005,8 @@ set(_vc_locali_mai_scritto "tests/vc/ir/locali[.]ir:110: esegui-ir: legge m[+]4,
 set(_vc_locali_sovrapposta "tests/vc/ir/locali_errori[.]ir:23: esegui-ir: copy di 8 byte da m a m[+]4: i due blocchi si sovrappongono in parte [(]il caso [^)]*[)][)]\nrc=1\n$")
 set(_vc_locali_meta "tests/vc/ir/locali_errori[.]ir:32: esegui-ir: legge m[+]4, mai scritto [(]il caso [^)]*[)][)]\nrc=1\n$")
 set(_vc_locali_persa "tests/vc/ir/locali_errori[.]ir:45: esegui-ir: accesso a [0-9]+: fuori da ogni oggetto [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_locali_zero_fuori "tests/vc/ir/locali_errori[.]ir:63: esegui-ir: zero di 8 byte a [0-9]+: fuori da ogni oggetto [(]il caso [^)]*[)][)]\nrc=1\n$")
+set(_vc_locali_zero_poi "^0\nrc=0\n$")
 set(_vc_locali_condivisa "tests/vc/ir/locali_errori[.]ir:53: esegui-ir: forall della riga 51: il giro i=1 scrive m, scritto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
 # Il frame: la zona delle locali si arrotonda a 8 (4.9). vcpu_sim non chiede
 # allineamento, quindi lo dice solo il commento: usa() ha una locale di 4 byte
@@ -1012,7 +1017,7 @@ add_test(NAME vc_locali_frame
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(vc_locali_frame PROPERTIES PASS_REGULAR_EXPRESSION
   "\\; frame di 16 byte: r15, n 4 byte\n.*\\; frame di 8 byte: m 4 byte\n")
-foreach(caso esegui mai_scritto sovrapposta meta persa condivisa)
+foreach(caso esegui mai_scritto sovrapposta meta persa condivisa zero_fuori zero_poi)
   if(caso STREQUAL "esegui")
     set(_ir locali)
     set(_casi locali)
@@ -1075,6 +1080,15 @@ set(_vc_err_static_boolean "static_boolean[.]c:4: 'fatto': un boolean in memoria
 set(_vc_err_static_nasconde "static_nasconde[.]c:4: 'n' nasconde il parametro della riga 2")
 set(_vc_err_static_nel_for "static_nel_for[.]c:5: una static si dichiara da sola in un blocco, non nel for")
 set(_vc_err_locale_nasconde_static "locale_nasconde_static[.]c:7: 'n' nasconde la static della riga 4")
+set(_vc_err_tipo_blocco_nasconde "tipo_blocco_nasconde[.]c:8: 'REC' e' gia' il nome di un tipo alla riga 2: un tipo ha un nome unico nel file [(]MISRA 5[.]6, 5[.]7[)]")
+set(_vc_err_tipo_blocco_doppio "tipo_blocco_doppio[.]c:13: 'REC' e' gia' il nome di un tipo alla riga 4: un tipo ha un nome unico nel file [(]MISRA 5[.]6, 5[.]7[)]")
+set(_vc_err_tipo_blocco_fuori "tipo_blocco_fuori[.]c:13: 'REC' e' un tipo del blocco della riga 6: qui non si vede")
+set(_vc_err_zero_u "zero_u[.]c:8: 'r': si scrive [{] 0 [}]")
+set(_vc_err_zero_due "zero_due[.]c:9: 'r': un inizializzatore fra graffe diverso da [{] 0 [}] non ancora in vc")
+set(_vc_err_zero_intero "zero_intero[.]c:4: 'x': [{] 0 [}] e' solo per una struttura")
+set(_vc_err_zero_static "zero_static[.]c:8: 'r': l'inizializzatore di una static non ancora in vc [(]parte a zero[)]")
+set(_vc_err_parametro_inutilizzato "parametro_inutilizzato[.]c:3: 'b': un parametro inutilizzato [(]MISRA 2[.]7[)]: se lo e' apposta, si scrive [(]void[)]b\;")
+set(_vc_err_void_locale "void_locale[.]c:5: [(]void[)] si scrive su un parametro [(]MISRA 2[.]7[)] o su una chiamata [(]MISRA 17[.]7[)]")
 set(_vc_err_struttura_senza_valore "struttura_senza_valore[.]c:9: 'm': una locale nasce con un valore")
 set(_vc_err_inizializzatore_globale "inizializzatore_globale[.]c:6: 'g': l'inizializzatore di una globale non ancora in vc [(]parte a zero[)]")
 set(_vc_err_campo_inesistente "campo_inesistente[.]c:8: 'LINK' non ha il campo 'avanti'")
@@ -1107,7 +1121,9 @@ foreach(caso int cond_intera boolean_intero boolean_aritmetica
              per_valore ritorno_per_valore indirizzo_boolean
              struttura_tipi_diversi assegnamento_tipi_diversi struttura_senza_valore
              static_inizializzata static_boolean static_nasconde static_nel_for
-             locale_nasconde_static
+             locale_nasconde_static tipo_blocco_nasconde tipo_blocco_doppio
+             tipo_blocco_fuori zero_u zero_due zero_intero zero_static
+             parametro_inutilizzato void_locale
              null_zero cast_non_primo cast_intero
              aritmetica_puntatore inizializzatore_globale
              campo_inesistente freccia_non_puntatore void_puntatore
@@ -1151,6 +1167,8 @@ vc_oracolo(locali     SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/locali.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/locali.casi)
 vc_oracolo(statiche   SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/statiche.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/statiche.casi)
+vc_oracolo(blocchi    SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/blocchi.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/blocchi.casi)
 # vc_statiche_simboli — LA STATIC NEL .VASM (§3.147): _S1, _S2... nel .data,
 # col nome dell'IR in commento, e senza .global: nessun altro file la vede.
 add_test(NAME vc_statiche_simboli

@@ -54,3 +54,23 @@ func condivisa(): u32
   endforall
   ret 0
 endfunc
+
+; zero_fuori: zero di 8 byte su una locale di 4 (§3.148): fuori da ogni
+; oggetto, come una copy
+func zero_fuori(): u32
+  local m: 4 byte
+  t1: ptr = addrlocal m
+  zero [t1], 8
+  ret 0
+endfunc
+
+; zero_poi: dopo zero i byte sono scritti, e la copy passa: zero_poi() = 0
+func zero_poi(): u32
+  local m: 8 byte
+  t1: ptr = addrlocal m
+  zero [t1], 8
+  t2: ptr = addr g
+  copy [t2], [t1], 8
+  t3: u32 = load.u32 [t2 + 4]
+  ret t3
+endfunc
