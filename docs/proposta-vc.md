@@ -708,6 +708,13 @@ la locale del giro una locale nata dentro un giro di un forall (la
                    i forall aperti quando e' nata
 due commit         prima l'IR (scritto a mano, con l'interprete e su
                    vcpu_sim), poi il C
+local nella firma  (§3.146, l'utente: «credo vada bene») un parametro di
+                   cui si prende l'indirizzo e' "func misura(local n:
+                   u32)": una locale che nasce col valore dell'argomento.
+                   Un oggetto del C, un nome nell'IR; il backend la scrive
+                   nel prologo (sw r1, 8(r14)) al posto di mov r10, r1
+chi va in memoria  lo decide lower.c: le strutture, e le variabili di cui
+                   il corpo prende l'indirizzo in un punto qualunque
 ```
 
 I predecessori: `alloca` e `memcpy` di LLVM (e `mem2reg`, che riporta in
@@ -1628,7 +1635,7 @@ strutture e i puntatori), nell'ordine:
           forall, le variabili del giro
 8a le locali sullo stack: la locale struttura, la copia intera, &m
    (4.9). In due commit: l'IR (local, addrlocal, copy; fatto, §3.145),
-   poi il C
+   poi il C (fatto, §3.146)
 8b la locale static (4.9)
 8c il tipo nel blocco, { 0 } per le locali struttura, MISRA 2.7 in vc
    con (void)p; (4.9, 29/12)

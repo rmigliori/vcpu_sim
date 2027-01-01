@@ -164,6 +164,14 @@
 >   sezioni vecchie e le formule di prima del 21/10 dicono `out/misure/`:
 >   sono storia, il sorgente adesso è `misure/`.
 
+> ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8a, secondo commit)
+>
+> **§3.146** (`39e0c8b`): l'8a è finito. Nel C la locale struttura, la
+> copia intera, `&m`, `&m.f`, `&x`, `&n`; il parametro in memoria è `local
+> n: u32` nella firma (frame di `misura` da 24 a 16 byte). `tests/vc/locali.c`
+> con l'oracolo. `ctest` **313/313**, pulito con UBSan. Prossimo: **l'8b**,
+> la locale `static`.
+>
 > ### ▶ RIPRENDI DA QUI (dopo il 01/01/2027: l'8a, primo commit)
 >
 > **§3.145** (`6b08eba`): le locali in memoria nell'IR. `local m: 8 byte`,
@@ -4571,6 +4579,52 @@ il contratto scritto.
 | ~~`messageHandling.vasm`~~ | ~~il motivo accanto ai due `li` (`count >= -1`)~~ — **FATTO in §3.27** |
 | ~~—~~ | ~~il terzo campo di `HEAD` nominato dal proprietario~~ — **DECISO e implementato in §3.27**, e non come `.struct` propria |
 | — | estendere gli `_api` a `pool`, `timeout`, `messaggio`, `hal`: l'utente ha detto che il modello convince. L'HAL è quello che rende di più — oggi «`irq_save` restituisce la psw in `r5`» si scopre solo leggendo `machine.vasm` |
+
+---
+
+### 3.146 IL PASSO 8a, SECONDO COMMIT: le locali in memoria nel C (01/01/2027)
+
+**Da dove viene.** Dopo il push (la Pi da Claude, GitHub dall'utente, tutti
+e due a `70c22eb`; `RIPRENDI.txt` diceva ancora `ed8163d`, e mancavano 14
+commit, non 21), l'utente: «vai con la forma». Claude ha proposto:
+
+- **il parametro in memoria con `local` nella firma**, per contrasto con
+  la forma scritta a mano nel primo commit (`var n` più `local nv` e una
+  store): lì un oggetto del C aveva due nomi nell'IR, e il backend teneva
+  `n` in r10. Con `func misura(local n: u32)` il nome è uno, e il problema
+  del nome (`n.mem`) sparisce. Misurato a sinistra, calcolato a destra:
+  frame da 24 a 16 byte, quattro istruzioni in meno;
+- chi va in memoria deciso da `lower.c`, il resto come nella 4.9.
+
+L'utente: «credo vada bene».
+
+**Il codice** (`39e0c8b`):
+
+- IR: `IrFunc.vloc` (0 un valore, k + 1 la locale k). Il lettore legge
+  `local n: u32` nella firma (solo u32, s32, ptr); il verificatore ferma
+  una var in memoria letta o scritta come valore; l'interprete scrive il
+  parametro nella sua locale all'ingresso, segnato scritto; il backend lo
+  scrive nel prologo e non gli dà una casa.
+- `parse.c`: tolto «le locali struttura non ancora in vc».
+- `types.c`: `&` anche su una variabile, non su un boolean; `check_copy`
+  per la nascita e l'assegnamento di una struttura, dello stesso tipo.
+- `lower.c`: `plan_locals` (le strutture e le variabili indirizzate, i
+  nomi come la stampa, `m` e `m.2`); `lower_addr` su una variabile in
+  memoria è `addrlocal`, con un errore interno se non lo è; `lower_load`,
+  `addr_value`, `lower_copy`; la stampa salta le var in memoria.
+
+**I test.** `tests/vc/locali.c` con l'oracolo, i numeri coincidono coi
+conti a mano (`pesa()` 63 = (10+0) + (20+1) + (30+2)). `metti()`
+restituisce il posto dopo: il generatore dell'oracolo non chiama una void.
+L'IR di `scambia_in` è quello scritto a mano nel primo commit. Tolti i tre
+negativi diventati C valido; quattro nuovi, due in IR. Il `.vasm` identico
+sui 58 sorgenti rimasti e sui sei IR.
+
+**I mutanti** (`out/8a/previsioni_c.txt`): otto, tutti rossi come
+previsti; in B1 e B3 il `make` fallisce, ed era previsto (G5: si guarda il
+suo esito). `ctest` **313/313**, e 313/313 con UBSan.
+
+**Prossimo:** l'8b, la locale `static` (4.9): la forma prima del codice.
 
 ---
 

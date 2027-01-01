@@ -1,13 +1,13 @@
-LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo l'8a, primo commit):
+LA FRASE PER RIPRENDERE (sessione chiusa il 01/01/2027, dopo l'8a):
 
   Sul ramo scalare (git switch scalare). Il 7b e' finito: il 3a
   (76a8675, §3.140, il lettore dell'IR), la traccia (d779542, §3.141),
   il forall (063b428, §3.142), le variabili del giro (ef9c379,
   §3.143), il giro col nome e i sedici livelli (963eb71, §3.144).
-  L'8a, primo commit: le locali in memoria nell'IR (6b08eba, §3.145).
-  Prossimo: il secondo commit dell'8a, il C.
+  L'8a: le locali in memoria nell'IR (6b08eba, §3.145) e nel C
+  (39e0c8b, §3.146). Prossimo: l'8b, la locale static.
 
-  Per Claude: leggi §0, §3.145 e §3.144 di docs/stato-lavori.md, poi in
+  Per Claude: leggi §0, §3.146 e §3.145 di docs/stato-lavori.md, poi in
   docs/proposta-vc.md la sezione 8 ("Il forall", "Le regole della
   regione", "Le variabili del giro") e la sezione 9 (voce 8a, e la 4.9). Per l'8a proponi la
   forma prima del codice e aspetta il via. Una cosa
@@ -34,18 +34,18 @@ IL PROSSIMO PASSO, esattamente:
      addrlocal, copy [a], [b], n; il "mai scritto" nell'interprete; la
      locale nata in un giro e' del giro. Approvati: & su un parametro si',
      su un boolean no; due commit.
-  4. L'8a, secondo commit: il C (parse.c, types.c, lower.c sceglie chi va
-     in memoria; tests/vc/locali.c con l'oracolo). Prima la forma. Aperti:
-     il parametro in memoria in chi chiama (oggi r10 + la store, lo schizzo
-     diceva la store al posto del mov), e il nome della copia in memoria.
-  5. Poi 8b, 8c, 9, 10, 11 (sezione 9 di docs/proposta-vc.md).
+  4. FATTO (39e0c8b, §3.146): l'8a, secondo commit, il C. Il parametro
+     in memoria e' "local n: u32" nella firma; chi va in memoria lo
+     decide lower.c (plan_locals).
+  5. L'8b, la locale static (4.9): prima la forma. Poi 8c, 9, 10, 11
+     (sezione 9 di docs/proposta-vc.md).
 
   Fuori da git, in out/7b/: vc_head (prima del 7b), vc_3a_head (prima
   del 3a), vc_3b_head (prima del forall), vc_msg_head (prima del §3.144),
   confronta.sh, confronta3a.sh, confronta3b.sh e confronta3c.sh (il
   .vasm su tutti i sorgenti), le previsioni dei mutanti
   (previsioni*.txt). In out/8a/: vc_head (prima dell'8a), confronta.sh,
-  previsioni_ir.txt.
+  previsioni_ir.txt, previsioni_c.txt.
 
 Lo stato (01/01/2027):
 
@@ -64,7 +64,8 @@ Lo stato (01/01/2027):
   array e il for; il 7b: 86a1abc (§3.138), e5169f1 (§3.139), 76a8675 (3a, §3.140),
   d779542 (la traccia, §3.141), 063b428 (il forall, §3.142), ef9c379
   (le variabili del giro, §3.143), 963eb71 (il giro col nome, §3.144);
-  l'8a, primo commit 6b08eba (§3.145). ctest 308/308, pulito con UBSan.
+  l'8a: 6b08eba (§3.145) e 39e0c8b (§3.146). ctest 313/313, pulito con
+  UBSan.
 - DECISO IL 28/12 (§3.131-§3.134): una struttura per valore MAI, ma la
   copia voluta in una locale entra; MISRA 13.2 per chi scrive; T* p; p++
   rimandato, non tolto; l'ottimizzatore non e' il programmatore; l'IR
@@ -122,8 +123,9 @@ Lo stato (01/01/2027):
   §3.113. Serve quando arriva la Pico, dopo VC.
 
 - PUSH (01/01/2027, verificato con ls-remote): master a 1dc0d8c e
-  scalare a 70c22eb (§3.145) su Pi e GitHub. Sul VPS in piu' solo il
-  commit che scrive questa riga (git log --oneline 70c22eb..scalare).
+  scalare a 70c22eb (§3.145) su Pi e GitHub. Sul VPS in piu' tre
+  commit, da 82598ca a quello che scrive questa riga (git log --oneline
+  70c22eb..scalare).
   Prima di dire quanti commit mancano, ls-remote: il 01/01 questa riga
   diceva ancora ed8163d, ma i remote erano gia' a b0b0d59. Sulla Pi git push pi
   scalare (Claude, quando gli e' chiesto), su GitHub git push origin
