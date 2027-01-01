@@ -1,0 +1,50 @@
+differenza(3u, 5u)
+  t1: s33 = sub x, y                x=3 (0x3) y=5 (0x5) -> -2 (0x1_FFFF_FFFE)
+  t2: u32 = wrap.u32 t1             t1=-2 (0x1_FFFF_FFFE) -> 4294967294 (0xFFFF_FFFE)
+  ret t2                            t2=4294967294 (0xFFFF_FFFE)
+= 4294967294 (0xFFFF_FFFE)
+
+segno(-2147483648, -1)
+  if a >= b goto L1                 a=-2147483648 (0x8000_0000) b=-1 (0xFFFF_FFFF): non salta
+  t1: s33 = add a, b                a=-2147483648 (0x8000_0000) b=-1 (0xFFFF_FFFF) -> -2147483649 (0x1_7FFF_FFFF)
+  t2: s32 = wrap.s32 t1             t1=-2147483649 (0x1_7FFF_FFFF) -> 2147483647 (0x7FFF_FFFF)
+  ret t2                            t2=2147483647 (0x7FFF_FFFF)
+= 2147483647 (0x7FFF_FFFF)
+
+segno(5, 3)
+  if a >= b goto L1                 a=5 (0x5) b=3 (0x3): salta a L1
+L1:
+  t3: s33 = sub 0, a                a=5 (0x5) -> -5 (0x1_FFFF_FFFB)
+  t4: s32 = wrap.s32 t3             t3=-5 (0x1_FFFF_FFFB) -> -5 (0xFFFF_FFFB)
+  ret t4                            t4=-5 (0xFFFF_FFFB)
+= -5 (0xFFFF_FFFB)
+
+fino_a(1u)
+  n = 0                             -> 0 (0x0)
+L3:
+  t1: bool = call minore(n, x)      n=0 (0x0) x=1 (0x1)
+      t1: bool = set x < y          x=0 (0x0) y=1 (0x1) -> 1 (0x1)
+      ret t1                        t1=1 (0x1)
+    -> 1 (0x1)
+  if t1 == 0 goto L4                t1=1 (0x1): non salta
+  t2: u33 = add n, 1                n=0 (0x0) -> 1 (0x1)
+  t3: u32 = wrap.u32 t2             t2=1 (0x1) -> 1 (0x1)
+  n = t3                            t3=1 (0x1) -> 1 (0x1)
+  goto L3
+L3:
+  t1: bool = call minore(n, x)      n=1 (0x1) x=1 (0x1)
+      t1: bool = set x < y          x=1 (0x1) y=1 (0x1) -> 0 (0x0)
+      ret t1                        t1=0 (0x0)
+    -> 0 (0x0)
+  if t1 == 0 goto L4                t1=0 (0x0): salta a L4
+L4:
+  call conta()
+      t1: ptr = addr giri           -> 4160 (0x1040)
+      t2: u32 = load.u32 [t1]       t1=4160 (0x1040) -> 0 (0x0)
+      t3: u33 = add t2, 1           t2=0 (0x0) -> 1 (0x1)
+      t4: u32 = wrap.u32 t3         t3=1 (0x1) -> 1 (0x1)
+      t5: ptr = addr giri           -> 4160 (0x1040)
+      store.u32 [t5], t4            t5=4160 (0x1040) t4=1 (0x1)
+      ret
+  ret n                             n=1 (0x1)
+= 1 (0x1)

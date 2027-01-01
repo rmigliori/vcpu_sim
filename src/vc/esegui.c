@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 //  esegui.c — l'interprete dell'IR: vc --esegui-ir (29/12/2026, §3.139).
 //
-//      vc x.c --esegui-ir x.casi [--traccia out/x.traccia]
+//      vc x.c --esegui-ir x.casi [--traccia out/x.traccia | --traccia -]
 //
 //  Esegue l'IR di x.c sui casi di x.casi, senza backend e senza vcpu_sim, e
 //  scrive un numero per caso, come il main in C dell'oracolo: e' la terza
@@ -28,9 +28,14 @@
 //      sono in assembly, e l'interprete non le ha;
 //      dopo TETTO_PASSI istruzioni in un caso: un ciclo che non finisce.
 //
-//  LA TRACCIA, solo con --traccia: un'istruzione per riga, com'e' scritta in
-//  --emit-ir, coi valori letti e scritti. Al piu' TETTO_TRACCIA righe, poi
-//  "traccia troncata". Il file va su disco, in out/: lo scratchpad e' RAM.
+//  LA TRACCIA, solo con --traccia, e' per un essere umano (§3.141): per ogni
+//  caso la chiamata, ogni istruzione eseguita com'e' scritta in --emit-ir coi
+//  valori letti e scritti, i salti fatti o no, le etichette dove si arriva, le
+//  chiamate rientrate col valore restituito, e "= risultato". Ogni numero in
+//  decimale e, fra parentesi, coi bit nella larghezza del tipo. Al piu'
+//  TETTO_TRACCIA righe, poi "traccia troncata". Su un file (in out/, mai
+//  nello scratchpad: e' RAM), o con "--traccia -" sullo schermo, al posto
+//  dei numeri per l'oracolo, che il risultato e' gia' nella traccia.
 //
 //  I CASI: il formato di tests/vc/aritmetica.casi, letto qui (non col lessico
 //  di vc, che nominerebbe il .c negli errori). Le regole sulle costanti sono
@@ -116,36 +121,111 @@ static int compare(Cmp c, Num a, Num b)
   }
 }
 
-// Una riga della traccia: l'istruzione, i valori letti, quello scritto.
-static void trace(const IrFunc* f, const IrOp* o, const Num* vars, const Num* temps,
-                  int has_d, Num d)
+// --- la traccia (§3.141) -----------------------------------------------------
+//
+// Per un essere umano: ogni istruzione eseguita col suo testo, i valori letti
+// e quello scritto. Un numero e' in decimale e, fra parentesi, coi suoi bit
+// in esadecimale nella larghezza del tipo, in complemento a due e a gruppi di
+// quattro cifre: -2147483649 (0x1_7FFF_FFFF) e' un s33, e il 33esimo bit si
+// vede. Una chiamata rientra di quattro colonne, e al ritorno "-> valore".
+
+#define TRACE_COL 36        // la colonna dei valori
+
+static int g_depth;         // le chiamate annidate dentro il caso
+
+// I bit di v nella larghezza di t, in esadecimale: 0x1_7FFF_FFFF.
+static const char* hex_text(Num v, IrType t, char* buf, int n)
 {
-  if (!g_trace) return;
-  if (g_trace_lines == TETTO_TRACCIA)
+  int w = t.kind == IK_U || t.kind == IK_S ? t.bits
+        : t.kind == IK_PTR ? 8 * VC_PTR_SIZE : t.kind == IK_BOOL ? 1 : 64;
+  unsigned __int128 u = (unsigned __int128)v & ((((unsigned __int128)1) << w) - 1);
+  char tmp[40];
+  int k = 0;
+  do
+  {
+    if (k && k % 5 == 4) tmp[k++] = '_';
+    tmp[k++] = "0123456789ABCDEF"[(int)(u & 15)];
+    u >>= 4;
+  } while (u && k < 38);
+  int i = 0;
+  if (n > 3) { buf[i++] = '0'; buf[i++] = 'x'; }
+  while (k && i < n - 1) buf[i++] = tmp[--k];
+  buf[i] = '\0';
+  return buf;
+}
+
+// "5 (0x5)": il numero e i suoi bit.
+static const char* both_text(Num v, IrType t, char* buf, int n)
+{
+  char d[48], h[48];
+  snprintf(buf, (size_t)n, "%s (%s)", num_text(v, d, sizeof d), hex_text(v, t, h, sizeof h));
+  return buf;
+}
+
+// Una riga, senza gli spazi in fondo; dopo TETTO_TRACCIA righe, una sola
+// riga che lo dice.
+static void trace_line(const char* s)
+{
+  if (!g_trace || g_trace_lines > TETTO_TRACCIA) return;
+  if (g_trace_lines++ == TETTO_TRACCIA)
   {
     fprintf(g_trace, "traccia troncata dopo %ld righe\n", TETTO_TRACCIA);
-    ++g_trace_lines;
+    return;
   }
-  if (g_trace_lines > TETTO_TRACCIA) return;
-  ++g_trace_lines;
-  char text[256], b[48];
-  vc_ir_op_text(g_ir, f, o, text, sizeof text);
-  fprintf(g_trace, "%s: %-28s", f->name, text);
-  Val r[2 + VC_MAX_PARAM];
-  int n = 0;
-  r[n++] = o->a;
-  r[n++] = o->b;
-  for (int i = 0; i < o->nargs; ++i) r[n++] = o->args[i];
-  for (int i = 0; i < n; ++i)
+  int n = (int)strlen(s);
+  while (n && s[n - 1] == ' ') --n;
+  fprintf(g_trace, "%.*s\n", n, s);
+}
+
+// Il tipo del temporaneo t in f: quello dell'istruzione che lo scrive.
+static IrType temp_type(const IrFunc* f, int t)
+{
+  IrType none = { IK_NONE, 0 };
+  for (int k = 0; k < f->nops; ++k)
   {
-    if (r[i].kind == VA_TEMP)
-      fprintf(g_trace, " t%d=%s", r[i].n, num_text(value(vars, temps, r[i]), b, sizeof b));
-    else if (r[i].kind == VA_VAR)
-      fprintf(g_trace, " %s=%s", f->vars[r[i].n].name,
-              num_text(value(vars, temps, r[i]), b, sizeof b));
+    const IrOp* o = &g_ir->op[f->first + k];
+    if (o->d.kind == VA_TEMP && o->d.n == t) return o->ty;
   }
-  if (has_d) fprintf(g_trace, " -> %s", num_text(d, b, sizeof b));
-  fprintf(g_trace, "\n");
+  return none;
+}
+
+static IrType val_type(const IrFunc* f, Val v)
+{
+  IrType none = { IK_NONE, 0 };
+  if (v.kind == VA_TEMP) return temp_type(f, v.n);
+  if (v.kind == VA_VAR)  return f->vty[v.n];
+  return none;
+}
+
+// Una riga della traccia: l'istruzione, i valori letti, quello scritto, e
+// `tail` (un salto: "salta a L1", "non salta").
+static void trace(const IrFunc* f, const IrOp* o, const Num* vars, const Num* temps,
+                  int has_d, Num d, const char* tail)
+{
+  if (!g_trace || g_trace_lines > TETTO_TRACCIA) return;
+  char line[512], text[256], b[96];
+  vc_ir_op_text(g_ir, f, o, text, sizeof text);
+  int n = snprintf(line, sizeof line, "%*s%s", 2 + 4 * g_depth, "", text);
+  while (n < TRACE_COL - 1 && n < (int)sizeof line - 1) line[n++] = ' ';
+  line[n] = '\0';
+  Val r[2 + VC_MAX_PARAM];
+  int k = 0;
+  r[k++] = o->a;
+  r[k++] = o->b;
+  for (int i = 0; i < o->nargs; ++i) r[k++] = o->args[i];
+  for (int i = 0; i < k && n < (int)sizeof line; ++i)
+  {
+    if (r[i].kind == VA_CONST) continue;
+    const char* name = f->vars[r[i].n].name;
+    char tn[16];
+    if (r[i].kind == VA_TEMP) { snprintf(tn, sizeof tn, "t%d", r[i].n); name = tn; }
+    n += snprintf(line + n, sizeof line - (size_t)n, " %s=%s", name,
+                  both_text(value(vars, temps, r[i]), val_type(f, r[i]), b, sizeof b));
+  }
+  if (has_d && n < (int)sizeof line)
+    n += snprintf(line + n, sizeof line - (size_t)n, " -> %s", both_text(d, o->ty, b, sizeof b));
+  if (tail && n < (int)sizeof line) snprintf(line + n, sizeof line - (size_t)n, ": %s", tail);
+  trace_line(line);
 }
 
 static int run(const IrFunc* f, const Num* args, Num* ret)
@@ -165,11 +245,22 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
   for (;;)
   {
     const IrOp* o = &ops[pc++];
-    if (o->op == IR_LABEL) continue;
+    if (o->op == IR_LABEL)
+    {
+      if (g_trace)                          // dove si arriva: L1:
+      {
+        char l[48];
+        snprintf(l, sizeof l, "%*sL%d:", 4 * g_depth, "", o->label);
+        trace_line(l);
+      }
+      continue;
+    }
     if (++g_steps > TETTO_PASSI)
       return stop(o, "piu' di %ld istruzioni: un ciclo che non finisce?", TETTO_PASSI);
     Num a = value(vars, temps, o->a), b = value(vars, temps, o->b), r = 0;
     int has_d = o->d.kind != VA_CONST;
+    const char* tail = NULL;
+    char jump[32];
     switch (o->op)
     {
       case IR_ADD: r = a + b; break;
@@ -188,7 +279,13 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
         pc = g_label_pos[o->label];
         break;
       case IR_BR:
-        if (compare(o->cmp, a, b)) pc = g_label_pos[o->label];
+        tail = "non salta";
+        if (compare(o->cmp, a, b))
+        {
+          pc = g_label_pos[o->label];
+          snprintf(jump, sizeof jump, "salta a L%d", o->label);
+          tail = jump;
+        }
         break;
       case IR_CALL:
       {
@@ -198,13 +295,22 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
                       "lo ha", g_ir->fname[o->callee]);
         Num in[VC_MAX_PARAM];
         for (int i = 0; i < o->nargs; ++i) in[i] = value(vars, temps, o->args[i]);
-        trace(f, o, vars, temps, 0, 0);
+        trace(f, o, vars, temps, 0, 0, NULL);
+        ++g_depth;
         if (run(&g_ir->func[fi], in, &r)) return -1;
+        if (g_trace && g_ir->func[fi].ret.kind != IK_NONE)   // al ritorno: -> valore
+        {
+          char l[128], v[96];
+          snprintf(l, sizeof l, "%*s-> %s", 4 * g_depth, "",
+                   both_text(r, g_ir->func[fi].ret, v, sizeof v));
+          trace_line(l);
+        }
+        --g_depth;
         break;
       }
       case IR_RET:
       case IR_RET_VOID:
-        trace(f, o, vars, temps, 0, 0);
+        trace(f, o, vars, temps, 0, 0, NULL);
         if (o->op == IR_RET) *ret = a;
         g_sp -= need;
         return 0;
@@ -246,7 +352,7 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
       if (o->d.kind == VA_TEMP) temps[o->d.n] = r;
       else                      vars[o->d.n]  = r;
     }
-    if (o->op != IR_CALL) trace(f, o, vars, temps, has_d, r);
+    if (o->op != IR_CALL) trace(f, o, vars, temps, has_d, r, tail);
   }
 }
 
@@ -322,6 +428,11 @@ static int one_case(char* text, const char* path, int line)
   char where[VC_NAME + 300];
   snprintf(where, sizeof where, "%s:%d: %s", path, line, text);
   g_case = where;
+  if (g_trace)                              // la chiamata in testa, com'e' scritta
+  {
+    if (g_trace_lines) trace_line("");
+    trace_line(text);
+  }
 
   char* p = text;
   char* name = p;
@@ -371,14 +482,18 @@ static int one_case(char* text, const char* path, int line)
   if (g_ir->ffunc[c] < 0)
     return casi_fail(path, line, "'%s' e' in assembly: l'interprete non la ha", name);
 
-  if (g_trace && g_trace_lines < TETTO_TRACCIA)
-    fprintf(g_trace, "# %s\n", where);
   Num r = 0;
-  char b[48];
+  char b[96], l[100];
   g_steps = 0;
   g_sp = 0;
+  g_depth = 0;
   if (run(&g_ir->func[g_ir->ffunc[c]], args, &r)) return -1;
-  printf("%s\n", num_text(r, b, sizeof b));
+  if (g_trace)                              // il risultato in fondo
+  {
+    snprintf(l, sizeof l, "= %s", both_text(r, g_ir->fret[c], b, sizeof b));
+    trace_line(l);
+  }
+  if (g_trace != stdout) printf("%s\n", num_text(r, b, sizeof b));
   return 0;
 }
 
@@ -419,7 +534,9 @@ int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia)
   }
   g_casi[n] = '\0';
 
-  if (traccia)
+  if (traccia && strcmp(traccia, "-") == 0)
+    g_trace = stdout;                       // sullo schermo, al posto dei numeri
+  else if (traccia)
   {
     g_trace = fopen(traccia, "w");
     if (!g_trace) { fprintf(stderr, "vc --esegui-ir: non riesco a scrivere %s\n", traccia); return -1; }
@@ -444,7 +561,7 @@ int vc_esegui(const IrUnit* ir, const char* casi, const char* traccia)
     s = e + 1;
   }
   if (!rc && !any) rc = casi_fail(casi, line, "nessun caso");
-  if (g_trace && fclose(g_trace))
+  if (g_trace && (g_trace == stdout ? fflush(g_trace) : fclose(g_trace)))
   {
     fprintf(stderr, "vc --esegui-ir: errore scrivendo %s\n", traccia);
     rc = -1;

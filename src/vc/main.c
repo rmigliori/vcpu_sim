@@ -116,7 +116,7 @@ int main(int argc, char** argv)
     fprintf(stderr, "usage: %s <in.c|in.ir> -o <out.vasm> [--emit-ir <file>]\n"
                     "       %s --check <in.c|in.ir>\n"
                     "       %s --firme <in.c>\n"
-                    "       %s <in.c|in.ir> --esegui-ir <casi> [--traccia <file>]\n",
+                    "       %s <in.c|in.ir> --esegui-ir <casi> [--traccia <file|->]\n",
             argv[0], argv[0], argv[0], argv[0]);
     return 2;
   }

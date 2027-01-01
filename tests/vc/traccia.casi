@@ -1,0 +1,8 @@
+# tests/vc/traccia.casi — i casi della traccia leggibile (01/01/2027, §3.141),
+# su forma_ir.c. Il test vc_traccia confronta la traccia con traccia.txt,
+# scritta a mano: un tipo esatto oltre i 32 bit (s33), un salto fatto e uno
+# no, le etichette, una chiamata col valore restituito, una globale.
+differenza(3u, 5u)
+segno(-2147483648, -1)
+segno(5, 3)
+fino_a(1u)

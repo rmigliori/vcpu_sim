@@ -799,6 +799,17 @@ add_test(NAME vc_forma_ir
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/forma_ir.ir
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+# vc_traccia — LA TRACCIA LEGGIBILE (01/01/2027, §3.141). Il 3b, primo
+# commit: vc --esegui-ir --traccia - scrive sullo schermo ogni istruzione
+# eseguita, coi valori in decimale e i bit in esadecimale nella larghezza
+# del tipo, i salti fatti o no, le etichette, le chiamate rientrate col
+# valore restituito e il risultato di ogni caso. Confrontata con
+# tests/vc/traccia.txt, scritta a mano. Dalla radice, come vc_forma_ir.
+add_test(NAME vc_traccia
+         COMMAND sh -c "\"$0\" tests/vc/forma_ir.c --esegui-ir tests/vc/traccia.casi --traccia - > \"$1\" && diff -u tests/vc/traccia.txt \"$1\""
+                 $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/traccia.txt
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 # vc_giro_* — IL LETTORE DELL'IR (01/01/2027, §3.140). Il 7b, terzo commit
 # (3a): vc legge un file .ir. Su ogni sorgente di tests/vc che compila, l'IR
 # scritto da vc, riletto, deve dare lo stesso IR e lo stesso .vasm
