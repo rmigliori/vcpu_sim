@@ -8,7 +8,8 @@
 ;                altro nome di *p sarebbe {5, 5} e 5: la copia conta
 ;   salva        la copia intera da una globale e verso un'altra, e la
 ;                copia di un blocco su se stesso
-;   misura       & su un parametro: all'ingresso n va nella sua memoria, e
+;   misura       & su un parametro: "local n: u32" nella firma, il parametro
+;                e' una locale che nasce col valore dell'argomento (§3.146).
 ;                tetto() lo cambia da li'. misura(250) = 101, misura(7) = 8
 ;   prova        metti() scrive la parola k di m: prova(1) legge m+4 = 5;
 ;                prova(0) legge m+4 mai scritto, e l'interprete si ferma
@@ -82,17 +83,14 @@ L1:
   ret
 endfunc
 
-func misura(n: u32): u32
-  local nv: 4 byte
-  t1: ptr = addrlocal nv
-  store.u32 [t1], n
-  t2: ptr = addrlocal nv
-  call tetto(t2, 100)
-  t3: ptr = addrlocal nv
-  t4: u32 = load.u32 [t3]
-  t5: u33 = add t4, 1
-  t6: u32 = wrap.u32 t5
-  ret t6
+func misura(local n: u32): u32
+  t1: ptr = addrlocal n
+  call tetto(t1, 100)
+  t2: ptr = addrlocal n
+  t3: u32 = load.u32 [t2]
+  t4: u33 = add t3, 1
+  t5: u32 = wrap.u32 t4
+  ret t5
 endfunc
 
 func metti(p: ptr, k: u32)

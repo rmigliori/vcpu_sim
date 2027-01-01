@@ -817,7 +817,7 @@ add_test(NAME vc_traccia
 # (cmake/vc_giro.cmake). forma_ir.c ha tutte le istruzioni, le globali e
 # un'esterna; disposizione.c le globali extern.
 foreach(src aritmetica array chiamate controllo disposizione esterne forma_ir
-            segno strutture esegui/esterna esegui/fuori esegui/tetto)
+            segno strutture locali esegui/esterna esegui/fuori esegui/tetto)
   string(REPLACE "/" "_" nome "${src}")
   add_test(NAME vc_giro_${nome}
            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/cmake/vc_giro.cmake
@@ -881,6 +881,8 @@ set(_vc_ir_err_addrlocal_tipo "addrlocal_tipo[.]ir:6: ${_vc_ir_v}'t1: u32 = addr
 set(_vc_ir_err_copy_misura "copy_misura[.]ir:5: ${_vc_ir_v}'copy \\[p\\], \\[q\\], 6': copy copia un multiplo di 4 byte, almeno 4")
 set(_vc_ir_err_copy_tipo "copy_tipo[.]ir:5: ${_vc_ir_v}'copy \\[p\\], \\[n\\], 8': la sorgente e' u32, ci vuole ptr")
 set(_vc_ir_err_copy_offset "copy_offset[.]ir:5: lettore: ci vuole '\\]' al posto di [+]")
+set(_vc_ir_err_local_parametro "local_parametro[.]ir:5: ${_vc_ir_v}'ret n': 'n' e' in memoria: si legge e si scrive con addrlocal")
+set(_vc_ir_err_local_parametro_bool "local_parametro_bool[.]ir:4: lettore: un parametro in memoria e' u32, s32 o ptr")
 set(_vc_ir_err_nome_temporaneo "nome_temporaneo[.]ir:5: lettore: 't3' e' il nome di un temporaneo, non di una variabile")
 foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              confronto_misto costante_fuori ptr_costante etichetta_mancante
@@ -892,7 +894,8 @@ foreach(caso temp_call temp_cammino temp_indietro tipo_scritto senza_wrap
              forall_temp_esce forall_livelli forall_indice_tipo forall_estremo_temp
              forall_estremo_tipo forall_aperto endforall_solo forall_parentesi
              local_ignota local_doppia local_var local_misura local_fuori_posto
-             local_forall addrlocal_tipo copy_misura copy_tipo copy_offset)
+             local_forall addrlocal_tipo copy_misura copy_tipo copy_offset
+             local_parametro local_parametro_bool)
   add_test(NAME vc_ir_errore_${caso}
            COMMAND sh -c "\"$0\" --check \"$1\"; echo rc=$?"
                    $<TARGET_FILE:vc> ${CMAKE_SOURCE_DIR}/tests/vc/ir/errori/${caso}.ir)
@@ -994,20 +997,20 @@ vasm_object(t_vc_locali_main SOURCE ${CMAKE_SOURCE_DIR}/tests/test_vc_locali.vas
 vasm_program(test_vc_locali OBJECTS t_vc_locali_main t_vc_locali)
 vasm_check(vc_locali MODE DUMPS EXPECT "3 5 3 12 101 8 5 8200" PROGRAM test_vc_locali)
 set(_vc_locali_esegui "^3\n5\n3\n12\n101\n8\n5\n8200\nrc=0\n$")
-set(_vc_locali_mai_scritto "tests/vc/ir/locali[.]ir:112: esegui-ir: legge m[+]4, mai scritto [(]il caso tests/vc/ir/locali_mai_scritto[.]casi:1: prova[(]0u[)][)]\nrc=1\n$")
+set(_vc_locali_mai_scritto "tests/vc/ir/locali[.]ir:110: esegui-ir: legge m[+]4, mai scritto [(]il caso tests/vc/ir/locali_mai_scritto[.]casi:1: prova[(]0u[)][)]\nrc=1\n$")
 set(_vc_locali_sovrapposta "tests/vc/ir/locali_errori[.]ir:23: esegui-ir: copy di 8 byte da m a m[+]4: i due blocchi si sovrappongono in parte [(]il caso [^)]*[)][)]\nrc=1\n$")
 set(_vc_locali_meta "tests/vc/ir/locali_errori[.]ir:32: esegui-ir: legge m[+]4, mai scritto [(]il caso [^)]*[)][)]\nrc=1\n$")
 set(_vc_locali_persa "tests/vc/ir/locali_errori[.]ir:45: esegui-ir: accesso a [0-9]+: fuori da ogni oggetto [(]il caso [^)]*[)][)]\nrc=1\n$")
 set(_vc_locali_condivisa "tests/vc/ir/locali_errori[.]ir:53: esegui-ir: forall della riga 51: il giro i=1 scrive m, scritto dal giro i=0 [(]il caso [^)]*[)][)]\nrc=1\n$")
 # Il frame: la zona delle locali si arrotonda a 8 (4.9). vcpu_sim non chiede
 # allineamento, quindi lo dice solo il commento: usa() ha una locale di 4 byte
-# e un frame di 8; misura() r15, r10 e 4 byte, 24.
+# e un frame di 8; misura() r15 e il parametro n in memoria, 16 (§3.146).
 add_test(NAME vc_locali_frame
          COMMAND sh -c "\"$0\" tests/vc/ir/locali.ir -o \"$1\" && grep '^; frame' \"$1\""
                  $<TARGET_FILE:vc> ${CMAKE_BINARY_DIR}/vc_locali_frame.vasm
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(vc_locali_frame PROPERTIES PASS_REGULAR_EXPRESSION
-  "; frame di 24 byte: r15 r10, nv 4 byte\n.*; frame di 8 byte: m 4 byte\n")
+  "; frame di 16 byte: r15, n 4 byte\n.*; frame di 8 byte: m 4 byte\n")
 foreach(caso esegui mai_scritto sovrapposta meta persa condivisa)
   if(caso STREQUAL "esegui")
     set(_ir locali)
@@ -1059,13 +1062,14 @@ set(_vc_err_argomenti "argomenti[.]c:9: 'g' vuole 2 argomenti, ne ha 1")
 set(_vc_err_non_dichiarata "non_dichiarata[.]c:5: 'g' non e' dichiarata: in C99 una funzione si dichiara prima di chiamarla")
 set(_vc_err_per_valore "per_valore[.]c:6: 'l': una struttura non si passa per valore: si passa un puntatore [(]LINK[*][)]")
 set(_vc_err_ritorno_per_valore "ritorno_per_valore[.]c:6: 'f': una struttura non si restituisce per valore: si restituisce un puntatore [(]LINK[*][)]")
-set(_vc_err_locale_struttura "locale_struttura[.]c:9: 'l' e' una struttura: le locali struttura non ancora in vc")
-set(_vc_err_assegnamento_struttura "assegnamento_struttura[.]c:8: assegnare una struttura intera: non ancora in vc")
 set(_vc_err_null_zero "null_zero[.]c:8: '==' fra un LINK[*] e un sint32: un puntatore si confronta con uno dello stesso tipo, o con NULL [(]MISRA 11[.]9[)]")
 set(_vc_err_cast_non_primo "cast_non_primo[.]c:13: '[(]LINK[*][)]' da un HEAD[*]: fra puntatori si converte solo una struttura nel suo primo campo, e indietro [(]MISRA 11[.]3[)]")
 set(_vc_err_cast_intero "cast_intero[.]c:8: '[(]uint32[)]' su un LINK[*]: un puntatore non diventa un numero [(]MISRA 11[.]4[)]")
 set(_vc_err_aritmetica_puntatore "aritmetica_puntatore[.]c:8: '[+]' su un puntatore: l'aritmetica dei puntatori non e' VC [(]MISRA 18[.]4[)]")
-set(_vc_err_indirizzo_locale "indirizzo_locale[.]c:10: '&x': l'indirizzo di una locale non ancora in vc")
+set(_vc_err_indirizzo_boolean "indirizzo_boolean[.]c:6: '&b': un boolean in memoria non ancora in vc")
+set(_vc_err_struttura_tipi_diversi "struttura_tipi_diversi[.]c:13: 'm' e' COPPIA e il valore e' LINK")
+set(_vc_err_assegnamento_tipi_diversi "assegnamento_tipi_diversi[.]c:13: '[*]q' e' COPPIA e il valore e' LINK")
+set(_vc_err_struttura_senza_valore "struttura_senza_valore[.]c:9: 'm': una locale nasce con un valore")
 set(_vc_err_inizializzatore_globale "inizializzatore_globale[.]c:6: 'g': l'inizializzatore di una globale non ancora in vc [(]parte a zero[)]")
 set(_vc_err_campo_inesistente "campo_inesistente[.]c:8: 'LINK' non ha il campo 'avanti'")
 set(_vc_err_freccia_non_puntatore "freccia_non_puntatore[.]c:8: '->' su un uint32: ci vuole un puntatore a una struttura")
@@ -1094,9 +1098,10 @@ foreach(caso int cond_intera boolean_intero boolean_aritmetica
              ricorsione chiamata_annidata risultato_ignorato
              dichiarazione_diversa dichiarazione_senza_nomi void_valore
              return_in_void argomenti non_dichiarata
-             per_valore ritorno_per_valore locale_struttura
-             assegnamento_struttura null_zero cast_non_primo cast_intero
-             aritmetica_puntatore indirizzo_locale inizializzatore_globale
+             per_valore ritorno_per_valore indirizzo_boolean
+             struttura_tipi_diversi assegnamento_tipi_diversi struttura_senza_valore
+             null_zero cast_non_primo cast_intero
+             aritmetica_puntatore inizializzatore_globale
              campo_inesistente freccia_non_puntatore void_puntatore
              cond_puntatore senza_tag
              indice_puntatore indice_fuori parametro_array array_locale
@@ -1134,6 +1139,8 @@ vc_oracolo(strutture  SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/strutture.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/strutture.casi)
 vc_oracolo(array      SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/array.c
                       CASI   ${CMAKE_SOURCE_DIR}/tests/vc/array.casi)
+vc_oracolo(locali     SOURCE ${CMAKE_SOURCE_DIR}/tests/vc/locali.c
+                      CASI   ${CMAKE_SOURCE_DIR}/tests/vc/locali.casi)
 add_test(NAME ld_mmio COMMAND vcpu_sim -I ${CMAKE_SOURCE_DIR}/hal/interface
                               ${CMAKE_SOURCE_DIR}/tests/test_ld_mmio.vasm)
 set_tests_properties(ld_mmio PROPERTIES

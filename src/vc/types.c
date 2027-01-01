@@ -39,16 +39,18 @@
 //  della sintassi stanno in parse.c):
 //
 //    una struttura si usa per puntatore, o un suo campo: il suo valore
-//    intero non va in un operatore, in un return, in un argomento, e
-//    l'assegnamento intero e' "non ancora in vc"
+//    intero non va in un operatore, in un return, in un argomento. Dal
+//    §3.146 la copia intera: una locale struttura nasce con una copia, e
+//    dst = src fra due strutture dello STESSO tipo
 //    NULL e' l'unica costante puntatore nullo                      MISRA 11.9
 //    fra puntatori si converte solo una struttura nel suo primo
 //    campo, e indietro, anche a catena (4.3a)                       MISRA 11.3
 //    niente puntatore <-> numero                                    MISRA 11.4
 //    == e != fra puntatori dello stesso tipo, o con NULL
 //    niente aritmetica sui puntatori (4.3c)                         MISRA 18.4
-//    & su una globale o un campo; &locale viene col passo delle
-//    locali in memoria
+//    & su una globale, un campo, un elemento, una locale o un parametro
+//    (§3.146: la locale va in memoria); su un boolean no, un boolean in
+//    memoria e' un byte
 //
 //  Quelle degli array e del for, decise il 28/12 (§3.132, §3.133):
 //
@@ -352,12 +354,12 @@ static int check_expr(const Func* f, Expr* e, int top)
       e->type = vc_pointee(e->l->type);
       return 0;
     case EX_ADDR:
-      if (e->l->kind == EX_VAR)
-        return vc_fail(e->line, "'&%s': l'indirizzo di una locale non ancora in vc",
+      if (e->l->kind == EX_VAR && f->vars[e->l->var].type == TY_BOOL)
+        return vc_fail(e->line, "'&%s': un boolean in memoria non ancora in vc",
                        f->vars[e->l->var].name);
-      if (e->l->kind != EX_GLOBAL && e->l->kind != EX_MEMBER && e->l->kind != EX_DEREF &&
-          e->l->kind != EX_INDEX)
-        return vc_fail(e->line, "'&' vuole una globale, un campo o un elemento");
+      if (e->l->kind != EX_VAR && e->l->kind != EX_GLOBAL && e->l->kind != EX_MEMBER &&
+          e->l->kind != EX_DEREF && e->l->kind != EX_INDEX)
+        return vc_fail(e->line, "'&' vuole una variabile, una globale, un campo o un elemento");
       if (check_expr(f, e->l, 0)) return -1;
       if (vc_is_array(e->l->type))
       {
@@ -540,6 +542,17 @@ static int check_cond(const Func* f, Expr* e, const char* what, int line)
   return 0;
 }
 
+// La copia intera (§3.146): e e' una struttura del tipo want, la sorgente
+// di una copy. Una struttura in VC e' sempre qualcosa che sta in memoria: una
+// locale, una globale, *p, a[i].
+static int check_copy(const Func* f, Expr* e, Type want, const char* who, int line)
+{
+  if (check_expr(f, e, 0)) return -1;
+  if (e->type == want) return 0;
+  return vc_fail(line, "'%s' e' %s e il valore e' %s", who, vc_type_name(want),
+                 vc_type_name(e->type));
+}
+
 static int check_stmts(const Func* f, Stmt* s)
 {
   for (; s != NULL; s = s->next)
@@ -549,6 +562,11 @@ static int check_stmts(const Func* f, Stmt* s)
       case ST_DECL:
       {
         const Var* v = &f->vars[s->var];
+        if (vc_is_struct(v->type))
+        {
+          if (check_copy(f, s->e, v->type, v->name, s->line)) return -1;
+          break;
+        }
         if (check_value(f, s->e, v->type, v->name, "e'", s->line, 1)) return -1;
         break;
       }
@@ -563,7 +581,10 @@ static int check_stmts(const Func* f, Stmt* s)
           return vc_fail(s->line, "'%s' e' un array: un array non si assegna (nemmeno in C)",
                          target_name(f, l));
         if (vc_is_struct(l->type))
-          return vc_fail(s->line, "assegnare una struttura intera: non ancora in vc");
+        {
+          if (check_copy(f, s->e, l->type, target_name(f, l), s->line)) return -1;
+          break;
+        }
         if (check_value(f, s->e, l->type, target_name(f, l), "e'", s->line, 1)) return -1;
         break;
       }

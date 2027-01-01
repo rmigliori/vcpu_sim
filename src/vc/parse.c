@@ -58,7 +58,8 @@
 //    per valore). Un boolean in memoria e' un byte: non ancora in vc
 //    una struttura non si passa e non si restituisce per valore: MAI. Si
 //    passa un puntatore
-//    una locale struttura: non ancora in vc (le locali in memoria)
+//    una locale struttura nasce con la copia di una dello stesso tipo
+//    (le locali in memoria, §3.146; il tipo lo controlla types.c)
 //    void* non e' VC: un puntatore ha il tipo di cio' a cui punta
 //    una globale parte a zero: l'inizializzatore non ancora in vc
 //
@@ -687,11 +688,6 @@ static Stmt* parse_simple(Parser* p, const char* term, int allow_decl)
     char name[VC_NAME];
     int line;
     if (parse_type(p, &type, 0) || parse_name(p, "di una variabile", name, &line)) return NULL;
-    if (vc_is_struct(type))
-    {
-      vc_fail(line, "'%s' e' una struttura: le locali struttura non ancora in vc", name);
-      return NULL;
-    }
     if (is_punct(peek(p), "["))
     {
       vc_fail(line, "'%s': un array locale non ancora in vc", name);

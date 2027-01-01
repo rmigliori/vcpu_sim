@@ -232,11 +232,25 @@ static Cmp negate(Cmp c)
 static int lower_branch(Lower* c, const Expr* e, int when, int label);
 static int lower_value(Lower* c, const Expr* e, Val* out);
 
-// L'indirizzo di una globale, di un campo o di *p: una base e un offset.
+// L'indirizzo di una globale, di un campo, di *p o di una locale in memoria:
+// una base e un offset.
 static int lower_addr(Lower* c, const Expr* e, Val* base, int* off)
 {
   switch (e->kind)
   {
+    case EX_VAR:                            // una locale in memoria (§3.146)
+    {
+      if (!c->f->vloc[e->var])
+        return vc_fail(e->line, "lower: '%s' non e' in memoria", c->f->vars[e->var].name);
+      IrOp* o = emit(c, IR_ADDRLOCAL, e->line);
+      if (!o) return -1;
+      o->d   = temp(++c->f->ntemps);
+      o->ty  = ity(IK_PTR, 0);
+      o->sym = c->f->vloc[e->var] - 1;
+      *base = o->d;
+      *off  = 0;
+      return 0;
+    }
     case EX_GLOBAL:
     {
       IrOp* o = emit(c, IR_ADDR, e->line);
@@ -329,11 +343,64 @@ static int wrap(Lower* c, Type type, Val a, int line, Val* out)
   return 0;
 }
 
+// Cio' che sta in memoria, letto: una globale, un campo, *p, a[i], una
+// locale in memoria.
+static int lower_load(Lower* c, const Expr* e, Val* out)
+{
+  Val base = g_none;
+  int off = 0;
+  if (lower_addr(c, e, &base, &off)) return -1;
+  if (e->decay)                             // un array come valore: &a[0]
+  {
+    *out = base;
+    return 0;
+  }
+  IrOp* o = emit(c, IR_LOAD, e->line);
+  if (!o) return -1;
+  o->d   = temp(++c->f->ntemps);
+  o->ty  = ir_type_of(e->type);
+  o->a   = base;
+  o->off = off;
+  *out = o->d;
+  return 0;
+}
+
+// L'indirizzo di e come un valore: la base, piu' l'offset se c'e'.
+static int addr_value(Lower* c, const Expr* e, Val* out)
+{
+  int off = 0;
+  if (lower_addr(c, e, out, &off)) return -1;
+  if (off == 0) return 0;
+  IrOp* o = emit(c, IR_ADD, e->line);
+  if (!o) return -1;
+  o->d  = temp(++c->f->ntemps);
+  o->ty = ity(IK_PTR, 0);
+  o->a  = *out;
+  o->b  = konst((uint64_t)off);
+  *out = o->d;
+  return 0;
+}
+
+// La copia intera, dst = src fra due strutture dello stesso tipo (§3.146):
+// l'indirizzo della sorgente, quello della destinazione, copy.
+static int lower_copy(Lower* c, const Expr* dst, const Expr* src, int line)
+{
+  Val a = g_none, b = g_none;
+  if (addr_value(c, src, &b) || addr_value(c, dst, &a)) return -1;
+  IrOp* o = emit(c, IR_COPY, line);
+  if (!o) return -1;
+  o->a   = a;
+  o->b   = b;
+  o->off = vc_size_of(dst->type);
+  return 0;
+}
+
 static int lower_value(Lower* c, const Expr* e, Val* out)
 {
   switch (e->kind)
   {
     case EX_VAR:
+      if (c->f->vloc[e->var]) return lower_load(c, e, out);   // in memoria
       out->kind = VA_VAR; out->n = e->var; out->value = 0;
       return 0;
     case EX_CONST:
@@ -346,24 +413,7 @@ static int lower_value(Lower* c, const Expr* e, Val* out)
     case EX_MEMBER:
     case EX_DEREF:
     case EX_INDEX:
-    {
-      Val base = g_none;
-      int off = 0;
-      if (lower_addr(c, e, &base, &off)) return -1;
-      if (e->decay)                         // un array come valore: &a[0]
-      {
-        *out = base;
-        return 0;
-      }
-      IrOp* o = emit(c, IR_LOAD, e->line);
-      if (!o) return -1;
-      o->d   = temp(++c->f->ntemps);
-      o->ty  = ir_type_of(e->type);
-      o->a   = base;
-      o->off = off;
-      *out = o->d;
-      return 0;
-    }
+      return lower_load(c, e, out);
     case EX_ADDR:
     {
       Val base = g_none;
@@ -554,7 +604,7 @@ static int lower_branch(Lower* c, const Expr* e, int when, int label)
 // dopo il valore (vedi in testa).
 static int store_to(Lower* c, const Expr* lhs, Val v, int line)
 {
-  if (lhs->kind == EX_VAR)
+  if (lhs->kind == EX_VAR && !c->f->vloc[lhs->var])
   {
     Val d = { VA_VAR, lhs->var, 0 };
     return emit_mov(c, d, v, c->f->vty[lhs->var], line);
@@ -580,6 +630,22 @@ static int lower_stmts(Lower* c, const Stmt* s)
       case ST_DECL:
       {
         Val v = g_none, d = { VA_VAR, s->var, 0 };
+        if (c->f->vloc[s->var])             // in memoria: una copy, o una store
+        {
+          Expr x;
+          memset(&x, 0, sizeof x);
+          x.kind = EX_VAR;
+          x.line = s->line;
+          x.var  = s->var;
+          x.type = c->f->vars[s->var].type;
+          if (vc_is_struct(x.type))
+          {
+            if (lower_copy(c, &x, s->e, s->line)) return -1;
+          }
+          else if (lower_value(c, s->e, &v) || store_to(c, &x, v, s->line))
+            return -1;
+          break;
+        }
         if (lower_value(c, s->e, &v) || emit_mov(c, d, v, c->f->vty[s->var], s->line))
           return -1;
         break;
@@ -587,6 +653,11 @@ static int lower_stmts(Lower* c, const Stmt* s)
       case ST_ASSIGN:
       {
         Val v = g_none;
+        if (vc_is_struct(s->lhs->type))     // la copia intera
+        {
+          if (lower_copy(c, s->lhs, s->e, s->line)) return -1;
+          break;
+        }
         if (lower_value(c, s->e, &v) || store_to(c, s->lhs, v, s->line)) return -1;
         break;
       }
@@ -660,6 +731,57 @@ static int lower_stmts(Lower* c, const Stmt* s)
   return 0;
 }
 
+// LE LOCALI IN MEMORIA (§3.146): una variabile di cui il corpo prende
+// l'indirizzo, in un punto qualunque (&x, anche di un parametro).
+static void addressed_expr(const Expr* e, int* mem)
+{
+  if (!e) return;
+  if (e->kind == EX_ADDR && e->l->kind == EX_VAR) mem[e->l->var] = 1;
+  addressed_expr(e->l, mem);
+  addressed_expr(e->r, mem);
+  for (int i = 0; i < e->nargs; ++i) addressed_expr(e->args[i], mem);
+}
+
+static void addressed_stmts(const Stmt* s, int* mem)
+{
+  for (; s != NULL; s = s->next)
+  {
+    addressed_expr(s->e, mem);
+    addressed_expr(s->lhs, mem);
+    addressed_stmts(s->init, mem);
+    addressed_stmts(s->step, mem);
+    addressed_stmts(s->body, mem);
+    addressed_stmts(s->els, mem);
+  }
+}
+
+// Le locali in memoria di f: le strutture, e le variabili indirizzate. Il
+// nome e' quello della stampa (m, e m.2 in un blocco fratello): un oggetto
+// del C ha un nome solo nell'IR.
+static int plan_locals(const Func* src, IrFunc* f)
+{
+  int mem[VC_MAX_VARS] = { 0 };
+  addressed_stmts(src->body, mem);
+  for (int v = 0; v < src->nvars; ++v)
+  {
+    if (!mem[v] && !vc_is_struct(src->vars[v].type)) continue;
+    if (f->nlocals == VC_MAX_LOCALS)
+      return vc_fail(src->vars[v].line, "piu' di %d locali in memoria in '%s'", VC_MAX_LOCALS,
+                     src->name);
+    int same = 0;
+    for (int i = 0; i < v; ++i) same += strcmp(src->vars[i].name, src->vars[v].name) == 0;
+    char name[VC_NAME + 16];
+    if (same) snprintf(name, sizeof name, "%s.%d", src->vars[v].name, same + 1);
+    else      snprintf(name, sizeof name, "%s", src->vars[v].name);
+    if (strlen(name) >= VC_NAME)
+      return vc_fail(src->vars[v].line, "'%s': un nome troppo lungo per l'IR", name);
+    memcpy(f->lname[f->nlocals], name, VC_NAME);
+    f->lsize[f->nlocals] = vc_size_of(src->vars[v].type);
+    f->vloc[v] = ++f->nlocals;
+  }
+  return 0;
+}
+
 int vc_lower(const Unit* u, IrUnit* ir)
 {
   ir->nfunc   = 0;
@@ -699,6 +821,7 @@ int vc_lower(const Unit* u, IrUnit* ir)
     for (int v = 0; v < src->nvars; ++v) f->vty[v] = ir_type_of(src->vars[v].type);
     f->ret   = ir_type_of(src->ret);
     f->first = ir->nops;
+    if (plan_locals(src, f)) return -1;
 
     Lower c = { ir, f };
     if (lower_stmts(&c, src->body)) return -1;
@@ -933,7 +1056,7 @@ static void put_vars(FILE* out, const IrUnit* ir, const IrFunc* f, int scope, in
   int any = 0;
   for (int k = f->nparams; k < f->nvars; ++k)
   {
-    if (f->vscope[k] != scope) continue;
+    if (f->vscope[k] != scope || f->vloc[k]) continue;   // in memoria: una local
     const IrOp* fa = scope ? &ir->op[f->first + scope - 1] : NULL;
     if (fa && fa->d.n == k) continue;
     if (any++) put(&l, ", ");
@@ -971,6 +1094,7 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
     for (int k = 0; k < f->nparams; ++k)
     {
       if (k) put(&l, ", ");
+      if (f->vloc[k]) put(&l, "local ");   // un parametro in memoria (§3.146)
       put_var(&l, f, k);
       put(&l, ": %s", vc_ir_type_name(f->vty[k]));
     }
@@ -979,7 +1103,11 @@ void vc_print_ir(const IrUnit* ir, const char* origin, FILE* out)
     fprintf(out, "\n%s\n", l.s);
     put_vars(out, ir, f, 0, 0);
     for (int k = 0; k < f->nlocals; ++k)    // le locali in memoria (§3.145)
-      fprintf(out, "  local %s: %d byte\n", f->lname[k], f->lsize[k]);
+    {
+      int param = 0;                        // quella di un parametro e' nella firma
+      for (int v = 0; v < f->nparams; ++v) param |= f->vloc[v] == k + 1;
+      if (!param) fprintf(out, "  local %s: %d byte\n", f->lname[k], f->lsize[k]);
+    }
     int depth = 0;                          // il corpo di un forall rientra di due
     for (int k = 0; k < f->nops; ++k)
     {

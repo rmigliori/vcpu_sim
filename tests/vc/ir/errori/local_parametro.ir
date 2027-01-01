@@ -1,0 +1,6 @@
+; un parametro in memoria non si legge come valore: si legge con addrlocal
+memoria: puntatore 4, u32 4, s32 4, allineamento 4
+
+func f(local n: u32): u32
+  ret n
+endfunc

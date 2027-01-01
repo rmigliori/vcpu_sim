@@ -38,7 +38,8 @@
 //  Le locali in memoria (§3.145) si scrivono "local m: 8 byte", una per riga,
 //  in testa alla funzione insieme alle var; un nome e' una cosa sola, var o
 //  local. "d: ptr = addrlocal m" ne da' l'indirizzo, "copy [a], [b], n"
-//  copia n byte da b ad a, senza offset.
+//  copia n byte da b ad a, senza offset. Un parametro in memoria (§3.146) e'
+//  "local n: u32" nella firma: una locale col nome del parametro.
 // ---------------------------------------------------------------------------
 #include "vc.h"
 
@@ -282,6 +283,8 @@ static int read_signature(const Row* r, int i, IrFunc* f)
     if (np && expect(r, i++, ",")) return -1;
     if (np == VC_MAX_PARAM)
       return vc_fail(r->line, "lettore: piu' di %d parametri", VC_MAX_PARAM);
+    int in_mem = f && is(r, i, "local") && !is(r, i + 1, ":");
+    if (in_mem) ++i;
     if (f)
     {
       Var* v = &f->vars[np];
@@ -299,6 +302,18 @@ static int read_signature(const Row* r, int i, IrFunc* f)
     }
     if (type_at(r, i, &g_ir->fpar[k][np])) return -1;
     if (f) f->vty[np] = g_ir->fpar[k][np];
+    if (in_mem)                             // la locale col nome del parametro
+    {
+      IrType t = g_ir->fpar[k][np];
+      if (!(t.kind == IK_PTR || ((t.kind == IK_U || t.kind == IK_S) && t.bits == 32)))
+        return vc_fail(r->line, "lettore: un parametro in memoria e' u32, s32 o ptr");
+      if (f->nlocals == VC_MAX_LOCALS)
+        return vc_fail(r->line, "lettore: piu' di %d locali in %s", VC_MAX_LOCALS,
+                       g_ir->fname[k]);
+      memcpy(f->lname[f->nlocals], f->vars[np].name, VC_NAME);
+      f->lsize[f->nlocals] = 4;
+      f->vloc[np] = ++f->nlocals;
+    }
     ++np;
     ++i;
   }

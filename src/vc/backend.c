@@ -145,6 +145,8 @@ static void plan_frame(Gen* g)
   for (int v = 0; v < f->nvars; ++v)
   {
     g->home_reg[v] = 0;
+    g->home_off[v] = 0;
+    if (f->vloc[v]) continue;               // in memoria: nessuna casa (§3.146)
     if (g->leaf && v < f->nparams)
       g->home_reg[v] = v + 1;
     else if (g->leaf && next_local <= LAST_LEAF_LOCAL)
@@ -159,7 +161,7 @@ static void plan_frame(Gen* g)
   }
   int base = 8 * ((g->leaf ? 0 : 1) + g->nsaved);
   for (int v = 0; v < f->nvars; ++v)
-    if (!g->home_reg[v]) g->home_off[v] = base + 8 * (-1 - g->home_off[v]);
+    if (!g->home_reg[v] && !f->vloc[v]) g->home_off[v] = base + 8 * (-1 - g->home_off[v]);
   int zone = base + 8 * g->ncells, size = 0;
   for (int k = 0; k < f->nlocals; ++k)
   {
@@ -196,9 +198,13 @@ static void emit_prologue(Gen* g)
             f->lname[k], f->lsize[k]);
   fprintf(g->out, "\n  addi r14, r14, -%d\n", g->frame);
   save_restore(g, "sd");
+  for (int v = 0; v < f->nparams; ++v)      // un parametro in memoria: dritto li'
+    if (f->vloc[v])
+      fprintf(g->out, "  sw r%d, %d(r14)\n", v + 1, g->loc_off[f->vloc[v] - 1]);
   if (g->leaf) return;
   for (int v = 0; v < f->nparams; ++v)
   {
+    if (f->vloc[v]) continue;
     if (g->home_reg[v])
       fprintf(g->out, "  mov r%d, r%d\n", g->home_reg[v], v + 1);
     else

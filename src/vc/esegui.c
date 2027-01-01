@@ -471,6 +471,14 @@ static int run(const IrFunc* f, const Num* args, Num* ret)
     memset(&g_scritto[at - MEM_BASE], 0, (size_t)f->lsize[k]);
     g_loc_top = at + (uint32_t)f->lsize[k] + MEM_GAP;
   }
+  for (int i = 0; i < f->nparams; ++i)      // un parametro in memoria nasce scritto
+    if (f->vloc[i])
+    {
+      uint32_t at = g_loc[g_nloc - f->nlocals + f->vloc[i] - 1].base - MEM_BASE;
+      uint32_t w = (uint32_t)(uint64_t)args[i];
+      for (int b = 0; b < 4; ++b) g_mem[at + (uint32_t)b] = (uint8_t)(w >> (8 * b));
+      memset(&g_scritto[at], 1, 4);
+    }
 
   int pc = 0;
   for (;;)

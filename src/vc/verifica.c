@@ -21,7 +21,9 @@
 //               costanti, che l'abbassamento calcola (§3.140)
 //      load.T   da un ptr; store.T scrive un T. T e' u32, s32 o ptr
 //      call     gli argomenti coi tipi dei parametri; ret il tipo restituito
-//      addrlocal  -> ptr (§3.145); copy fra due ptr, un multiplo di 4 byte
+//      addrlocal  -> ptr (§3.145); copy fra due ptr, un multiplo di 4 byte.
+//               Una variabile in memoria (un parametro "local", §3.146) non
+//               compare come valore
 //
 //  Una costante prende il tipo dell'altro operando, o della destinazione, e
 //  ci deve stare (un ptr costante e' solo 0, NULL).
@@ -326,6 +328,12 @@ static int check_vars(const Ver* v, const IrOp* ops, int k)
   for (int i = 0; i < n; ++i)
   {
     if (r[i].kind != VA_VAR) continue;
+    if (v->f->vloc[r[i].n])
+    {
+      snprintf(msg, sizeof msg, "'%s' e' in memoria: si legge e si scrive con addrlocal",
+               v->f->vars[r[i].n].name);
+      return fail(v, msg);
+    }
     int sc = v->f->vscope[r[i].n];
     if (!sc || inside(k, sc - 1) || (i == 0 && o->op == IR_FORALL && sc - 1 == k)) continue;
     snprintf(msg, sizeof msg, "'%s' e' del forall della riga %d, e qui non si vede",

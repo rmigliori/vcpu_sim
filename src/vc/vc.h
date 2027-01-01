@@ -374,7 +374,9 @@ typedef enum
 // store, passando da addrlocal. Una var e' un valore, senza indirizzo. Nel
 // C: una locale struttura, e una locale (anche un parametro) di cui si
 // prende l'indirizzo. copy copia un multiplo di 4 byte; due blocchi che si
-// sovrappongono in parte non sono ammessi, come in C.
+// sovrappongono in parte non sono ammessi, come in C. Un parametro in memoria
+// (§3.146) si scrive "local n: u32" nella firma: e' una locale di 4 byte che
+// nasce col valore dell'argomento, e come valore non si legge (IrFunc.vloc).
 #define VC_MAX_LOCALS 16    // per funzione
 
 // IL FORALL (§3.142; docs/proposta-vc.md, sezione 8). Le righe fra forall ed
@@ -424,6 +426,8 @@ typedef struct
                                 // alla riga k della funzione (op[first + k])
   IrType ret;               // IK_NONE se void
   int    nvars;
+  int    vloc[VC_MAX_VARS]; // 0: un valore; k + 1: vive nella locale k, e si
+                            // legge e si scrive solo con addrlocal (§3.146)
   char   lname[VC_MAX_LOCALS][VC_NAME];   // le locali in memoria
   int    lsize[VC_MAX_LOCALS];            // in byte, un multiplo di 4
   int    nlocals;
